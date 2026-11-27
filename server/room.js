@@ -1,7 +1,8 @@
 // One lobby + match. Everything that decides the game happens here, on the server.
 import crypto from 'node:crypto';
 import { MODES, DEFAULT_MODE, CFG, AREAS, TEST, maxHunters, proximityFactor } from './config.js';
-import { World, lonLatToXZ, OVERVIEW } from './world.js';
+import { World, RoadGraph, lonLatToXZ, OVERVIEW } from './world.js';
+import { BotBrain, botName } from './bots.js';
 import fs from 'node:fs';
 
 const CHAR_IDS = JSON.parse(fs.readFileSync(new URL('../client/public/characters/characters.json', import.meta.url), 'utf8')).characters.map(c => c.id);
@@ -20,7 +21,10 @@ export class Room {
     this.log = log;
     this.players = new Map();
     this.hostId = null;
-    this.mode = DEFAULT_MODE;
+    this.mode = isPublic ? 'quick' : DEFAULT_MODE;
+    this.botCount = 0;          // private rooms: bots the host adds
+    this.autoAt = null;         // public rooms: auto-start time
+    this.publicFill = 6;        // public rooms: fill with bots up to this many players
     this.state = 'lobby';
     this.match = null;
     this.nextId = 1;
@@ -87,7 +91,7 @@ export class Room {
     if (this.hostId === p.id) this.pickHost();
     this.log(`room ${this.code}: ${p.name} removed (${reason})`);
     this.broadcastLobby();
-    if (![...this.players.values()].some(q => !q.removed)) this.destroy();
+    if (![...this.players.values()].some(q => !q.removed && !q.isBot)) this.destroy();
   }
 
   destroy() {
@@ -110,7 +114,8 @@ export class Room {
       modes: Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, { name: m.name, total: m.total }])),
       players: [...this.players.values()].filter(p => !p.removed)
         .map(p => ({ id: p.id, name: p.name, char: p.char, ready: p.ready, connected: p.connected, inMatch: p.inMatch })),
-      minPlayers: CFG.minPlayers, maxPlayers: CFG.maxPlayers,
+      minPlayers: CFG.minPlayers, maxPlayers: CFG.maxPlayers, bots: this.botCount,
+      autoIn: this.autoAt ? Math.max(0, Math.ceil((this.autoAt - now()) / 1000)) : null, publicFill: this.publicFill,
     });
   }
 
@@ -128,9 +133,16 @@ export class Room {
         break;
       case 'start':
         if (this.state !== 'lobby') return;
-        if (p.id !== this.hostId) return this.send(p, { t: 'error', msg: 'Only the host can start the match.' });
-        if (this.connectedCount() < CFG.minPlayers) return this.send(p, { t: 'error', msg: `At least ${CFG.minPlayers} players are needed.` });
+        if (this.isPublic) { this.autoAt = now(); return; }
+        if (p.id !== this.hostId) return this.send(p, { t: 'error', msg: 'শুধু হোস্ট ম্যাচ শুরু করতে পারে।' });
+        if (this.connectedCount() + this.botCount < CFG.minPlayers) return this.send(p, { t: 'error', msg: 'কমপক্ষে ২ জন লাগবে। একটা বট যোগ করুন বা বন্ধুকে ডাকুন।' });
         this.startMatch();
+        break;
+      case 'bots':
+        if (this.state === 'lobby' && !this.isPublic && p.id === this.hostId) {
+          this.botCount = Math.max(0, Math.min(CFG.maxPlayers - this.connectedCount(), Math.floor(Number(m.n) || 0)));
+          this.broadcastLobby();
+        }
         break;
       case 'mv':
         this.onMove(p, m);
@@ -141,11 +153,24 @@ export class Room {
     }
   }
 
-  connectedCount() { let n = 0; for (const p of this.players.values()) if (p.connected && !p.removed) n++; return n; }
+  connectedCount() { let n = 0; for (const p of this.players.values()) if (p.connected && !p.removed && !p.isBot) n++; return n; }
+
+  addBots(n) {
+    const used = new Set([...this.players.values()].map(p => p.name));
+    for (let i = 0; i < n; i++) {
+      const id = this.nextId++;
+      const name = botName(used); used.add(name);
+      this.players.set(id, { id, name, isBot: true, ws: null, token: '', char: CHAR_IDS[Math.floor(rnd() * CHAR_IDS.length)], ready: true, connected: true, discAt: 0, inMatch: false, removed: false });
+    }
+  }
 
   // ---------- match setup ----------
   startMatch() {
     const mode = MODES[this.mode];
+    const humans = this.connectedCount();
+    const nBots = this.isPublic ? Math.max(0, Math.min(CFG.maxPlayers, Math.max(this.publicFill, humans)) - humans) : Math.min(this.botCount, CFG.maxPlayers - humans);
+    this.addBots(nBots);
+    this.autoAt = null;
     const parts = [...this.players.values()].filter(p => p.connected && !p.removed);
     const N = parts.length;
     const cap = maxHunters(N);
@@ -225,7 +250,9 @@ export class Room {
     this.match = {
       mode: this.mode, def: mode, startedAt: t, elapsed: 0, lastTick: t, phaseIdx: -1,
       area, zones, world, startPlayers: N, cap, initialHunter: hunter.id, captured: 0, ended: false,
+      graph: new RoadGraph(world, c.x, c.z, zones[0].r + 60),
     };
+    for (const p of parts) if (p.isBot) p.brain = new BotBrain(p, this);
     this.state = 'playing';
     this.log(`room ${this.code}: match start mode=${this.mode} players=${N} cap=${cap} area=${area.name} hunter=${hunter.name}`);
     for (const p of this.players.values()) this.send(p, { t: p.inMatch ? 'start' : 'spectate', ...this.matchInfo(p) });
@@ -240,7 +267,7 @@ export class Room {
       phases: m.def.phases.map(ph => ({ key: ph.key, n: ph.n || 0, dur: ph.dur, final: !!ph.final })),
       area: { name: m.area.name, bn: m.area.bn }, zone: this.currentZone(), cap: m.cap, startPlayers: m.startPlayers,
       you: { id: p.id, char: p.char, role: p.inMatch ? p.role : 'spectator', x: p.x ?? m.zones[0].x, z: p.z ?? m.zones[0].z, yaw: p.yaw || 0, alive: !!p.alive },
-      roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, name: q.name, char: q.char })),
+      roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, name: q.name, char: q.char, bot: !!q.isBot })),
       cfg: { speed: CFG.speed, stamina: CFG.stamina, proximity: CFG.proximity, heartbeatRange: CFG.heartbeatRange, sprintPenaltyScale: CFG.sprintPenaltyScale, maxHp: CFG.maxHp },
       elapsed: m.elapsed, map: { origin: OVERVIEW.origin },
     };
@@ -310,6 +337,13 @@ export class Room {
     for (const p of [...this.players.values()]) {
       if (!p.connected && !p.removed && t - p.discAt > CFG.reconnectGrace * 1000) this.removePlayer(p, 'timeout');
     }
+    if (this.state === 'lobby' && this.isPublic) {
+      if (this.connectedCount() > 0) {
+        if (!this.autoAt) { this.autoAt = t + CFG.publicCountdown * 1000; this.broadcastLobby(); }
+        else if (t >= this.autoAt) { this.startMatch(); return; }
+        else if (this.tickN % CFG.tickHz === 0) this.broadcastLobby();
+      } else this.autoAt = null;
+    }
     if (this.state !== 'playing') return;
     const m = this.match;
     const dtReal = Math.min(0.25, (t - m.lastTick) / 1000);
@@ -342,6 +376,14 @@ export class Room {
       if (!p.sprint && t - p.staminaAt > CFG.stamina.regenDelay * 1000) p.stamina = Math.min(CFG.stamina.max, p.stamina + CFG.stamina.regen * dtReal);
     }
 
+    // bots move under the same rules (their speed already includes slowdown and stamina)
+    if (phase) {
+      const ctx = { phase, zone, hunters, hiders, now: t };
+      for (const b of alive) if (b.isBot && b.alive && b.brain) {
+        try { b.brain.update(dt, ctx); } catch (e) { this.log(`bot ${b.name} error: ${e.message}`); }
+      }
+    }
+
     // touch capture (never during the hiding phase)
     if (phase && phase.key !== 'hide') {
       for (const k of hunters) {
@@ -361,7 +403,11 @@ export class Room {
       if (!p.alive) continue;
       if (Math.hypot(p.x - zone.x, p.z - zone.z) > zone.r) {
         p.hp -= dps * dt;
-        if (p.hp <= 0) { p.hp = 0; this.eliminate(p, 'zone', null); }
+        if (p.hp <= 0) {
+          p.hp = 0;
+          if (p.isBot && process.env.BOT_DEBUG) { const n = this.nextZone(); this.log(`DEBUG zone death ${p.name} mode=${p.brain.mode} path=${p.brain.path.length} d=${Math.hypot(p.x - zone.x, p.z - zone.z).toFixed(0)} r=${zone.r.toFixed(0)} next=${n ? Math.hypot(p.x - n.x, p.z - n.z).toFixed(0) + '/' + n.r : '-'} node=${m.graph.nearest(p.x, p.z)}`); }
+          this.eliminate(p, 'zone', null);
+        }
       } else if (p.hp < CFG.maxHp) {
         p.hp = Math.min(CFG.maxHp, p.hp); // no regeneration; keeps value bounded
       }
@@ -443,7 +489,7 @@ export class Room {
       else status = p.outcome; // captured | zone | left
       const won = winner === 'hiders' ? (p.alive && p.role === 'hider') : (finalRole === 'hunter' || (p.alive && p.role === 'hunter'));
       return {
-        id: p.id, name: p.name, startRole: p.id === m.initialHunter ? 'hunter' : 'hider', finalRole, status, won,
+        id: p.id, name: p.name, bot: !!p.isBot, startRole: p.id === m.initialHunter ? 'hunter' : 'hider', finalRole, status, won,
         captures: p.captures || 0, time: Math.round(p.alive ? m.elapsed : (p.endedAt ?? m.elapsed)),
         convertedAt: p.convertedAt != null ? Math.round(p.convertedAt) : null,
       };
@@ -461,8 +507,8 @@ export class Room {
     this.state = 'lobby';
     this.match = null;
     for (const p of [...this.players.values()]) {
-      p.inMatch = false; p.ready = false; p.alive = false;
-      if (p.removed) this.players.delete(p.id);
+      p.inMatch = false; p.ready = false; p.alive = false; p.brain = null;
+      if (p.removed || p.isBot) this.players.delete(p.id);
     }
     if (!this.players.get(this.hostId)) this.pickHost();
     this.broadcastLobby();

@@ -14,7 +14,7 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add
 const DEFAULT_CFG = { speed: { walk: 3.5, run: 6, sprint: 8.5, crouch: 2 }, stamina: { max: 100, drain: 20, regen: 15, regenDelay: 1 }, sprintPenaltyScale: 0.5, maxHp: 100 };
 
 // ---------------------------------------------------------------- boot
-const OV = await fetch('map/overview.json').then(r => r.json());
+const OV = await fetch('map/overview.json').then(r => r.json()).catch(e => { document.getElementById('bootfail').hidden = false; throw e; });
 const MH = OV.h, MS = 8;
 const world = new World($('c'), OV);
 const sound = new Sound();
@@ -175,6 +175,8 @@ $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('bjoin').c
 $('bready').onclick = () => { const me = G.lobby && G.lobby.players.find(p => p.id === G.id); send({ t: 'ready', v: !(me && me.ready) }); };
 $('bstart').onclick = () => { $('rerr').textContent = ''; send({ t: 'start' }); };
 $('mode').onchange = () => send({ t: 'mode', mode: $('mode').value });
+$('nbots').innerHTML = Array.from({ length: 11 }, (_, i) => `<option value="${i}">${i === 0 ? 'কোনো বট নয়' : i + ' টা বট'}</option>`).join('');
+$('nbots').onchange = () => send({ t: 'bots', n: Number($('nbots').value) });
 $('bcopy').onclick = async () => {
   const link = `${location.origin}/?room=${G.code}`;
   try { await navigator.clipboard.writeText(link); toast('লিংক কপি হয়েছে'); } catch { toast(link); }
@@ -206,12 +208,27 @@ function renderLobby() {
   const cname = id => { const c = CHARS.find(x => x.id === id); return c ? c.bn : ''; };
   $('plist').innerHTML = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''} <small class="muted">· ${esc(cname(p.char))}</small></span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">Ready</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`).join('');
   const n = L.players.filter(p => p.connected).length;
-  $('pcount').textContent = `${n} জন খেলোয়াড় (সর্বনিম্ন ${L.minPlayers}, সর্বোচ্চ ${L.maxPlayers}) · শিকারি সর্বোচ্চ ${Math.max(1, Math.floor(n * 0.25))} জন`;
-  $('bstart').hidden = !host;
-  $('bstart').disabled = n < L.minPlayers || L.state !== 'lobby';
+  const total = L.public ? Math.max(n, L.publicFill || 6) : n + (L.bots || 0);
+  $('pcount').textContent = `${n} জন খেলোয়াড়${L.public ? '' : (L.bots ? ` + ${L.bots} টা বট` : '')} · শিকারি সর্বোচ্চ ${Math.max(1, Math.floor(total * 0.25))} জন`;
+  const humans = L.players.filter(p => p.connected).length;
+  $('privopts').hidden = L.public;
+  $('pubinfo').hidden = !L.public;
+  $('nbots').value = String(L.bots || 0); $('nbots').disabled = !host || L.state !== 'lobby';
   const me = L.players.find(p => p.id === G.id);
+  if (L.public) {
+    const fill = Math.max(0, (L.publicFill || 6) - humans);
+    $('pubinfo').innerHTML = L.state === 'playing' ? '<b>ম্যাচ চলছে</b>পরের ম্যাচে আপনি খেলবেন।'
+      : `<b>${L.autoIn != null ? L.autoIn : '…'} সেকেন্ডে শুরু</b>${humans} জন অনলাইন খেলোয়াড়${fill ? ` + ${fill} টা বট` : ''} · Quick Match (৬ মিনিট)`;
+    $('bstart').hidden = L.state !== 'lobby'; $('bstart').disabled = false; $('bstart').textContent = 'এখনই শুরু করুন';
+    $('bready').hidden = true;
+    $('waitmsg').textContent = 'অন্য খেলোয়াড় এলে তারা এই রুমে যোগ দেবে। খালি জায়গা বট দিয়ে ভরা হবে।';
+  } else {
+    $('bstart').hidden = !host; $('bready').hidden = false; $('bstart').textContent = 'ম্যাচ শুরু করুন';
+    $('bstart').disabled = humans + (L.bots || 0) < L.minPlayers || L.state !== 'lobby';
+    $('waitmsg').textContent = L.state === 'playing' ? 'একটা ম্যাচ চলছে। আপনি দর্শক হিসেবে দেখছেন, পরের ম্যাচে খেলবেন।'
+      : host ? (humans + (L.bots || 0) < L.minPlayers ? 'একা খেলতে বট যোগ করুন, অথবা লিংক কপি করে বন্ধুদের পাঠান।' : 'সবাই এলে ম্যাচ শুরু করুন।') : 'হোস্ট ম্যাচ শুরু করবে।';
+  }
   $('bready').textContent = me && me.ready ? 'Ready ✓' : 'Ready';
-  $('waitmsg').textContent = L.state === 'playing' ? 'একটা ম্যাচ চলছে। আপনি দর্শক হিসেবে দেখছেন, পরের ম্যাচে খেলবেন।' : host ? 'সবাই এলে ম্যাচ শুরু করুন। লিংক কপি করে বন্ধুদের পাঠান।' : 'হোস্ট ম্যাচ শুরু করবে।';
 }
 function leaveToStart() {
   G.inRoom = false; try { G.ws && G.ws.close(); } catch {}
@@ -390,11 +407,11 @@ world.scene.onBeforeRenderObservable.add(() => {
   ctl.update(dt);
   if (G.me) {
     G.me.setVisible(G.alive);
-    if (G.alive) G.me.pose(ctl.x, ctl.y, ctl.z, ctl.yaw, ctl.crouch, ctl.speed, dt);
+    if (G.alive) G.me.pose(ctl.x, ctl.y, ctl.z, ctl.face, ctl.crouch, ctl.speed, dt);
   }
   // send my state at 20 Hz
   const now = performance.now();
-  if (G.alive && now - G.lastSend > 50) { G.lastSend = now; send({ t: 'mv', x: +ctl.x.toFixed(2), y: +ctl.y.toFixed(2), z: +ctl.z.toFixed(2), yaw: +ctl.yaw.toFixed(2), c: ctl.crouch ? 1 : 0, s: ctl.sprinting ? 1 : 0 }); }
+  if (G.alive && now - G.lastSend > 50) { G.lastSend = now; send({ t: 'mv', x: +ctl.x.toFixed(2), y: +ctl.y.toFixed(2), z: +ctl.z.toFixed(2), yaw: +ctl.face.toFixed(2), c: ctl.crouch ? 1 : 0, s: ctl.sprinting ? 1 : 0 }); }
   // map streaming
   if (tick % 8 === 0) {
     const R = ctl.mode === 'spectate' && ctl.y > 60 ? 2 : 1;
@@ -452,6 +469,8 @@ world.scene.onBeforeRenderObservable.add(() => {
   if (tick % 6 === 0) drawMini();
   if (bigOpen && tick % 15 === 0) drawBig();
 });
+
+window.__booted = true;
 
 // resume a session after a page reload (same tab)
 try {

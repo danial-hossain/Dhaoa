@@ -54,6 +54,7 @@ export const CFG = {
   moveSlack: 1.0,             // metres of burst allowance (network jitter)
   reconnectGrace: 20,         // seconds a disconnected player is kept
   hunterMinSpawnDistance: 120,
+  publicCountdown: 15,        // seconds before a quick-play room starts (bots fill empty slots)
 };
 
 // Test-only overrides (never set in production): GAME_TEST='{"spawn":"cluster","zoneRadius":[...],...}'

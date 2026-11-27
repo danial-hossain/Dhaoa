@@ -214,6 +214,40 @@ await test('movement validation: no walking through buildings, no teleports', as
   bots.forEach(b => b.close());
 });
 
+await test('quick play: public room auto-starts, bots fill to 6, bots play a full match', async () => {
+  const S = await startServer({ GAME_TIME_SCALE: '12', GAME_TEST: JSON.stringify({ area: 0, publicCountdown: 1 }) });
+  const h = await new Bot(S.url, 'Solo').connect({ quick: true });
+  assert.ok(await waitFor(() => h.lobby, 1000) && h.lobby.public, 'joined a public room');
+  assert.ok(await waitFor(() => h.start, 4000), 'auto-started');
+  assert.equal(h.start.roster.length, 6, 'filled with bots to 6');
+  assert.equal(h.start.roster.filter(r => r.bot).length, 5);
+  assert.equal(h.start.cap, 1);
+  // the human just stays in the zone centre; bots must move and the match must finish cleanly
+  const moved = {};
+  const iv = setInterval(() => { const s = h.snap; if (!s) return; for (const r of s.pl) { const m = moved[r[0]] || (moved[r[0]] = { x: r[1], z: r[3], d: 0 }); m.d += Math.hypot(r[1] - m.x, r[3] - m.z); m.x = r[1]; m.z = r[3]; } }, 100);
+  assert.ok(await waitFor(() => h.end, 60000), 'match ended');
+  clearInterval(iv);
+  const botsMoved = Object.entries(moved).filter(([id, m]) => Number(id) !== h.id && m.d > 50).length;
+  assert.ok(botsMoved >= 4, `bots moved (${botsMoved} moved > 50 m)`);
+  assert.ok(['hunters', 'hiders'].includes(h.end.winner));
+  assert.ok(h.end.results.filter(r => r.bot).every(r => r.name.endsWith('(বট)')));
+  h.close(); S.stop();
+  assert.ok(!S.logs.some(l => /error/i.test(l)), 'no bot errors in server log');
+});
+
+await test('private room: host adds bots and can start alone', async () => {
+  const S = await startServer({ GAME_TIME_SCALE: '1', GAME_TEST: JSON.stringify({ area: 0 }) });
+  const h = await new Bot(S.url, 'Host').connect({ create: true });
+  h.send({ t: 'start' }); await sleep(200);
+  assert.equal(h.start, null, 'cannot start alone without bots');
+  h.send({ t: 'bots', n: 3 }); await sleep(150);
+  assert.equal(h.lobby.bots, 3);
+  h.send({ t: 'start' });
+  assert.ok(await waitFor(() => h.start, 3000), 'started with bots');
+  assert.equal(h.start.roster.length, 4);
+  h.close(); S.stop();
+});
+
 S1.stop();
 const crit = S1.logs.filter(l => l.startsWith('ERR'));
 console.log(`\n${results.filter(r => r[0] === 'PASS').length}/${results.length} passed; server stderr lines: ${crit.length}`);

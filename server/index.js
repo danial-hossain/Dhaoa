@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
+import compression from 'compression';
 import { WebSocketServer } from 'ws';
 import { Room } from './room.js';
 
@@ -13,9 +14,12 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 const app = express();
 app.get('/healthz', (_req, res) => res.json({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.activeCount(), 0) }));
 app.get('/api/rooms', (_req, res) => res.json([...rooms.values()].filter(r => r.isPublic).map(r => ({ code: r.code, players: r.activeCount(), state: r.state, mode: r.mode }))));
+app.use(compression());
 if (fs.existsSync(DIST)) {
-  app.use('/map', express.static(path.join(DIST, 'map'), { maxAge: '7d', immutable: true }));
-  app.use(express.static(DIST, { maxAge: '1h' }));
+  // map packs and hashed bundles never change under the same URL; index.html must always be revalidated
+  app.use('/map', express.static(path.join(DIST, 'map'), { maxAge: '1d' }));
+  app.use('/assets', express.static(path.join(DIST, 'assets'), { maxAge: '30d', immutable: true }));
+  app.use(express.static(DIST, { maxAge: 0, setHeaders: res => res.setHeader('Cache-Control', 'no-cache') }));
 } else {
   log('dist/ not found: run "npm run build" first (or use "npm run dev")');
 }

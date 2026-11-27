@@ -57,7 +57,7 @@ export class World {
     }
     for (const r of (d && d.r) || []) {
       const cls = r[0], elev = r[2];
-      if (elev > 0 || cls < 2 || cls > 7) continue; // ground-level streets and lanes only
+      if (elev > 0 || cls < 1 || cls > 7) continue; // ground-level streets and lanes (no motorways)
       const line = r[3], pts = [];
       for (let i = 0; i < line.length; i += 2) pts.push([ox + line[i] / 10, oz + line[i + 1] / 10]);
       roads.push(pts);
@@ -111,6 +111,103 @@ export class World {
         }
     for (let i = pts.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [pts[i], pts[j]] = [pts[j], pts[i]]; }
     return pts;
+  }
+}
+
+// Street graph for bot navigation: road vertices (merged at junctions) joined along each road.
+export class RoadGraph {
+  constructor(world, cx, cz, radius) {
+    const key = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2);
+    const idx = new Map(); this.x = []; this.z = []; this.adj = [];
+    const node = (x, z) => {
+      const k = key(x, z); let i = idx.get(k);
+      if (i === undefined) { i = this.x.length; idx.set(k, i); this.x.push(x); this.z.push(z); this.adj.push([]); }
+      return i;
+    };
+    for (const ch of world.chunks.values())
+      for (const line of ch.roads) {
+        let prev = -1;
+        for (const [x, z] of line) {
+          if (Math.hypot(x - cx, z - cz) > radius) { prev = -1; continue; }
+          // split long segments so bots can stop or turn mid-block
+          if (prev >= 0) {
+            const px = this.x[prev], pz = this.z[prev], L = Math.hypot(x - px, z - pz), n = Math.ceil(L / 25);
+            for (let s = 1; s <= n; s++) {
+              const i = node(px + (x - px) * s / n, pz + (z - pz) * s / n);
+              if (i !== prev) { const d = Math.hypot(this.x[i] - this.x[prev], this.z[i] - this.z[prev]); this.adj[prev].push([i, d]); this.adj[i].push([prev, d]); }
+              prev = i;
+            }
+          } else prev = node(x, z);
+        }
+      }
+    this.grid = new Map();
+    for (let i = 0; i < this.x.length; i++) {
+      const g = Math.floor(this.x[i] / 30) + ',' + Math.floor(this.z[i] / 30);
+      let a = this.grid.get(g); if (!a) this.grid.set(g, a = []); a.push(i);
+    }
+  }
+
+  nearest(x, z) {
+    let best = -1, bd = 1e18;
+    for (let r = 0; r < 6 && best < 0; r++) {
+      const gx = Math.floor(x / 30), gz = Math.floor(z / 30);
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        for (const i of this.grid.get((gx + dx) + ',' + (gz + dz)) || []) {
+          if (!this.adj[i].length) continue;
+          const d = (this.x[i] - x) ** 2 + (this.z[i] - z) ** 2; if (d < bd) { bd = d; best = i; }
+        }
+      }
+    }
+    return best;
+  }
+
+  // random node inside a circle (falls back to nearest to its centre)
+  randomIn(cx, cz, r, rand, filter) {
+    for (let t = 0; t < 60; t++) {
+      const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * r;
+      const i = this.nearest(cx + Math.cos(a) * d, cz + Math.sin(a) * d);
+      if (i >= 0 && Math.hypot(this.x[i] - cx, this.z[i] - cz) <= r && (!filter || filter(i))) return i;
+    }
+    return this.nearest(cx, cz);
+  }
+
+  // A* shortest path, returns node indices (start excluded) or null
+  path(a, b, maxNodes = 6000) {
+    if (a < 0 || b < 0) return null;
+    if (a === b) return [b];
+    const g = new Map([[a, 0]]), from = new Map(), open = new Heap(), closed = new Set();
+    open.push(this.#h(a, b), a);
+    while (open.size && closed.size < maxNodes) {
+      const cur = open.pop();
+      if (cur === b) { const out = [b]; let c = b; while (from.get(c) !== a) { c = from.get(c); out.push(c); } return out.reverse(); }
+      if (closed.has(cur)) continue; closed.add(cur);
+      for (const [n, d] of this.adj[cur]) {
+        const ng = g.get(cur) + d;
+        if (ng < (g.get(n) ?? Infinity)) { g.set(n, ng); from.set(n, cur); open.push(ng + this.#h(n, b), n); }
+      }
+    }
+    return null;
+  }
+  #h(a, b) { return Math.hypot(this.x[a] - this.x[b], this.z[a] - this.z[b]); }
+}
+
+class Heap {
+  constructor() { this.k = []; this.v = []; }
+  get size() { return this.k.length; }
+  push(key, val) {
+    const k = this.k, v = this.v; let i = k.length; k.push(key); v.push(val);
+    while (i > 0) { const p = (i - 1) >> 1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; }
+    k[i] = key; v[i] = val;
+  }
+  pop() {
+    const k = this.k, v = this.v, top = v[0], lk = k.pop(), lv = v.pop(), n = k.length;
+    if (n) {
+      let i = 0;
+      for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && k[c + 1] < k[c]) c++; if (k[c] >= lk) break; k[i] = k[c]; v[i] = v[c]; i = c; }
+      k[i] = lk; v[i] = lv;
+    }
+    return top;
   }
 }
 

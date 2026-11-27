@@ -109,3 +109,10 @@ tr.me td { font-weight: 700; }
 .char span { font-weight: 700; line-height: 1.2; }
 .char small { display: block; font-weight: 400; font-size: 12px; color: #5b636e; }
 .char[aria-pressed="true"] { border-color: var(--red); background: #fff1ef; }
+#bootfail { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(201,209,214,.9); padding: 16px; }
+#bootfail .card { max-width: 380px; text-align: center; }
+#bootfail b { font-size: 22px; display: block; }
+#bquick small { font-weight: 400; opacity: .85; }
+.pub { background: #fff4d6; border-radius: 12px; padding: 12px 14px; margin: 4px 0 12px; font-size: 15px; }
+.pub b { font-size: 26px; display: block; line-height: 1.1; color: var(--cink); }
+#nbots { margin-bottom: 4px; }

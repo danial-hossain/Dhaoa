@@ -101,7 +101,7 @@ export class CharacterInstance {
     const hunter = role === 'hunter';
     for (const m of this.meshes) {
       const mat = m.material; if (!mat) continue;
-      if (mat.emissiveColor) mat.emissiveColor = hunter ? new Color3(0.22, 0.02, 0.01) : Color3.Black();
+      if (mat.emissiveColor) mat.emissiveColor = hunter ? new Color3(0.12, 0.01, 0.0) : Color3.Black();
     }
     this.ring.setEnabled(hunter);
   }

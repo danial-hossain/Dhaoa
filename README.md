@@ -15,10 +15,18 @@ One player starts as the **Hunter**. Everyone else hides. A Hunter catches a Hid
 
 Open **https://dhaoa.onrender.com/** in a desktop browser (Chrome, Edge or Firefox). Enter a name, then pick one:
 
-- **দ্রুত খেলুন (Quick play):** joins any open public room.
-- **নতুন রুম বানান:** creates a private room. Share its 4-letter code or the copied link.
+- **দ্রুত খেলুন (Quick play):** joins an open public room. The match starts by itself after 15 seconds, or right away with **এখনই শুরু করুন**. Empty places are filled with bots up to 6 players, so you can always play, even alone.
+- **নতুন রুম বানান:** creates a private room. Share its 4-letter code or the copied link. The host chooses the mode, can add 0–10 bots, and presses **ম্যাচ শুরু করুন**.
 
-The host chooses the mode and presses **ম্যাচ শুরু করুন**. A match needs at least 2 players and allows up to 24.
+A match needs at least 2 players, humans and bots together, and allows up to 24.
+
+### Bots
+
+Bots run on the server and follow exactly the same rules as people: the same speeds, stamina, heartbeat slowdown, zone damage and touch capture. They move along the real street network using A* pathfinding over the OpenStreetMap roads.
+
+- **Hider bots** pick hiding spots inside the safe zone, crouch, run away from any hunter they can see, and move when the zone shrinks.
+- **Hunter bots** chase hiders they can see (line of sight, up to 55 m) and otherwise search the zone.
+- **Getting out of the zone** always comes first for both.
 
 | Key | Action |
 |---|---|
@@ -72,8 +80,9 @@ client/            Vite + Babylon.js browser client
   public/map/        Dhaka map data (OpenStreetMap, 462k buildings), 80 packs + overview
 server/            Node.js (express + ws), single process
   index.js           HTTP + WebSocket, rooms, quick play, reconnect
-  room.js            server-authoritative rules: phases, roles, 25% cap, capture, zone, victory
-  world.js           server-side building collision and street spawn points
+  room.js            server-authoritative rules: phases, roles, 25% cap, capture, zone, victory, quick-play auto start
+  bots.js            bot players (street-graph navigation, hider / hunter behaviour)
+  world.js           server-side building collision, street spawn points, street graph + A*
   config.js          modes, timelines and balance values
 tools/build_chunks.py   regenerate map data from an OSM .pbf
 test/rules.test.mjs     bot-client rule tests (npm test)

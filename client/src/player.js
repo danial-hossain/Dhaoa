@@ -4,6 +4,7 @@ export class Controller {
     this.canvas = canvas; this.world = world; this.cfg = cfg;
     this.x = 0; this.y = 0; this.z = 0; this.vy = 0;
     this.yaw = 0; this.pitch = 0.18; this.camDist = 4.2;
+    this.face = 0; // body facing (turns toward the direction of movement); yaw is the camera
     this.keys = {}; this.crouch = false; this.walk = false;
     this.stamina = cfg.stamina.max; this.staminaAt = 0; this.sprinting = false;
     this.pf = 1; this.frozen = false; this.mode = 'play'; // play | spectate
@@ -34,7 +35,7 @@ export class Controller {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   }
 
-  place(x, z, yaw) { this.x = x; this.z = z; this.y = 0; this.vy = 0; if (yaw != null) this.yaw = yaw; }
+  place(x, z, yaw) { this.x = x; this.z = z; this.y = 0; this.vy = 0; if (yaw != null) { this.yaw = yaw; this.face = yaw; } }
 
   update(dt) {
     const K = this.keys, S = this.cfg.speed;
@@ -55,6 +56,11 @@ export class Controller {
     if (moving) {
       const L = Math.hypot(f, s) || 1, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
       const dx = (sy * f + cy * s) / L * speed * dt, dz = (cy * f - sy * s) / L * speed * dt;
+      // turn the body smoothly toward the movement direction (A/D/S turn the character)
+      const want = Math.atan2(dx, dz);
+      let diff = Math.atan2(Math.sin(want - this.face), Math.cos(want - this.face));
+      const turn = Math.min(1, dt * 12);
+      this.face += diff * turn;
       const r = 0.4, W = this.world;
       if (W.clear(this.x + dx, this.z, r)) this.x += dx;
       if (W.clear(this.x, this.z + dz, r)) this.z += dz;
