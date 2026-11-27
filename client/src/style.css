@@ -102,3 +102,10 @@ tr.me td { font-weight: 700; }
 #toast.on { opacity: 1; }
 @media (max-width: 760px) { #mini { width: 140px; height: 140px; } #bars { width: 210px; } #clock { min-width: 0; } #clock b { font-size: 24px; } #teams { flex-direction: column; gap: 2px; top: auto; bottom: 166px; } #feed { top: 96px; } }
 @media (prefers-reduced-motion: reduce) { #feed div { animation: none; } #vignette, #outside { transition: none; } }
+
+.chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.char { display: grid; grid-template-rows: 130px auto; padding: 6px 6px 8px; height: auto; background: #f1f2f4; border: 2px solid transparent; text-align: center; }
+.char img { width: 100%; height: 130px; object-fit: contain; }
+.char span { font-weight: 700; line-height: 1.2; }
+.char small { display: block; font-weight: 400; font-size: 12px; color: #5b636e; }
+.char[aria-pressed="true"] { border-color: var(--red); background: #fff1ef; }

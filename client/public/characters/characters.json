@@ -1,0 +1,40 @@
+{
+  "animSource": "xbot.glb",
+  "anims": {
+    "idle": "idle",
+    "walk": "walk",
+    "run": "run",
+    "crouch": "sneak_pose"
+  },
+  "characters": [
+    {
+      "id": "michelle",
+      "name": "Michelle",
+      "bn": "মিশেল",
+      "file": "michelle.glb",
+      "height": 1.68,
+      "facing": 0
+    },
+    {
+      "id": "soldier",
+      "name": "Soldier",
+      "bn": "সৈনিক",
+      "file": "soldier.glb",
+      "height": 1.8,
+      "own": {
+        "idle": "Idle",
+        "walk": "Walk",
+        "run": "Run"
+      },
+      "facing": 3.14159
+    },
+    {
+      "id": "xbot",
+      "name": "X Bot",
+      "bn": "ম্যানিকিন",
+      "file": "xbot.glb",
+      "height": 1.78,
+      "facing": 0
+    }
+  ]
+}

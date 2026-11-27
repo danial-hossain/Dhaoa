@@ -1,0 +1,19 @@
+<!DOCTYPE html><html><body style="margin:0;background:transparent"><canvas id="c" style="width:100vw;height:100vh;display:block"></canvas>
+<script type="module">
+// Dev tool: renders character thumbnails for the lobby picker (?id=michelle)
+import { Engine, Scene, ArcRotateCamera, HemisphericLight, DirectionalLight, Vector3, Color4, Color3 } from '@babylonjs/core';
+import { CharacterLib } from './src/characters.js';
+const engine = new Engine(document.getElementById('c'), true, { alpha: true, preserveDrawingBuffer: true });
+const scene = new Scene(engine); scene.clearColor = new Color4(0, 0, 0, 0);
+const id = new URLSearchParams(location.search).get('id') || 'michelle';
+const cam = new ArcRotateCamera('c', Math.PI / 2 + 0.35, 1.45, 3.1, new Vector3(0, 0.95, 0), scene);
+const h = new HemisphericLight('h', new Vector3(0, 1, 0), scene); h.intensity = 0.85; h.groundColor = new Color3(0.35, 0.33, 0.32);
+new DirectionalLight('d', new Vector3(-0.4, -0.6, -0.7), scene).intensity = 1.1;
+const lib = new CharacterLib(scene);
+await lib.load();
+const inst = await lib.create(id, id);
+inst.ring.setEnabled(false);
+scene.onBeforeRenderObservable.add(() => inst.animate(0, false, engine.getDeltaTime() / 1000));
+engine.runRenderLoop(() => scene.render());
+setTimeout(() => { window.ready = true; }, 1500);
+</script></body></html>

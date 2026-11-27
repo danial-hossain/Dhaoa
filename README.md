@@ -27,6 +27,14 @@ The host chooses the mode and presses **ম্যাচ শুরু করু�
 | Mouse wheel | camera distance |
 | M | full map with the current and next zone |
 
+## Characters
+
+Players pick a character in the room screen. The choices are Michelle, Soldier and X Bot, all rigged Mixamo models.
+
+A single Mixamo animation set (idle, walk, run, crouch) is retargeted onto each character with Babylon's `AnimatorAvatar`. The playback speed follows how fast the player is moving. Hunters get a red tint and a red ring under their feet.
+
+To add more characters, see [`client/public/characters/CREDITS.md`](client/public/characters/CREDITS.md).
+
 ## Modes
 
 All three modes have the same eight phases: hide, hunt 1, shrink 1, hunt 2, shrink 2, hunt 3, final shrink, final hunt. The phase lengths in each row add up exactly to the match length.
@@ -51,7 +59,9 @@ client/            Vite + Babylon.js browser client
   src/world.js       Dhaka city: chunk streaming (500 m chunks), custom shader, building collision
   src/chunkWorker.js builds chunk meshes off the main thread
   src/player.js      movement, stamina, proximity slowdown, third-person camera
-  src/avatars.js     player figures, walk cycle, team name tags, capture bursts
+  src/characters.js  glTF characters + Mixamo animation retargeting (AnimatorAvatar)
+  src/avatars.js     player avatars, team name tags, capture bursts
+  public/characters/ character models, thumbnails, characters.json
   src/zone.js        blue zone wall, white next-zone ring
   src/audio.js       synthesised heartbeat and event sounds (WebAudio)
   src/main.js        lobby, HUD, minimap/big map, networking, results

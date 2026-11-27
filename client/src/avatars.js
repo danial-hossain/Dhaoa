@@ -64,7 +64,7 @@ export class Avatar {
       const plane = MeshBuilder.CreatePlane('tag', { width: 1.4, height: 0.35 }, this.scene);
       const pm = new StandardMaterial('tm' + this.id, this.scene);
       pm.diffuseTexture = dt; pm.emissiveColor = Color3.White(); pm.disableLighting = true; pm.useAlphaFromDiffuseTexture = true; pm.backFaceCulling = false;
-      plane.material = pm; plane.parent = this.root; plane.position.y = 2.25; plane.billboardMode = Mesh.BILLBOARDMODE_ALL; plane.isPickable = false;
+      plane.material = pm; plane.parent = this.root; plane.position.y = 2.2; plane.billboardMode = Mesh.BILLBOARDMODE_ALL; plane.isPickable = false;
       this.tag = plane;
     }
     if (this.tag) this.tag.setEnabled(on);
@@ -102,3 +102,25 @@ export function burst(scene, x, z, hex) {
 }
 
 export { Vector3 };
+
+// Realistic character from the CharacterLib, loaded asynchronously; same interface as Avatar.
+export class PlayerAvatar {
+  constructor(scene, lib, id, name, charId) {
+    this.scene = scene; this.id = id; this.name = name; this.char = charId;
+    this.root = new TransformNode('pa' + id, scene);
+    this.role = 'hider'; this.inst = null; this.tag = null; this.buf = []; this.dead = false;
+    lib.create(charId, `${id}_${Math.random().toString(36).slice(2, 7)}`).then(inst => {
+      if (this.dead) { inst.dispose(); return; }
+      inst.root.parent = this.root; this.inst = inst; inst.setRole(this.role);
+    }).catch(e => console.warn('character load failed', e));
+  }
+  setRole(role) { this.role = role; if (this.inst) this.inst.setRole(role); }
+  showTag(on) { Avatar.prototype.showTag.call(this, on); }
+  pose(x, y, z, yaw, crouch, speed, dt) {
+    this.root.position.set(x, y, z);
+    this.root.rotation.y = yaw;
+    if (this.inst) this.inst.animate(speed, crouch, dt);
+  }
+  setVisible(v) { this.root.setEnabled(v); }
+  dispose() { this.dead = true; if (this.inst) this.inst.dispose(); this.root.dispose(false, true); }
+}

@@ -1,0 +1,134 @@
+// Realistic rigged characters (glTF). One shared Mixamo animation set (idle / walk / run / crouch)
+// is retargeted onto every character with Babylon's AnimatorAvatar, so new Mixamo characters
+// only need a .glb file and a line in public/characters/characters.json.
+import {
+  LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3,
+} from '@babylonjs/core';
+import '@babylonjs/loaders/glTF';
+
+const BASE = 'characters/';
+
+export class CharacterLib {
+  constructor(scene) { this.scene = scene; this.templates = new Map(); this.ready = null; }
+
+  load() {
+    if (this.ready) return this.ready;
+    this.ready = (async () => {
+      this.manifest = await fetch(BASE + 'characters.json').then(r => r.json());
+      // animation source, kept hidden in the scene (retargeting reads its rest pose)
+      const src = await LoadAssetContainerAsync(BASE + this.manifest.animSource, this.scene);
+      src.addAllToScene();
+      for (const m of src.meshes) m.setEnabled(false);
+      for (const g of src.animationGroups) { g.stop(); g.reset && g.reset(); }
+      for (const sk of src.skeletons) sk.returnToRest();
+      this.animSrc = src;
+      this.srcGroups = Object.fromEntries(Object.entries(this.manifest.anims).map(([k, n]) => [k, src.animationGroups.find(g => g.name === n)]));
+      return this.manifest.characters;
+    })();
+    return this.ready;
+  }
+
+  async template(id) {
+    await this.load();
+    if (!this.templates.has(id)) {
+      const def = this.manifest.characters.find(c => c.id === id) || this.manifest.characters[0];
+      this.templates.set(id, (async () => {
+        const c = await LoadAssetContainerAsync(BASE + def.file, this.scene);
+        for (const g of c.animationGroups) g.stop();
+        return { def, c };
+      })());
+    }
+    return this.templates.get(id);
+  }
+
+  async create(id, name) {
+    const { def, c } = await this.template(id);
+    const inst = c.instantiateModelsToScene(n => n, true, { doNotInstantiate: true });
+    const own = {};
+    for (const g of inst.animationGroups) {
+      g.stop();
+      const key = def.own && Object.keys(def.own).find(k => def.own[k] === g.name);
+      if (key) own[key] = g; else g.dispose();
+    }
+    const holder = new TransformNode('char_' + name, this.scene);
+    const body = new TransformNode('body', this.scene);
+    body.parent = holder;
+    for (const r of inst.rootNodes) r.parent = body;
+    // normalise height so feet sit on y = 0
+    const meshes = body.getChildMeshes(false).filter(m => m.getTotalVertices() > 0);
+    for (const sk of inst.skeletons) { sk.returnToRest(); sk.prepare(true); }
+    body.computeWorldMatrix(true);
+    for (const r of body.getChildTransformNodes(false)) r.computeWorldMatrix(true);
+    for (const sk of inst.skeletons) sk.computeAbsoluteMatrices(true);
+    for (const m of meshes) { m.refreshBoundingInfo({ applySkeleton: true }); m.isPickable = false; m.alwaysSelectAsActiveMesh = true; }
+    const { min, max } = body.getHierarchyBoundingVectors(true);
+    const h = Math.max(0.01, max.y - min.y);
+    const s = def.height / h;
+    body.scaling.setAll(s);
+    body.rotation.y = def.facing || 0;
+    body.position.y = -min.y * s;
+    // retarget the shared animation set
+    const avatar = new AnimatorAvatar('av_' + name, inst.rootNodes[0], false, false);
+    avatar.showWarnings = false;
+    const anims = {};
+    for (const [k, g] of Object.entries(own)) { g.loopAnimation = true; g.weight = 0; g.play(true); anims[k] = g; }
+    for (const [k, g] of Object.entries(this.srcGroups)) {
+      if (!g || anims[k] || def.own) continue;
+      const a = avatar.retargetAnimationGroup(g, { animationGroupName: `${k}_${name}`, fixRootPosition: false, fixGroundReference: false });
+      a.loopAnimation = true; a.weight = 0; a.play(true);
+      anims[k] = a;
+    }
+    return new CharacterInstance(this.scene, holder, meshes, anims, def);
+  }
+}
+
+export class CharacterInstance {
+  constructor(scene, holder, meshes, anims, def) {
+    this.scene = scene; this.root = holder; this.meshes = meshes; this.anims = anims; this.def = def;
+    this.weights = Object.fromEntries(Object.keys(anims).map(k => [k, k === 'idle' ? 1 : 0]));
+    if (anims.idle) anims.idle.weight = 1;
+    this.role = null;
+    // ground ring that marks hunters
+    this.ring = MeshBuilder.CreateTorus('ring', { diameter: 1.1, thickness: 0.06, tessellation: 32 }, scene);
+    const rm = new StandardMaterial('ringm', scene);
+    rm.emissiveColor = new Color3(1, 0.2, 0.15); rm.disableLighting = true; rm.alpha = 0.85;
+    this.ring.material = rm; this.ring.parent = holder; this.ring.position.y = 0.04; this.ring.isPickable = false; this.ring.setEnabled(false);
+  }
+
+  setRole(role) {
+    if (role === this.role) return;
+    this.role = role;
+    const hunter = role === 'hunter';
+    for (const m of this.meshes) {
+      const mat = m.material; if (!mat) continue;
+      if (mat.emissiveColor) mat.emissiveColor = hunter ? new Color3(0.22, 0.02, 0.01) : Color3.Black();
+    }
+    this.ring.setEnabled(hunter);
+  }
+
+  // state from movement: speed m/s, crouch bool
+  animate(speed, crouch, dt) {
+    let target;
+    if (crouch) target = 'crouch';
+    else if (speed < 0.3) target = 'idle';
+    else if (speed < 4.2) target = 'walk';
+    else target = 'run';
+    if (!this.anims[target]) target = target === 'crouch' ? (speed > 0.3 ? 'walk' : 'idle') : 'idle';
+    const k = Math.min(1, dt * 8);
+    for (const [n, a] of Object.entries(this.anims)) {
+      const w = this.weights[n] + ((n === target ? 1 : 0) - this.weights[n]) * k;
+      this.weights[n] = w; a.weight = w;
+    }
+    if (this.anims.walk) this.anims.walk.speedRatio = Math.max(0.6, Math.min(2.2, speed / (this.def.own ? 2.0 : 1.5)));
+    // characters without a crouch animation lower their body a little instead
+    if (!this.anims.crouch) { const body = this.root.getChildren()[0]; const k = crouch ? 0.82 : 1; body.scaling.y += (body.scaling.x * k - body.scaling.y) * Math.min(1, dt * 10); }
+    if (this.anims.run) this.anims.run.speedRatio = Math.max(0.7, Math.min(1.6, speed / 5.5));
+    if (this.anims.crouch) this.anims.crouch.speedRatio = speed > 0.2 ? Math.max(0.6, speed / 1.6) : 0.0001;
+  }
+
+  dispose() {
+    for (const a of Object.values(this.anims)) a.dispose();
+    this.root.dispose(false, true);
+  }
+}
+export { Vector3 };

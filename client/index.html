@@ -21,6 +21,7 @@
     <div id="join" class="card">
       <label for="name">আপনার নাম</label>
       <input id="name" maxlength="16" autocomplete="nickname" placeholder="যেমন: Danial">
+      <p class="muted" style="margin:8px 0 0">রুমে ঢোকার পর চরিত্র বাছাই করতে পারবেন।</p>
       <div class="row">
         <button id="bquick" class="primary" type="button">দ্রুত খেলুন</button>
         <button id="bcreate" type="button">নতুন রুম বানান</button>
@@ -38,6 +39,8 @@
       </div>
       <ul id="plist"></ul>
       <p class="muted" id="pcount"></p>
+      <label>আপনার চরিত্র</label>
+      <div id="chars" class="chars" role="group" aria-label="চরিত্র বাছাই"></div>
       <label for="mode">ম্যাচের ধরন</label>
       <select id="mode"></select>
       <div class="row">

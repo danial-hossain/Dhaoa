@@ -2,6 +2,10 @@
 import crypto from 'node:crypto';
 import { MODES, DEFAULT_MODE, CFG, AREAS, TEST, maxHunters, proximityFactor } from './config.js';
 import { World, lonLatToXZ, OVERVIEW } from './world.js';
+import fs from 'node:fs';
+
+const CHAR_IDS = JSON.parse(fs.readFileSync(new URL('../client/public/characters/characters.json', import.meta.url), 'utf8')).characters.map(c => c.id);
+const pickChar = c => (CHAR_IDS.includes(c) ? c : CHAR_IDS[0]);
 
 const TIME_SCALE = Number(process.env.GAME_TIME_SCALE || 1); // tests only: >1 speeds the match clock
 const now = () => Date.now();
@@ -29,10 +33,10 @@ export class Room {
   canJoin() { return this.state === 'lobby' && this.activeCount() < CFG.maxPlayers; }
   activeCount() { let n = 0; for (const p of this.players.values()) if (!p.removed) n++; return n; }
 
-  addPlayer(ws, name) {
+  addPlayer(ws, name, char) {
     const id = this.nextId++;
     const p = {
-      id, name: String(name || 'Player').slice(0, 16), ws, token: crypto.randomBytes(12).toString('hex'),
+      id, name: String(name || 'Player').slice(0, 16), ws, token: crypto.randomBytes(12).toString('hex'), char: pickChar(char),
       ready: false, connected: true, discAt: 0, inMatch: false, removed: false,
     };
     this.players.set(id, p);
@@ -105,7 +109,7 @@ export class Room {
       t: 'lobby', code: this.code, host: this.hostId, mode: this.mode, state: this.state, public: this.isPublic,
       modes: Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, { name: m.name, total: m.total }])),
       players: [...this.players.values()].filter(p => !p.removed)
-        .map(p => ({ id: p.id, name: p.name, ready: p.ready, connected: p.connected, inMatch: p.inMatch })),
+        .map(p => ({ id: p.id, name: p.name, char: p.char, ready: p.ready, connected: p.connected, inMatch: p.inMatch })),
       minPlayers: CFG.minPlayers, maxPlayers: CFG.maxPlayers,
     });
   }
@@ -115,6 +119,9 @@ export class Room {
     switch (m.t) {
       case 'ready':
         if (this.state === 'lobby') { p.ready = !!m.v; this.broadcastLobby(); }
+        break;
+      case 'char':
+        if (this.state === 'lobby' || !p.inMatch) { p.char = pickChar(m.char); this.broadcastLobby(); }
         break;
       case 'mode':
         if (this.state === 'lobby' && p.id === this.hostId && MODES[m.mode]) { this.mode = m.mode; this.broadcastLobby(); }
@@ -232,8 +239,8 @@ export class Room {
       mode: m.mode, modeName: m.def.name, total: m.def.total,
       phases: m.def.phases.map(ph => ({ key: ph.key, n: ph.n || 0, dur: ph.dur, final: !!ph.final })),
       area: { name: m.area.name, bn: m.area.bn }, zone: this.currentZone(), cap: m.cap, startPlayers: m.startPlayers,
-      you: { id: p.id, role: p.inMatch ? p.role : 'spectator', x: p.x ?? m.zones[0].x, z: p.z ?? m.zones[0].z, yaw: p.yaw || 0, alive: !!p.alive },
-      roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, name: q.name })),
+      you: { id: p.id, char: p.char, role: p.inMatch ? p.role : 'spectator', x: p.x ?? m.zones[0].x, z: p.z ?? m.zones[0].z, yaw: p.yaw || 0, alive: !!p.alive },
+      roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, name: q.name, char: q.char })),
       cfg: { speed: CFG.speed, stamina: CFG.stamina, proximity: CFG.proximity, heartbeatRange: CFG.heartbeatRange, sprintPenaltyScale: CFG.sprintPenaltyScale, maxHp: CFG.maxHp },
       elapsed: m.elapsed, map: { origin: OVERVIEW.origin },
     };

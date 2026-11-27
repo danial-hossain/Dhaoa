@@ -1,6 +1,7 @@
 import { World } from './world.js';
 import { Controller } from './player.js';
-import { Avatar, burst } from './avatars.js';
+import { PlayerAvatar, burst } from './avatars.js';
+import { CharacterLib } from './characters.js';
 import { ZoneView } from './zone.js';
 import { Sound } from './audio.js';
 
@@ -19,6 +20,9 @@ const world = new World($('c'), OV);
 const sound = new Sound();
 const zoneView = new ZoneView(world.scene);
 const ctl = new Controller($('c'), world, DEFAULT_CFG);
+const chars = new CharacterLib(world.scene);
+let CHARS = [];
+let myChar = store.get('dhaoa.char') || '';
 const mirpur = { x: (90.3687 - OV.origin[0]) * OV.kx, z: (23.8069 - OV.origin[1]) * OV.ky };
 
 const G = {
@@ -160,7 +164,7 @@ async function doJoin(join) {
   store.set('dhaoa.name', myName());
   $('jerr').textContent = '';
   for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = true;
-  try { await connect({ name: myName(), ...join }); }
+  try { await connect({ name: myName(), char: myChar, ...join }); }
   catch (e) { $('jerr').textContent = e.message; }
   finally { for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = false; }
 }
@@ -177,6 +181,19 @@ $('bcopy').onclick = async () => {
 };
 $('bback').onclick = () => { $('results').hidden = true; $('lobby').hidden = false; renderLobby(); };
 
+// ---- character picker
+async function initChars() {
+  try { CHARS = await chars.load(); } catch { CHARS = []; }
+  if (!CHARS.find(c => c.id === myChar)) myChar = CHARS[0] ? CHARS[0].id : '';
+  $('chars').innerHTML = CHARS.map(c => `<button type="button" class="char" data-id="${esc(c.id)}" aria-pressed="${c.id === myChar}"><img src="characters/thumb_${esc(c.id)}.png" alt=""><span>${esc(c.bn)}<small>${esc(c.name)}</small></span></button>`).join('');
+  for (const b of $('chars').querySelectorAll('.char')) b.onclick = () => {
+    myChar = b.dataset.id; store.set('dhaoa.char', myChar);
+    for (const o of $('chars').querySelectorAll('.char')) o.setAttribute('aria-pressed', String(o === b));
+    send({ t: 'char', char: myChar });
+  };
+}
+initChars();
+
 function showRoom() { $('join').hidden = true; $('room').hidden = false; $('rcode').textContent = G.code; }
 function renderLobby() {
   const L = G.lobby; if (!L) return;
@@ -186,7 +203,8 @@ function renderLobby() {
   sel.value = L.mode;
   const host = L.host === G.id;
   sel.disabled = !host || L.state !== 'lobby';
-  $('plist').innerHTML = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''}</span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">Ready</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`).join('');
+  const cname = id => { const c = CHARS.find(x => x.id === id); return c ? c.bn : ''; };
+  $('plist').innerHTML = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''} <small class="muted">· ${esc(cname(p.char))}</small></span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">Ready</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`).join('');
   const n = L.players.filter(p => p.connected).length;
   $('pcount').textContent = `${n} জন খেলোয়াড় (সর্বনিম্ন ${L.minPlayers}, সর্বোচ্চ ${L.maxPlayers}) · শিকারি সর্বোচ্চ ${Math.max(1, Math.floor(n * 0.25))} জন`;
   $('bstart').hidden = !host;
@@ -207,11 +225,13 @@ function startMatch(m, spectate) {
   G.match = m;
   ctl.cfg = { ...DEFAULT_CFG, ...m.cfg };
   G.roster = new Map(m.roster.map(r => [r.id, r.name]));
+  G.rosterChar = new Map(m.roster.map(r => [r.id, r.char]));
+  for (const c of new Set(m.roster.map(r => r.char))) chars.template(c).catch(() => {});
   G.role = spectate ? 'spectator' : m.you.role;
   G.alive = !spectate && m.you.alive;
   for (const a of G.avatars.values()) a.dispose();
   G.avatars.clear();
-  G.me = new Avatar(world.scene, G.id, '');
+  G.me = new PlayerAvatar(world.scene, chars, G.id, '', m.you.char || myChar);
   G.me.setRole(G.role === 'hunter' ? 'hunter' : 'hider');
   ctl.place(m.you.x, m.you.z, m.you.yaw);
   ctl.stamina = ctl.cfg.stamina.max; ctl.pf = 1; ctl.crouch = false;
@@ -274,7 +294,7 @@ function onSnap(s) {
     if (id === G.id) continue;
     seen.add(id);
     let a = G.avatars.get(id);
-    if (!a) { a = new Avatar(world.scene, id, (G.roster && G.roster.get(id)) || 'Player'); G.avatars.set(id, a); }
+    if (!a) { a = new PlayerAvatar(world.scene, chars, id, (G.roster && G.roster.get(id)) || 'Player', (G.rosterChar && G.rosterChar.get(id)) || 'xbot'); G.avatars.set(id, a); }
     a.setRole(hunter ? 'hunter' : 'hider');
     a.buf.push({ t: s.st, x, y, z, yaw, crouch });
     if (a.buf.length > 20) a.buf.shift();
