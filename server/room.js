@@ -1,0 +1,528 @@
+// One lobby + match. Everything that decides the game happens here, on the server.
+import crypto from 'node:crypto';
+import { MODES, DEFAULT_MODE, CFG, AREAS, TEST, maxHunters, proximityFactor } from './config.js';
+import { World, lonLatToXZ, OVERVIEW } from './world.js';
+
+const TIME_SCALE = Number(process.env.GAME_TIME_SCALE || 1); // tests only: >1 speeds the match clock
+const now = () => Date.now();
+const rnd = Math.random;
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+export class Room {
+  constructor(code, isPublic, onEmpty, log) {
+    this.code = code;
+    this.isPublic = isPublic;
+    this.onEmpty = onEmpty;
+    this.log = log;
+    this.players = new Map();
+    this.hostId = null;
+    this.mode = DEFAULT_MODE;
+    this.state = 'lobby';
+    this.match = null;
+    this.nextId = 1;
+    this.timer = setInterval(() => this.tick(), 1000 / CFG.tickHz);
+    this.snapEvery = Math.round(CFG.tickHz / CFG.snapshotHz) || 1;
+    this.tickN = 0;
+  }
+
+  // ---------- connection management ----------
+  canJoin() { return this.state === 'lobby' && this.activeCount() < CFG.maxPlayers; }
+  activeCount() { let n = 0; for (const p of this.players.values()) if (!p.removed) n++; return n; }
+
+  addPlayer(ws, name) {
+    const id = this.nextId++;
+    const p = {
+      id, name: String(name || 'Player').slice(0, 16), ws, token: crypto.randomBytes(12).toString('hex'),
+      ready: false, connected: true, discAt: 0, inMatch: false, removed: false,
+    };
+    this.players.set(id, p);
+    if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
+    this.send(p, { t: 'welcome', id, token: p.token, code: this.code });
+    this.broadcastLobby();
+    if (this.state === 'playing') this.send(p, { t: 'spectate', ...this.matchInfo(p) });
+    return p;
+  }
+
+  reconnect(ws, token) {
+    for (const p of this.players.values()) {
+      if (p.token === token && !p.removed) {
+        try { p.ws && p.ws !== ws && p.ws.close(); } catch {}
+        p.ws = ws; p.connected = true; p.discAt = 0;
+        this.send(p, { t: 'welcome', id: p.id, token: p.token, code: this.code, resumed: true });
+        this.broadcastLobby();
+        if (this.state === 'playing') this.send(p, { t: p.inMatch ? 'start' : 'spectate', ...this.matchInfo(p), resumed: true });
+        this.log(`room ${this.code}: ${p.name} reconnected`);
+        return p;
+      }
+    }
+    return null;
+  }
+
+  disconnect(p) {
+    if (!p || !p.connected) return;
+    p.connected = false; p.discAt = now();
+    this.log(`room ${this.code}: ${p.name} disconnected`);
+    if (this.hostId === p.id) this.pickHost();
+    this.broadcastLobby();
+  }
+
+  pickHost() {
+    const c = [...this.players.values()].find(q => q.connected && !q.removed);
+    this.hostId = c ? c.id : null;
+  }
+
+  removePlayer(p, reason) {
+    p.removed = true;
+    if (this.state === 'playing' && p.inMatch) {
+      if (p.alive) this.eliminate(p, 'left', null);
+      this.event({ k: 'left', id: p.id, name: p.name });
+      this.ensureHunterExists();
+      this.checkVictory();
+    }
+    if (this.state !== 'playing') this.players.delete(p.id);
+    if (this.hostId === p.id) this.pickHost();
+    this.log(`room ${this.code}: ${p.name} removed (${reason})`);
+    this.broadcastLobby();
+    if (![...this.players.values()].some(q => !q.removed)) this.destroy();
+  }
+
+  destroy() {
+    clearInterval(this.timer);
+    this.onEmpty(this);
+  }
+
+  send(p, msg) {
+    if (p.connected && p.ws && p.ws.readyState === 1) p.ws.send(JSON.stringify(msg));
+  }
+  broadcast(msg) {
+    const s = JSON.stringify(msg);
+    for (const p of this.players.values()) if (p.connected && p.ws && p.ws.readyState === 1) p.ws.send(s);
+  }
+  event(e) { this.broadcast({ t: 'ev', ...e }); }
+
+  broadcastLobby() {
+    this.broadcast({
+      t: 'lobby', code: this.code, host: this.hostId, mode: this.mode, state: this.state, public: this.isPublic,
+      modes: Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, { name: m.name, total: m.total }])),
+      players: [...this.players.values()].filter(p => !p.removed)
+        .map(p => ({ id: p.id, name: p.name, ready: p.ready, connected: p.connected, inMatch: p.inMatch })),
+      minPlayers: CFG.minPlayers, maxPlayers: CFG.maxPlayers,
+    });
+  }
+
+  // ---------- messages ----------
+  onMessage(p, m) {
+    switch (m.t) {
+      case 'ready':
+        if (this.state === 'lobby') { p.ready = !!m.v; this.broadcastLobby(); }
+        break;
+      case 'mode':
+        if (this.state === 'lobby' && p.id === this.hostId && MODES[m.mode]) { this.mode = m.mode; this.broadcastLobby(); }
+        break;
+      case 'start':
+        if (this.state !== 'lobby') return;
+        if (p.id !== this.hostId) return this.send(p, { t: 'error', msg: 'Only the host can start the match.' });
+        if (this.connectedCount() < CFG.minPlayers) return this.send(p, { t: 'error', msg: `At least ${CFG.minPlayers} players are needed.` });
+        this.startMatch();
+        break;
+      case 'mv':
+        this.onMove(p, m);
+        break;
+      case 'ping':
+        this.send(p, { t: 'pong', c: m.c, s: now() });
+        break;
+    }
+  }
+
+  connectedCount() { let n = 0; for (const p of this.players.values()) if (p.connected && !p.removed) n++; return n; }
+
+  // ---------- match setup ----------
+  startMatch() {
+    const mode = MODES[this.mode];
+    const parts = [...this.players.values()].filter(p => p.connected && !p.removed);
+    const N = parts.length;
+    const cap = maxHunters(N);
+    const area = AREAS[TEST.area != null ? TEST.area : Math.floor(rnd() * AREAS.length)];
+    const c = lonLatToXZ(area.lon, area.lat);
+    const world = new World(c.x, c.z, CFG.zoneRadius[0] + 50);
+
+    // Zones: each next circle lies fully inside the previous one.
+    const zones = [{ x: c.x + (TEST.zoneOffset || 0), z: c.z, r: CFG.zoneRadius[0] }];
+    for (let i = 1; i < CFG.zoneRadius.length; i++) {
+      const prev = zones[i - 1], r = CFG.zoneRadius[i];
+      let best = null;
+      for (let tries = 0; tries < 30; tries++) {
+        const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * (prev.r - r) * 0.85;
+        const cand = { x: prev.x + Math.cos(a) * d, z: prev.z + Math.sin(a) * d, r };
+        if (!world.blocked(cand.x, cand.z)) { best = cand; break; }
+        best = cand;
+      }
+      zones.push(best);
+    }
+
+    // Spawn points on streets inside the first zone.
+    let pts = world.spawnPoints(c.x, c.z, zones[0].r * 0.8, rnd);
+    while (pts.length < N * 3) {
+      const a = rnd() * 6.28, d = Math.sqrt(rnd()) * zones[0].r * 0.8;
+      const x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d;
+      if (world.clear(x, z, 1.2)) pts.push([x, z]);
+    }
+    const hunter = parts[Math.floor(rnd() * N)];
+    const hiders = parts.filter(p => p !== hunter);
+    const used = [];
+    const spread = (cands, others) => {
+      let best = cands[0], bd = -1;
+      for (const q of cands) {
+        let md = 1e9;
+        for (const o of others) md = Math.min(md, Math.hypot(q[0] - o[0], q[1] - o[1]));
+        if (others.length === 0) md = rnd();
+        if (md > bd) { bd = md; best = q; }
+      }
+      return best;
+    };
+    for (const h of hiders) {
+      const cands = [];
+      for (let i = 0; i < 40; i++) cands.push(pts[Math.floor(rnd() * pts.length)]);
+      // keep hiders spread out but not across the whole zone
+      const s = spread(cands.filter(q => Math.hypot(q[0] - c.x, q[1] - c.z) < zones[0].r * 0.6).concat(cands.slice(0, 3)), used);
+      used.push(s);
+      h.spawn = s;
+    }
+    {
+      let best = pts[0], bd = -1;
+      for (const q of pts.slice(0, 400)) {
+        let md = 1e9;
+        for (const o of used) md = Math.min(md, Math.hypot(q[0] - o[0], q[1] - o[1]));
+        const score = Math.min(md, CFG.hunterMinSpawnDistance * 1.5);
+        if (score > bd) { bd = score; best = q; }
+      }
+      hunter.spawn = best;
+    }
+
+    if (TEST.spawn === 'cluster') { // tests: everyone starts on the street point nearest the centre
+      pts.sort((a, b) => Math.hypot(a[0] - c.x, a[1] - c.z) - Math.hypot(b[0] - c.x, b[1] - c.z));
+      for (const p of parts) p.spawn = pts[0];
+    }
+    const t = now();
+    for (const p of this.players.values()) {
+      p.inMatch = false; p.alive = false; p.role = 'spectator';
+    }
+    for (const p of parts) {
+      Object.assign(p, {
+        inMatch: true, alive: true, role: p === hunter ? 'hunter' : 'hider', wasHunter: p === hunter,
+        hp: CFG.maxHp, stamina: CFG.stamina.max, staminaAt: 0, pf: 1, hb: 0,
+        x: p.spawn[0], y: 0, z: p.spawn[1], yaw: rnd() * 6.28, crouch: false, sprint: false,
+        lastMoveAt: t, capReadyAt: 0, captures: 0, outcome: null, by: null, endedAt: null, convertedAt: null,
+      });
+    }
+    this.match = {
+      mode: this.mode, def: mode, startedAt: t, elapsed: 0, lastTick: t, phaseIdx: -1,
+      area, zones, world, startPlayers: N, cap, initialHunter: hunter.id, captured: 0, ended: false,
+    };
+    this.state = 'playing';
+    this.log(`room ${this.code}: match start mode=${this.mode} players=${N} cap=${cap} area=${area.name} hunter=${hunter.name}`);
+    for (const p of this.players.values()) this.send(p, { t: p.inMatch ? 'start' : 'spectate', ...this.matchInfo(p) });
+    this.broadcastLobby();
+    this.updatePhase();
+  }
+
+  matchInfo(p) {
+    const m = this.match;
+    return {
+      mode: m.mode, modeName: m.def.name, total: m.def.total,
+      phases: m.def.phases.map(ph => ({ key: ph.key, n: ph.n || 0, dur: ph.dur, final: !!ph.final })),
+      area: { name: m.area.name, bn: m.area.bn }, zone: this.currentZone(), cap: m.cap, startPlayers: m.startPlayers,
+      you: { id: p.id, role: p.inMatch ? p.role : 'spectator', x: p.x ?? m.zones[0].x, z: p.z ?? m.zones[0].z, yaw: p.yaw || 0, alive: !!p.alive },
+      roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, name: q.name })),
+      cfg: { speed: CFG.speed, stamina: CFG.stamina, proximity: CFG.proximity, heartbeatRange: CFG.heartbeatRange, sprintPenaltyScale: CFG.sprintPenaltyScale, maxHp: CFG.maxHp },
+      elapsed: m.elapsed, map: { origin: OVERVIEW.origin },
+    };
+  }
+
+  // ---------- timeline ----------
+  phaseAt(elapsed) {
+    const ph = this.match.def.phases;
+    let acc = 0;
+    for (let i = 0; i < ph.length; i++) {
+      if (elapsed < acc + ph[i].dur) return { i, ph: ph[i], start: acc, left: acc + ph[i].dur - elapsed };
+      acc += ph[i].dur;
+    }
+    return { i: ph.length, ph: null, start: acc, left: 0 };
+  }
+
+  currentZone() {
+    const m = this.match;
+    const { ph, start } = this.phaseAt(m.elapsed);
+    if (!ph) return { ...m.zones[m.zones.length - 1] };
+    if (ph.key === 'shrink') {
+      const a = m.zones[ph.from], b = m.zones[ph.to];
+      const k = Math.min(1, Math.max(0, (m.elapsed - start) / ph.dur));
+      return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, r: a.r + (b.r - a.r) * k };
+    }
+    return { ...m.zones[ph.zone] };
+  }
+
+  nextZone() {
+    const m = this.match;
+    const { ph, left } = this.phaseAt(m.elapsed);
+    if (!ph) return null;
+    if (ph.key === 'shrink') return { ...m.zones[ph.to], shrinking: true };
+    if (ph.key === 'hunt' && ph.n <= 3 && left <= m.def.announce) return { ...m.zones[ph.n], inS: left };
+    return null;
+  }
+
+  zoneDps() {
+    const { ph } = this.phaseAt(this.match.elapsed);
+    if (!ph) return CFG.zoneDps[CFG.zoneDps.length - 1];
+    return CFG.zoneDps[ph.key === 'shrink' ? ph.from : ph.zone];
+  }
+
+  updatePhase() {
+    const m = this.match;
+    const cur = this.phaseAt(m.elapsed);
+    if (cur.i !== m.phaseIdx) {
+      const prev = m.phaseIdx;
+      m.phaseIdx = cur.i;
+      if (cur.ph) {
+        this.event({ k: 'phase', key: cur.ph.key, n: cur.ph.n || 0, dur: cur.ph.dur, final: !!cur.ph.final, first: prev < 0 });
+        this.log(`room ${this.code}: phase ${cur.ph.key}${cur.ph.n || ''} at ${m.elapsed.toFixed(1)}s`);
+      }
+    }
+    const nz = this.nextZone();
+    const key = nz ? `${Math.round(nz.x)},${Math.round(nz.z)},${nz.r}` : null;
+    if (nz && key !== m.announced) {
+      m.announced = key;
+      if (!nz.shrinking) this.event({ k: 'zone', next: nz });
+    }
+  }
+
+  // ---------- per-tick rules ----------
+  tick() {
+    this.tickN++;
+    const t = now();
+    for (const p of [...this.players.values()]) {
+      if (!p.connected && !p.removed && t - p.discAt > CFG.reconnectGrace * 1000) this.removePlayer(p, 'timeout');
+    }
+    if (this.state !== 'playing') return;
+    const m = this.match;
+    const dtReal = Math.min(0.25, (t - m.lastTick) / 1000);
+    m.lastTick = t;
+    const dt = dtReal * TIME_SCALE;
+    m.elapsed += dt;
+    this.updatePhase();
+    if (m.elapsed >= m.def.total) { this.endMatch('timer'); return; }
+    const phase = this.phaseAt(m.elapsed).ph;
+    const zone = this.currentZone();
+    const dps = this.zoneDps();
+    const alive = [...this.players.values()].filter(p => p.inMatch && p.alive);
+    const hunters = alive.filter(p => p.role === 'hunter');
+    const hiders = alive.filter(p => p.role === 'hider');
+
+    // proximity slowdown + heartbeat (hiders only), nearest active hunter
+    for (const h of hiders) {
+      let nd = 1e9;
+      for (const k of hunters) nd = Math.min(nd, dist(h, k));
+      const target = proximityFactor(nd);
+      const a = Math.min(1, CFG.proximitySmoothing * dtReal);
+      h.pf += (target - h.pf) * a;
+      const hbT = nd < CFG.heartbeatRange ? 1 - nd / CFG.heartbeatRange : 0;
+      h.hb += (hbT - h.hb) * a;
+    }
+    for (const k of hunters) { k.pf = 1; k.hb = 0; }
+
+    // stamina regeneration when not sprinting
+    for (const p of alive) {
+      if (!p.sprint && t - p.staminaAt > CFG.stamina.regenDelay * 1000) p.stamina = Math.min(CFG.stamina.max, p.stamina + CFG.stamina.regen * dtReal);
+    }
+
+    // touch capture (never during the hiding phase)
+    if (phase && phase.key !== 'hide') {
+      for (const k of hunters) {
+        if (!k.alive || k.role !== 'hunter' || t < k.capReadyAt) continue;
+        for (const h of hiders) {
+          if (!h.alive || h.role !== 'hider') continue;
+          if (dist(k, h) <= CFG.captureDistance && Math.abs((k.y || 0) - (h.y || 0)) <= CFG.captureHeight) {
+            this.capture(k, h, t);
+            break;
+          }
+        }
+      }
+    }
+
+    // zone damage, same for both teams
+    for (const p of alive) {
+      if (!p.alive) continue;
+      if (Math.hypot(p.x - zone.x, p.z - zone.z) > zone.r) {
+        p.hp -= dps * dt;
+        if (p.hp <= 0) { p.hp = 0; this.eliminate(p, 'zone', null); }
+      } else if (p.hp < CFG.maxHp) {
+        p.hp = Math.min(CFG.maxHp, p.hp); // no regeneration; keeps value bounded
+      }
+    }
+    if (this.checkVictory()) return;
+    if (this.tickN % this.snapEvery === 0) this.sendSnapshots(zone);
+  }
+
+  capture(k, h, t) {
+    const m = this.match;
+    k.capReadyAt = t + CFG.captureCooldown * 1000;
+    k.captures++;
+    m.captured++;
+    const huntersAlive = [...this.players.values()].filter(p => p.inMatch && p.alive && p.role === 'hunter').length;
+    if (huntersAlive < m.cap) {
+      h.role = 'hunter'; h.wasHunter = true; h.convertedAt = m.elapsed; h.by = k.id;
+      h.capReadyAt = t + CFG.convertGrace * 1000; h.pf = 1; h.hb = 0;
+      this.event({ k: 'convert', id: h.id, name: h.name, by: k.id, byName: k.name, hunters: huntersAlive + 1, cap: m.cap });
+      this.log(`room ${this.code}: ${k.name} infected ${h.name} (${huntersAlive + 1}/${m.cap})`);
+    } else {
+      this.eliminate(h, 'captured', k);
+      this.log(`room ${this.code}: ${k.name} eliminated ${h.name} (capacity full)`);
+    }
+  }
+
+  eliminate(p, cause, by) {
+    if (!p.alive) return;
+    p.alive = false;
+    p.outcome = cause;
+    p.by = by ? by.id : p.by;
+    p.endedAt = this.match.elapsed;
+    p.lastRole = p.role;
+    p.role = 'eliminated';
+    this.event({ k: 'elim', id: p.id, name: p.name, cause, by: by ? by.id : null, byName: by ? by.name : null, wasRole: p.lastRole });
+  }
+
+  // If every hunter disconnected for good, hand the role to a random hider so the match can continue.
+  ensureHunterExists() {
+    const m = this.match;
+    if (!m || m.ended) return;
+    const alive = [...this.players.values()].filter(p => p.inMatch && p.alive && !p.removed);
+    if (alive.some(p => p.role === 'hunter')) return;
+    const hiders = alive.filter(p => p.role === 'hider' && p.connected);
+    if (hiders.length >= 2) {
+      const n = hiders[Math.floor(rnd() * hiders.length)];
+      n.role = 'hunter'; n.wasHunter = true; n.convertedAt = m.elapsed; n.capReadyAt = now() + 3000; n.pf = 1; n.hb = 0;
+      this.event({ k: 'promote', id: n.id, name: n.name });
+      this.log(`room ${this.code}: ${n.name} promoted to hunter (no hunters left)`);
+    }
+  }
+
+  checkVictory() {
+    const m = this.match;
+    if (!m || m.ended) return true;
+    const alive = [...this.players.values()].filter(p => p.inMatch && p.alive);
+    const hiders = alive.filter(p => p.role === 'hider');
+    const hunters = alive.filter(p => p.role === 'hunter');
+    if (hiders.length === 0) { this.endMatch('hunters'); return true; }
+    if (hunters.length === 0) { this.endMatch('no-hunters'); return true; }
+    return false;
+  }
+
+  endMatch(reason) {
+    const m = this.match;
+    if (m.ended) return;
+    m.ended = true;
+    const alive = [...this.players.values()].filter(p => p.inMatch && p.alive);
+    const hidersAlive = alive.filter(p => p.role === 'hider');
+    let winner;
+    if (reason === 'hunters') winner = 'hunters';
+    else if (reason === 'no-hunters') winner = 'hiders';
+    else winner = hidersAlive.length > 0 ? 'hiders' : 'hunters';
+    const roster = [...this.players.values()].filter(p => p.inMatch);
+    const results = roster.map(p => {
+      const finalRole = p.alive ? p.role : p.lastRole;
+      let status;
+      if (p.alive && p.role === 'hider') status = 'survived';
+      else if (p.alive && p.role === 'hunter') status = p.id === m.initialHunter ? 'hunter' : 'infected';
+      else status = p.outcome; // captured | zone | left
+      const won = winner === 'hiders' ? (p.alive && p.role === 'hider') : (finalRole === 'hunter' || (p.alive && p.role === 'hunter'));
+      return {
+        id: p.id, name: p.name, startRole: p.id === m.initialHunter ? 'hunter' : 'hider', finalRole, status, won,
+        captures: p.captures || 0, time: Math.round(p.alive ? m.elapsed : (p.endedAt ?? m.elapsed)),
+        convertedAt: p.convertedAt != null ? Math.round(p.convertedAt) : null,
+      };
+    });
+    const summary = {
+      t: 'end', winner, reason,
+      survivingHiders: hidersAlive.length,
+      totalHunters: roster.filter(p => p.wasHunter).length,
+      captured: m.captured,
+      duration: Math.round(Math.min(m.elapsed, m.def.total)),
+      modeName: m.def.name, area: m.area.name, cap: m.cap, startPlayers: m.startPlayers, results,
+    };
+    this.log(`room ${this.code}: match end winner=${winner} reason=${reason} survivors=${hidersAlive.length} t=${summary.duration}s`);
+    this.broadcast(summary);
+    this.state = 'lobby';
+    this.match = null;
+    for (const p of [...this.players.values()]) {
+      p.inMatch = false; p.ready = false; p.alive = false;
+      if (p.removed) this.players.delete(p.id);
+    }
+    if (!this.players.get(this.hostId)) this.pickHost();
+    this.broadcastLobby();
+  }
+
+  // ---------- movement validation ----------
+  onMove(p, m) {
+    if (this.state !== 'playing' || !p.inMatch || !p.alive) return;
+    const x = Number(m.x), y = Number(m.y), z = Number(m.z);
+    if (![x, y, z].every(Number.isFinite)) return;
+    const t = now();
+    const mt = this.match;
+    const phase = this.phaseAt(mt.elapsed).ph;
+    p.yaw = Number(m.yaw) || 0;
+    p.crouch = !!m.c;
+    if (phase && phase.key === 'hide' && p.role === 'hunter') {
+      p.lastMoveAt = t;
+      if (Math.hypot(x - p.x, z - p.z) > 0.05) this.send(p, { t: 'corr', x: p.x, y: 0, z: p.z });
+      return;
+    }
+    const dt = Math.min(1, Math.max(0.03, (t - p.lastMoveAt) / 1000));
+    p.lastMoveAt = t;
+    const wantsSprint = !!m.s && !p.crouch;
+    const canSprint = wantsSprint && p.stamina > 1;
+    let base = p.crouch ? CFG.speed.crouch : canSprint ? CFG.speed.sprint : CFG.speed.run;
+    let eff = 1;
+    if (p.role === 'hider') eff = canSprint ? 1 - (1 - p.pf) * CFG.sprintPenaltyScale : p.pf;
+    // movement budget: refills at the allowed speed, small burst allowance for network jitter
+    p.budget = Math.min(CFG.moveSlack + base * eff * CFG.moveTolerance * 0.25, (p.budget ?? CFG.moveSlack) + base * eff * CFG.moveTolerance * dt);
+    const maxD = p.budget;
+    const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+    let nx = x, nz = z, corrected = false;
+    if (d > maxD) { nx = p.x + dx / d * maxD; nz = p.z + dz / d * maxD; corrected = true; }
+    nx = Math.max(1, Math.min(OVERVIEW.w - 1, nx)); nz = Math.max(1, Math.min(OVERVIEW.h - 1, nz));
+    if (mt.world.blocked(nx, nz) || mt.world.segmentBlocked(p.x, p.z, nx, nz)) { nx = p.x; nz = p.z; corrected = true; }
+    const moved = Math.hypot(nx - p.x, nz - p.z);
+    p.budget = Math.max(0, p.budget - moved);
+    const speed = moved / dt;
+    p.sprint = canSprint && speed > CFG.speed.run * 1.02;
+    if (p.sprint) { p.stamina = Math.max(0, p.stamina - CFG.stamina.drain * dt); p.staminaAt = t; }
+    p.x = nx; p.z = nz; p.y = Math.max(0, Math.min(2.5, y));
+    if (corrected) this.send(p, { t: 'corr', x: p.x, y: p.y, z: p.z });
+  }
+
+  sendSnapshots(zone) {
+    const m = this.match;
+    const cur = this.phaseAt(m.elapsed);
+    const hiding = cur.ph && cur.ph.key === 'hide';
+    const list = [...this.players.values()].filter(p => p.inMatch && p.alive);
+    const all = list.map(p => [p.id, +p.x.toFixed(2), +(p.y || 0).toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(2), p.role === 'hunter' ? 1 : 0, p.crouch ? 1 : 0, p.connected ? 1 : 0]);
+    const noHiders = all.filter(r => r[5] === 1);
+    const hc = list.filter(p => p.role === 'hunter').length;
+    const hd = list.length - hc;
+    const nz = this.nextZone();
+    const base = {
+      t: 's', st: now(), el: +m.elapsed.toFixed(2), pi: cur.i, pleft: +cur.left.toFixed(2), ml: +(m.def.total - m.elapsed).toFixed(2),
+      zone: { x: +zone.x.toFixed(1), z: +zone.z.toFixed(1), r: +zone.r.toFixed(1) },
+      next: nz ? { x: +nz.x.toFixed(1), z: +nz.z.toFixed(1), r: nz.r, sh: !!nz.shrinking } : null,
+      dps: this.zoneDps(), hc, hd, cap: m.cap,
+    };
+    for (const p of this.players.values()) {
+      if (!p.connected) continue;
+      // During hiding, hunters are blindfolded: they do not receive hider positions.
+      const pl = hiding && p.inMatch && p.alive && p.role === 'hunter' ? noHiders : all;
+      const me = p.inMatch ? { role: p.alive ? p.role : 'eliminated', hp: +(p.hp || 0).toFixed(1), st: +(p.stamina || 0).toFixed(1),
+        pf: p.role === 'hider' ? +p.pf.toFixed(3) : 1, hb: p.role === 'hider' ? +p.hb.toFixed(3) : 0, x: p.x, z: p.z } : { role: 'spectator' };
+      this.send(p, { ...base, pl, me });
+    }
+  }
+}

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ধাওয়া · Dhaoa — Infection Hide &amp; Seek in Dhaka</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+
+<!-- ============ LOBBY ============ -->
+<section id="lobby" class="screen">
+  <div class="lob">
+    <header class="brand">
+      <h1>ধাওয়া <small>Dhaoa</small></h1>
+      <p>ঢাকার আসল রাস্তায় লুকোচুরি। একজন শিকারি শুরু করে, যাকে ধরে সে-ও শিকারি হয়। জোন ছোট হয়, হৃদস্পন্দন বাড়ে।</p>
+    </header>
+    <div id="join" class="card">
+      <label for="name">আপনার নাম</label>
+      <input id="name" maxlength="16" autocomplete="nickname" placeholder="যেমন: Danial">
+      <div class="row">
+        <button id="bquick" class="primary" type="button">দ্রুত খেলুন</button>
+        <button id="bcreate" type="button">নতুন রুম বানান</button>
+      </div>
+      <div class="row">
+        <input id="code" maxlength="4" placeholder="রুম কোড" autocapitalize="characters">
+        <button id="bjoin" type="button">যোগ দিন</button>
+      </div>
+      <p id="jerr" class="err" role="alert"></p>
+    </div>
+    <div id="room" class="card" hidden>
+      <div class="roomhead">
+        <div><span class="muted">রুম কোড</span><b id="rcode">----</b></div>
+        <button id="bcopy" type="button">লিংক কপি</button>
+      </div>
+      <ul id="plist"></ul>
+      <p class="muted" id="pcount"></p>
+      <label for="mode">ম্যাচের ধরন</label>
+      <select id="mode"></select>
+      <div class="row">
+        <button id="bready" type="button">Ready</button>
+        <button id="bstart" class="primary" type="button">ম্যাচ শুরু করুন</button>
+      </div>
+      <p id="rerr" class="err" role="alert"></p>
+      <p id="waitmsg" class="muted"></p>
+    </div>
+    <div class="card rules">
+      <h2>নিয়ম</h2>
+      <ul>
+        <li><b>লুকানো (৩০ সে.):</b> শিকারি চোখ বন্ধ করে দাঁড়িয়ে থাকে, বাকিরা লুকায়।</li>
+        <li><b>ছুঁয়ে ধরা:</b> শিকারি কাউকে ছুঁলেই সে শিকারি হয়ে যায়। শিকারির সংখ্যা শুরুর খেলোয়াড়ের ২৫% পূর্ণ হলে ধরা পড়লে বাদ।</li>
+        <li><b>হৃদস্পন্দন:</b> শিকারি ৩০ মিটারের মধ্যে এলে লুকানো খেলোয়াড় হার্টবিট শোনে আর গতি কমে যায় (sprint করলে কম কমে)।</li>
+        <li><b>জোন:</b> নীল দেয়ালের বাইরে থাকলে দুই দলেরই HP কমে। সাদা বৃত্ত পরের জোন।</li>
+        <li><b>জয়:</b> সব লুকানো খেলোয়াড় ধরা পড়লে শিকারিরা জেতে। সময় শেষে কেউ বেঁচে থাকলে বেঁচে থাকা সবাই জেতে।</li>
+      </ul>
+      <h2>কন্ট্রোল</h2>
+      <p class="keys"><kbd>W A S D</kbd> চলা · <kbd>Shift</kbd> sprint · <kbd>V</kbd> হাঁটা/দৌড় · <kbd>C</kbd> বসা · <kbd>Space</kbd> লাফ · <kbd>মাউস</kbd> ঘোরা (ক্লিক করে লক) · <kbd>চাকা</kbd> ক্যামেরা দূরত্ব · <kbd>M</kbd> ম্যাপ · <kbd>Esc</kbd> মাউস ছাড়ুন</p>
+    </div>
+    <p class="credit">ম্যাপ ডেটা © OpenStreetMap contributors</p>
+  </div>
+</section>
+
+<!-- ============ HUD ============ -->
+<section id="hud" hidden>
+  <div id="role" class="pill"></div>
+  <div id="clock">
+    <b id="mtime">10:00</b>
+    <span id="phase"></span>
+    <span id="zinfo"></span>
+  </div>
+  <div id="teams" class="pill">
+    <span class="hunt">শিকারি <b id="nh">0</b><small id="cap"></small></span>
+    <span class="hide">লুকানো <b id="nd">0</b></span>
+  </div>
+  <div id="feed"></div>
+  <div id="bars">
+    <div class="bar"><span>HP</span><i><em id="hp"></em></i></div>
+    <div class="bar st"><span>দম</span><i><em id="st"></em></i></div>
+    <div id="hbeat" class="hb" hidden><span class="heart">♥</span><span id="hbtxt"></span></div>
+    <div id="stance" class="muted"></div>
+  </div>
+  <div id="mini"><canvas id="mc" width="360" height="360"></canvas></div>
+  <div id="vignette"></div>
+  <div id="outside"></div>
+  <div id="blind" hidden><div><b>আপনি শিকারি</b><p>লুকানোর সময় চলছে। চোখ খুলবে</p><strong id="blindt">0:30</strong></div></div>
+  <div id="center"></div>
+  <div id="loading" class="pill" hidden>ম্যাপ লোড হচ্ছে…</div>
+  <div id="spec" class="pill" hidden>আপনি এখন দর্শক · <kbd>W A S D</kbd> উড়ে দেখুন · <kbd>Space/C</kbd> উপর-নিচ</div>
+</section>
+
+<section id="bigmap" hidden><canvas id="bc"></canvas><div class="pill maptip">পুরো ঢাকা · নীল = জোন, সাদা = পরের জোন · <kbd>M</kbd> বন্ধ</div></section>
+
+<!-- ============ RESULTS ============ -->
+<section id="results" class="screen" hidden>
+  <div class="res card">
+    <h1 id="rwin"></h1>
+    <p id="rsub" class="muted"></p>
+    <div class="stats" id="rstats"></div>
+    <div class="scroll"><table id="rtable"><thead><tr><th>খেলোয়াড়</th><th>শুরু</th><th>ফলাফল</th><th>ধরেছে</th><th>সময়</th></tr></thead><tbody></tbody></table></div>
+    <button id="bback" class="primary" type="button">লবিতে ফিরুন</button>
+  </div>
+</section>
+
+<div id="toast" role="status"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

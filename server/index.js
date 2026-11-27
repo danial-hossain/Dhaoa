@@ -1,0 +1,88 @@
+import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs';
+import express from 'express';
+import { WebSocketServer } from 'ws';
+import { Room } from './room.js';
+
+const PORT = Number(process.env.PORT || 3000);
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const DIST = path.join(ROOT, 'dist');
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+const app = express();
+app.get('/healthz', (_req, res) => res.json({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.activeCount(), 0) }));
+app.get('/api/rooms', (_req, res) => res.json([...rooms.values()].filter(r => r.isPublic).map(r => ({ code: r.code, players: r.activeCount(), state: r.state, mode: r.mode }))));
+if (fs.existsSync(DIST)) {
+  app.use('/map', express.static(path.join(DIST, 'map'), { maxAge: '7d', immutable: true }));
+  app.use(express.static(DIST, { maxAge: '1h' }));
+} else {
+  log('dist/ not found: run "npm run build" first (or use "npm run dev")');
+}
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+const rooms = new Map();
+
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+function newCode() {
+  for (;;) {
+    let c = '';
+    for (let i = 0; i < 4; i++) c += LETTERS[Math.floor(Math.random() * LETTERS.length)];
+    if (!rooms.has(c)) return c;
+  }
+}
+function createRoom(isPublic) {
+  const code = newCode();
+  const room = new Room(code, isPublic, r => { rooms.delete(r.code); log(`room ${r.code} closed`); }, log);
+  rooms.set(code, room);
+  log(`room ${code} created (${isPublic ? 'public' : 'private'})`);
+  return room;
+}
+
+wss.on('connection', ws => {
+  let room = null, player = null;
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('message', raw => {
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m.t !== 'string') return;
+    if (m.t === 'join') {
+      if (player) return;
+      const name = String(m.name || '').trim().slice(0, 16) || 'Player';
+      const code = String(m.code || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+      if (m.token && code && rooms.has(code)) {
+        const r = rooms.get(code), p = r.reconnect(ws, String(m.token));
+        if (p) { room = r; player = p; return; }
+      }
+      if (m.create) room = createRoom(false);
+      else if (m.quick) room = [...rooms.values()].find(r => r.isPublic && r.canJoin()) || createRoom(true);
+      else if (code) {
+        room = rooms.get(code);
+        if (!room) { ws.send(JSON.stringify({ t: 'error', msg: `Room ${code} was not found.` })); room = null; return; }
+        if (!room.canJoin()) {
+          if (room.state === 'playing' && room.activeCount() < 24) { player = room.addPlayer(ws, name); return; }
+          ws.send(JSON.stringify({ t: 'error', msg: 'That room is full.' })); room = null; return;
+        }
+      } else return;
+      player = room.addPlayer(ws, name);
+      log(`room ${room.code}: ${player.name} joined`);
+      return;
+    }
+    if (room && player) room.onMessage(player, m);
+  });
+  ws.on('close', () => { if (room && player && player.ws === ws) room.disconnect(player); });
+  ws.on('error', () => {});
+});
+
+// drop dead sockets (no pong in 30 s)
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    try { ws.ping(); } catch {}
+  }
+}, 15000);
+
+server.listen(PORT, () => log(`Dhaoa server on :${PORT}`));

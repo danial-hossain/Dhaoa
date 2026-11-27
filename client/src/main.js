@@ -1,0 +1,440 @@
+import { World } from './world.js';
+import { Controller } from './player.js';
+import { Avatar, burst } from './avatars.js';
+import { ZoneView } from './zone.js';
+import { Sound } from './audio.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const store = { get: (k, s = localStorage) => { try { return s.getItem(k); } catch { return null; } }, set: (k, v, s = localStorage) => { try { s.setItem(k, v); } catch {} } };
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2600); }
+
+const DEFAULT_CFG = { speed: { walk: 3.5, run: 6, sprint: 8.5, crouch: 2 }, stamina: { max: 100, drain: 20, regen: 15, regenDelay: 1 }, sprintPenaltyScale: 0.5, maxHp: 100 };
+
+// ---------------------------------------------------------------- boot
+const OV = await fetch('map/overview.json').then(r => r.json());
+const MH = OV.h, MS = 8;
+const world = new World($('c'), OV);
+const sound = new Sound();
+const zoneView = new ZoneView(world.scene);
+const ctl = new Controller($('c'), world, DEFAULT_CFG);
+const mirpur = { x: (90.3687 - OV.origin[0]) * OV.kx, z: (23.8069 - OV.origin[1]) * OV.ky };
+
+const G = {
+  ws: null, id: null, token: null, code: null, lobby: null, inRoom: false,
+  match: null,           // set while a match is shown
+  avatars: new Map(), me: null, snapAt: 0, snap: null, offset: null, lastSend: 0,
+  role: null, alive: false, outsideCueAt: 0, reconnecting: 0,
+};
+
+// ---------------------------------------------------------------- overview image (minimap + big map)
+const off = document.createElement('canvas');
+(function drawOverview() {
+  const w = Math.ceil(OV.w / MS), h = Math.ceil(MH / MS); off.width = w; off.height = h;
+  const g = off.getContext('2d'), X = x => x / MS, Y = y => (MH - y) / MS;
+  g.fillStyle = '#ebe7de'; g.fillRect(0, 0, w, h);
+  const poly = (a, f) => { g.beginPath(); for (let i = 0; i < a.length; i += 2) i ? g.lineTo(X(a[i]), Y(a[i + 1])) : g.moveTo(X(a[i]), Y(a[i + 1])); g.closePath(); g.fillStyle = f; g.fill(); };
+  for (const a of OV.green) poly(a, '#cfe0b4');
+  for (const a of OV.water) poly(a, '#9fc6e0');
+  const RW = [3.4, 3, 2.6, 2, 1.4, 1, 1, 1, 4.5], RC = ['#e8603c', '#f08a4b', '#f6b55a', '#f2cf6e', '#fff', '#fff', '#fff', '#fff', '#b9b4aa'];
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (let pass = 0; pass < 2; pass++) for (const cls of [8, 4, 3, 2, 1, 0]) for (const r of OV.roads) {
+    if (r[0] !== cls) continue; const a = r[1]; g.beginPath();
+    for (let i = 0; i < a.length; i += 2) i ? g.lineTo(X(a[i]), Y(a[i + 1])) : g.moveTo(X(a[i]), Y(a[i + 1]));
+    if (pass === 0) { g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = RW[cls] + 1.2; } else { g.strokeStyle = RC[cls]; g.lineWidth = RW[cls]; }
+    g.stroke();
+  }
+  for (const r of OV.rail) { const a = r[1]; g.beginPath(); for (let i = 0; i < a.length; i += 2) i ? g.lineTo(X(a[i]), Y(a[i + 1])) : g.moveTo(X(a[i]), Y(a[i + 1])); g.strokeStyle = r[0] ? '#d0332b' : '#555'; g.lineWidth = r[0] ? 2.6 : 1.6; g.setLineDash(r[0] ? [] : [4, 3]); g.stroke(); g.setLineDash([]); }
+})();
+
+function arrow(g, x, y, a, r, col) {
+  g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(0, -r); g.lineTo(r * 0.7, r * 0.75); g.lineTo(0, r * 0.35); g.lineTo(-r * 0.7, r * 0.75); g.closePath();
+  g.fillStyle = col; g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke(); g.fill(); g.restore();
+}
+function drawZones(g, toS, scale) {
+  const s = G.snap; if (!s) return;
+  if (s.next) { const p = toS(s.next.x, s.next.z); g.beginPath(); g.arc(p[0], p[1], s.next.r / MS * scale, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke(); }
+  const p = toS(s.zone.x, s.zone.z); g.beginPath(); g.arc(p[0], p[1], s.zone.r / MS * scale, 0, 7); g.strokeStyle = '#2d6bff'; g.lineWidth = 3; g.stroke();
+  // shade outside of zone
+  g.save(); g.beginPath(); g.rect(0, 0, g.canvas.width, g.canvas.height); g.arc(p[0], p[1], s.zone.r / MS * scale, 0, 7, true); g.fillStyle = 'rgba(45,107,255,.18)'; g.fill(); g.restore();
+}
+function teammates() {
+  const out = []; const s = G.snap; if (!s || !G.alive) return out;
+  const myTeam = G.role === 'hunter' ? 1 : 0;
+  for (const r of s.pl) if (r[0] !== G.id && r[5] === myTeam) out.push(r);
+  return out;
+}
+const mc = $('mc'), mctx = mc.getContext('2d');
+function drawMini() {
+  const sc = 2, vw = mc.width / sc, vh = mc.height / sc;
+  const px = ctl.x / MS, py = (MH - ctl.z) / MS;
+  mctx.fillStyle = '#ebe7de'; mctx.fillRect(0, 0, mc.width, mc.height);
+  mctx.drawImage(off, px - vw / 2, py - vh / 2, vw, vh, 0, 0, mc.width, mc.height);
+  const toS = (x, z) => [mc.width / 2 + (x / MS - px) * sc, mc.height / 2 + ((MH - z) / MS - py) * sc];
+  drawZones(mctx, toS, sc);
+  for (const r of teammates()) { const p = toS(r[1], r[3]); mctx.beginPath(); mctx.arc(p[0], p[1], 6, 0, 7); mctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; mctx.fill(); mctx.strokeStyle = '#fff'; mctx.lineWidth = 2; mctx.stroke(); }
+  arrow(mctx, mc.width / 2, mc.height / 2, ctl.yaw, 13, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
+}
+const bc = $('bc'), bctx = bc.getContext('2d');
+function drawBig() {
+  const dpr = Math.min(devicePixelRatio || 1, 2), W = bc.clientWidth, H = bc.clientHeight;
+  bc.width = W * dpr; bc.height = H * dpr; bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const z = G.snap ? G.snap.zone : { x: ctl.x, z: ctl.z, r: 500 };
+  const scale = Math.min(W, H) / (z.r * 2.6 / MS);
+  const cx = z.x / MS, cy = (MH - z.z) / MS;
+  bctx.fillStyle = '#e9e5dc'; bctx.fillRect(0, 0, W, H);
+  bctx.save(); bctx.translate(W / 2 - cx * scale, H / 2 - cy * scale); bctx.scale(scale, scale); bctx.drawImage(off, 0, 0); bctx.restore();
+  const toS = (x, zz) => [W / 2 + (x / MS - cx) * scale, H / 2 + ((MH - zz) / MS - cy) * scale];
+  drawZones(bctx, toS, scale);
+  bctx.font = '600 13px "Hind Siliguri", sans-serif'; bctx.textAlign = 'center';
+  for (const p of OV.places) {
+    if (p[0] === 2 && scale < 2) continue;
+    const s = toS(p[3], p[4]); if (s[0] < 0 || s[1] < 0 || s[0] > W || s[1] > H) continue;
+    bctx.lineWidth = 3.5; bctx.strokeStyle = 'rgba(255,255,255,.9)'; bctx.strokeText(p[2], s[0], s[1]); bctx.fillStyle = '#1d232a'; bctx.fillText(p[2], s[0], s[1]);
+  }
+  for (const r of teammates()) { const p = toS(r[1], r[3]); bctx.beginPath(); bctx.arc(p[0], p[1], 7, 0, 7); bctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; bctx.fill(); }
+  const me = toS(ctl.x, ctl.z); arrow(bctx, me[0], me[1], ctl.yaw, 14, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
+}
+let bigOpen = false;
+function toggleBig(v) { bigOpen = v; $('bigmap').hidden = !v; if (v) { document.exitPointerLock && document.exitPointerLock(); drawBig(); } }
+addEventListener('keydown', e => { if (e.code === 'KeyM' && G.match && !(e.target && e.target.tagName === 'INPUT')) toggleBig(!bigOpen); });
+
+// ---------------------------------------------------------------- networking
+function connect(join) {
+  return new Promise((resolve, reject) => {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(`${proto}://${location.host}/ws`);
+    G.ws = ws;
+    let welcomed = false;
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', ...join }));
+    ws.onmessage = e => {
+      const m = JSON.parse(e.data);
+      if (m.t === 'welcome') { welcomed = true; resolve(m); }
+      if (m.t === 'error' && !welcomed) { reject(new Error(m.msg)); ws.close(); return; }
+      onMessage(m);
+    };
+    ws.onerror = () => { if (!welcomed) reject(new Error('সার্ভারের সাথে সংযোগ হয়নি।')); };
+    ws.onclose = () => { if (G.ws === ws && welcomed) onDrop(); };
+  });
+}
+const send = m => { if (G.ws && G.ws.readyState === 1) G.ws.send(JSON.stringify(m)); };
+
+async function onDrop() {
+  if (!G.inRoom || G.reconnecting) return;
+  G.reconnecting = 1;
+  for (let i = 0; i < 10 && G.inRoom; i++) {
+    toast('সংযোগ বিচ্ছিন্ন। আবার যুক্ত হচ্ছে…');
+    await new Promise(r => setTimeout(r, 2000));
+    try { await connect({ code: G.code, token: G.token, name: myName() }); toast('আবার যুক্ত হয়েছে'); G.reconnecting = 0; return; } catch {}
+  }
+  G.reconnecting = 0;
+  if (G.inRoom) { toast('সংযোগ ফেরানো যায়নি'); leaveToStart(); }
+}
+
+function onMessage(m) {
+  switch (m.t) {
+    case 'welcome':
+      G.id = m.id; G.token = m.token; G.code = m.code; G.inRoom = true;
+      store.set('dhaoa.session', JSON.stringify({ code: m.code, token: m.token }), sessionStorage);
+      showRoom();
+      break;
+    case 'lobby': G.lobby = m; renderLobby(); break;
+    case 'error': $('rerr').textContent = m.msg; toast(m.msg); break;
+    case 'start': startMatch(m, false); break;
+    case 'spectate': startMatch(m, true); break;
+    case 's': onSnap(m); break;
+    case 'corr': ctl.x = m.x; ctl.z = m.z; break;
+    case 'ev': onEvent(m); break;
+    case 'end': onEnd(m); break;
+  }
+}
+
+// ---------------------------------------------------------------- lobby
+const myName = () => ($('name').value.trim() || 'Player').slice(0, 16);
+$('name').value = store.get('dhaoa.name') || '';
+const urlRoom = new URLSearchParams(location.search).get('room');
+if (urlRoom) $('code').value = urlRoom.toUpperCase().slice(0, 4);
+async function doJoin(join) {
+  sound.unlock();
+  store.set('dhaoa.name', myName());
+  $('jerr').textContent = '';
+  for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = true;
+  try { await connect({ name: myName(), ...join }); }
+  catch (e) { $('jerr').textContent = e.message; }
+  finally { for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = false; }
+}
+$('bquick').onclick = () => doJoin({ quick: true });
+$('bcreate').onclick = () => doJoin({ create: true });
+$('bjoin').onclick = () => { const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('jerr').textContent = '৪ অক্ষরের রুম কোড দিন।'; return; } doJoin({ code: c }); };
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('bjoin').click(); });
+$('bready').onclick = () => { const me = G.lobby && G.lobby.players.find(p => p.id === G.id); send({ t: 'ready', v: !(me && me.ready) }); };
+$('bstart').onclick = () => { $('rerr').textContent = ''; send({ t: 'start' }); };
+$('mode').onchange = () => send({ t: 'mode', mode: $('mode').value });
+$('bcopy').onclick = async () => {
+  const link = `${location.origin}/?room=${G.code}`;
+  try { await navigator.clipboard.writeText(link); toast('লিংক কপি হয়েছে'); } catch { toast(link); }
+};
+$('bback').onclick = () => { $('results').hidden = true; $('lobby').hidden = false; renderLobby(); };
+
+function showRoom() { $('join').hidden = true; $('room').hidden = false; $('rcode').textContent = G.code; }
+function renderLobby() {
+  const L = G.lobby; if (!L) return;
+  $('rcode').textContent = L.code;
+  const sel = $('mode');
+  if (sel.options.length !== Object.keys(L.modes).length) sel.innerHTML = Object.entries(L.modes).map(([k, m]) => `<option value="${esc(k)}">${esc(m.name)} · ${m.total / 60} মিনিট</option>`).join('');
+  sel.value = L.mode;
+  const host = L.host === G.id;
+  sel.disabled = !host || L.state !== 'lobby';
+  $('plist').innerHTML = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''}</span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">Ready</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`).join('');
+  const n = L.players.filter(p => p.connected).length;
+  $('pcount').textContent = `${n} জন খেলোয়াড় (সর্বনিম্ন ${L.minPlayers}, সর্বোচ্চ ${L.maxPlayers}) · শিকারি সর্বোচ্চ ${Math.max(1, Math.floor(n * 0.25))} জন`;
+  $('bstart').hidden = !host;
+  $('bstart').disabled = n < L.minPlayers || L.state !== 'lobby';
+  const me = L.players.find(p => p.id === G.id);
+  $('bready').textContent = me && me.ready ? 'Ready ✓' : 'Ready';
+  $('waitmsg').textContent = L.state === 'playing' ? 'একটা ম্যাচ চলছে। আপনি দর্শক হিসেবে দেখছেন, পরের ম্যাচে খেলবেন।' : host ? 'সবাই এলে ম্যাচ শুরু করুন। লিংক কপি করে বন্ধুদের পাঠান।' : 'হোস্ট ম্যাচ শুরু করবে।';
+}
+function leaveToStart() {
+  G.inRoom = false; try { G.ws && G.ws.close(); } catch {}
+  endMatchView(); $('room').hidden = true; $('join').hidden = false; $('lobby').hidden = false;
+}
+
+// ---------------------------------------------------------------- match
+const PHASE = (k, n, final) => k === 'hide' ? 'লুকানোর সময়' : k === 'shrink' ? (final ? 'শেষ জোন ছোট হচ্ছে' : `জোন ছোট হচ্ছে (${n})`) : final ? 'শেষ শিকার' : `শিকার ${n}`;
+
+function startMatch(m, spectate) {
+  G.match = m;
+  ctl.cfg = { ...DEFAULT_CFG, ...m.cfg };
+  G.roster = new Map(m.roster.map(r => [r.id, r.name]));
+  G.role = spectate ? 'spectator' : m.you.role;
+  G.alive = !spectate && m.you.alive;
+  for (const a of G.avatars.values()) a.dispose();
+  G.avatars.clear();
+  G.me = new Avatar(world.scene, G.id, '');
+  G.me.setRole(G.role === 'hunter' ? 'hunter' : 'hider');
+  ctl.place(m.you.x, m.you.z, m.you.yaw);
+  ctl.stamina = ctl.cfg.stamina.max; ctl.pf = 1; ctl.crouch = false;
+  ctl.mode = G.alive ? 'play' : 'spectate';
+  if (!G.alive) { ctl.y = 90; ctl.pitch = 0.7; G.me.setVisible(false); }
+  ctl.enabled = true;
+  world.setFog(160, 620);
+  $('lobby').hidden = true; $('results').hidden = true; $('hud').hidden = false;
+  $('spec').hidden = G.alive;
+  $('role').className = 'pill ' + (G.role === 'hunter' ? 'hunter' : G.role === 'hider' ? 'hider' : '');
+  updateRoleBadge();
+  if (!m.resumed && !spectate) center(G.role === 'hunter' ? 'আপনি শিকারি' : 'আপনি লুকানো খেলোয়াড়', G.role === 'hunter' ? 'লুকানোর সময় শেষ হলে সবাইকে খুঁজে ছুঁয়ে দিন' : `${mmss(m.phases[0].dur)} সময়ের মধ্যে ${m.area.bn}-এ লুকিয়ে পড়ুন`, 3500);
+  sound.cue('phase');
+  $('c').focus();
+}
+
+function updateRoleBadge() {
+  const m = G.match; if (!m) return;
+  const label = G.role === 'hunter' ? 'HUNTER · শিকারি' : G.role === 'hider' ? 'HIDER · লুকানো' : G.role === 'eliminated' ? 'বাদ পড়েছেন' : 'দর্শক';
+  $('role').innerHTML = `${label}<small>${esc(m.area.bn)} · ${esc(m.modeName)}</small>`;
+  $('role').className = 'pill ' + (G.role === 'hunter' ? 'hunter' : G.role === 'hider' ? 'hider' : '');
+}
+
+function center(big, small = '', ms = 2500) {
+  $('center').innerHTML = `${esc(big)}${small ? `<small>${esc(small)}</small>` : ''}`;
+  clearTimeout(center.h); center.h = setTimeout(() => { $('center').innerHTML = ''; }, ms);
+}
+function feed(text, cls) {
+  const d = document.createElement('div'); d.className = cls || ''; d.textContent = text;
+  $('feed').prepend(d); while ($('feed').children.length > 6) $('feed').lastChild.remove();
+  setTimeout(() => d.remove(), 7000);
+}
+
+function onSnap(s) {
+  const t = Date.now();
+  const off = s.st - t;
+  G.offset = G.offset == null ? off : (off > G.offset ? G.offset * 0.98 + off * 0.02 : off);
+  G.snap = s; G.snapAt = t;
+  const me = s.me;
+  if (G.match && me.role !== 'spectator') {
+    const was = G.role;
+    G.role = me.role;
+    if (was === 'hider' && me.role === 'hunter') {
+      G.me.setRole('hunter'); burst(world.scene, ctl.x, ctl.z, '#e2453c');
+      center('আপনাকে ধরা হয়েছে!', 'আপনি এখন শিকারি। বাকিদের ধরুন।', 3200); sound.cue('infect');
+    }
+    if (was !== 'eliminated' && me.role === 'eliminated' && G.alive) {
+      G.alive = false; ctl.mode = 'spectate'; ctl.y = Math.max(ctl.y, 60); ctl.pitch = 0.7; G.me.setVisible(false);
+      $('spec').hidden = false; center('আপনি বাদ পড়েছেন', 'ম্যাচ শেষ পর্যন্ত দর্শক হিসেবে দেখুন', 3500); sound.cue('lose');
+      sound.heartbeat(0);
+    }
+    if (was !== G.role) updateRoleBadge();
+    ctl.pf = me.pf;
+    if (Math.abs(ctl.stamina - me.st) > 12) ctl.stamina = me.st;
+  }
+  // remote players
+  const seen = new Set();
+  for (const r of s.pl) {
+    const [id, x, y, z, yaw, hunter, crouch] = r;
+    if (id === G.id) continue;
+    seen.add(id);
+    let a = G.avatars.get(id);
+    if (!a) { a = new Avatar(world.scene, id, (G.roster && G.roster.get(id)) || 'Player'); G.avatars.set(id, a); }
+    a.setRole(hunter ? 'hunter' : 'hider');
+    a.buf.push({ t: s.st, x, y, z, yaw, crouch });
+    if (a.buf.length > 20) a.buf.shift();
+    a.lastSeen = t;
+  }
+  for (const [id, a] of G.avatars) if (!seen.has(id)) { a.setVisible(false); if (t - (a.lastSeen || 0) > 5000) { a.dispose(); G.avatars.delete(id); } }
+}
+
+function onEvent(e) {
+  const mine = e.id === G.id;
+  switch (e.k) {
+    case 'phase':
+      if (e.first) break;
+      if (e.key === 'hunt' && e.n === 1) { center('শিকার শুরু!', G.role === 'hunter' ? 'খুঁজে ছুঁয়ে দিন' : 'লুকিয়ে থাকুন, হার্টবিট শুনুন', 2600); }
+      else if (e.key === 'shrink') center(e.final ? 'শেষ জোন ছোট হচ্ছে' : 'জোন ছোট হচ্ছে', 'সাদা বৃত্তের ভেতরে চলে যান', 2600);
+      else if (e.key === 'hunt' && e.final) center('শেষ শিকার', 'সময় শেষ পর্যন্ত টিকে থাকুন', 2600);
+      sound.cue('phase');
+      break;
+    case 'zone': feed('পরের জোন ঘোষণা হয়েছে (সাদা বৃত্ত)', 'yel'); sound.cue('zone'); break;
+    case 'convert': {
+      feed(`${e.byName} ধরেছে ${e.name}-কে → এখন শিকারি (${e.hunters}/${e.cap})`, 'red');
+      const a = G.avatars.get(e.id); if (a) burst(world.scene, a.root.position.x, a.root.position.z, '#e2453c');
+      if (e.by === G.id) { center('ধরেছেন!', `${e.name} এখন আপনার দলে`, 1800); sound.cue('capture'); } else if (!mine) sound.cue('infect');
+      break;
+    }
+    case 'elim': {
+      const txt = e.cause === 'captured' ? `${e.byName} ধরেছে ${e.name}-কে · শিকারি পূর্ণ, তাই বাদ` : e.cause === 'zone' ? `${e.name} জোনের বাইরে বাদ পড়েছে` : `${e.name} চলে গেছে`;
+      feed(txt, e.cause === 'zone' ? 'blue' : 'red');
+      const a = G.avatars.get(e.id); if (a) { burst(world.scene, a.root.position.x, a.root.position.z, '#ffffff'); a.setVisible(false); }
+      if (e.by === G.id) { center('ধরেছেন!', `${e.name} বাদ পড়েছে`, 1800); sound.cue('capture'); } else if (!mine) sound.cue('elim');
+      break;
+    }
+    case 'promote': feed(`${e.name} এখন শিকারি (আগের শিকারি চলে গেছে)`, 'red'); if (mine) center('আপনি এখন শিকারি', 'শিকারি চলে যাওয়ায় আপনাকে বাছাই করা হয়েছে', 3000); break;
+    case 'left': feed(`${e.name} খেলা ছেড়ে গেছে`); break;
+  }
+}
+
+function onEnd(m) {
+  const won = m.results.find(r => r.id === G.id);
+  endMatchView();
+  $('results').hidden = false;
+  const h = $('rwin');
+  h.className = m.winner;
+  h.textContent = m.winner === 'hunters' ? 'শিকারিরা জিতেছে' : `লুকানোরা জিতেছে · ${m.survivingHiders} জন টিকে ছিল`;
+  $('rsub').textContent = won ? (won.won ? 'আপনি জিতেছেন!' : 'এবার হলো না। আবার খেলুন!') : 'ম্যাচ শেষ';
+  if (won) sound.cue(won.won ? 'win' : 'lose');
+  const stats = [
+    [m.winner === 'hunters' ? 'শিকারি' : 'লুকানো', 'বিজয়ী দল'], [m.survivingHiders, 'টিকে থাকা লুকানো'], [m.totalHunters, 'মোট শিকারি'],
+    [m.captured, 'ধরা পড়েছে'], [mmss(m.duration), 'ম্যাচের সময়'], [`${m.area}`, `${m.modeName} · সীমা ${m.cap}/${m.startPlayers}`],
+  ];
+  $('rstats').innerHTML = stats.map(s => `<div><b>${esc(s[0])}</b><span>${esc(s[1])}</span></div>`).join('');
+  const ST = { survived: 'বেঁচে ছিল', hunter: 'শিকারি', infected: 'সংক্রমিত → শিকারি', captured: 'ধরা পড়ে বাদ', zone: 'জোনে বাদ', left: 'চলে গেছে' };
+  const rows = [...m.results].sort((a, b) => (b.won - a.won) || (b.captures - a.captures));
+  $('rtable').tBodies[0].innerHTML = rows.map(r => `<tr class="${r.won ? 'won' : ''} ${r.id === G.id ? 'me' : ''}"><td>${esc(r.name)}</td><td>${r.startRole === 'hunter' ? 'শিকারি' : 'লুকানো'}</td><td>${esc(ST[r.status] || r.status)}${r.convertedAt != null && r.status !== 'hunter' ? ` (${mmss(r.convertedAt)})` : ''}</td><td class="num">${r.captures}</td><td class="num">${mmss(r.time)}</td></tr>`).join('');
+}
+
+function endMatchView() {
+  G.match = null; G.snap = null; G.alive = false; G.role = null;
+  ctl.enabled = false; document.exitPointerLock && document.exitPointerLock();
+  for (const a of G.avatars.values()) a.dispose(); G.avatars.clear();
+  if (G.me) { G.me.dispose(); G.me = null; }
+  zoneView.hide(); toggleBig(false);
+  $('hud').hidden = true; sound.heartbeat(0);
+  $('vignette').style.opacity = 0; $('outside').style.opacity = 0;
+}
+
+// heartbeat visual pulse
+sound.onBeat = lvl => {
+  const v = $('vignette');
+  v.style.transition = 'none'; v.style.opacity = String(0.18 + 0.72 * lvl);
+  requestAnimationFrame(() => { v.style.transition = 'opacity .35s ease-out'; v.style.opacity = String(lvl * 0.3); });
+  const h = document.querySelector('.heart'); if (h) { h.style.transform = 'scale(1.35)'; setTimeout(() => { h.style.transform = ''; }, 120); }
+};
+
+// ---------------------------------------------------------------- frame loop
+let lobbyAng = 0, tick = 0;
+world.scene.onBeforeRenderObservable.add(() => {
+  const dt = Math.min(world.engine.getDeltaTime() / 1000, 0.1);
+  tick++;
+  if (!G.match) {
+    lobbyAng += dt * 0.04;
+    const cam = world.camera;
+    cam.position.set(mirpur.x + Math.sin(lobbyAng) * 260, 120, mirpur.z + Math.cos(lobbyAng) * 260);
+    cam.setTarget && cam.setTarget(new cam.position.constructor(mirpur.x, 0, mirpur.z));
+    if (tick % 10 === 0) world.focus(mirpur.x, mirpur.z, 1);
+    return;
+  }
+  const s = G.snap;
+  const elapsedSince = (Date.now() - G.snapAt) / 1000;
+  const phase = s ? G.match.phases[s.pi] : G.match.phases[0];
+  const hunterWaiting = G.alive && G.role === 'hunter' && phase && phase.key === 'hide';
+  ctl.frozen = hunterWaiting || bigOpen;
+  ctl.update(dt);
+  if (G.me) {
+    G.me.setVisible(G.alive);
+    if (G.alive) G.me.pose(ctl.x, ctl.y, ctl.z, ctl.yaw, ctl.crouch, ctl.speed, dt);
+  }
+  // send my state at 20 Hz
+  const now = performance.now();
+  if (G.alive && now - G.lastSend > 50) { G.lastSend = now; send({ t: 'mv', x: +ctl.x.toFixed(2), y: +ctl.y.toFixed(2), z: +ctl.z.toFixed(2), yaw: +ctl.yaw.toFixed(2), c: ctl.crouch ? 1 : 0, s: ctl.sprinting ? 1 : 0 }); }
+  // map streaming
+  if (tick % 8 === 0) {
+    const R = ctl.mode === 'spectate' && ctl.y > 60 ? 2 : 1;
+    const pending = world.focus(ctl.x, ctl.z, R);
+    $('loading').hidden = !pending;
+    world.setFog(ctl.mode === 'spectate' ? 300 : 160, ctl.mode === 'spectate' ? 1400 : 620);
+  }
+  // remote players, interpolated 120 ms behind the server clock
+  const renderT = Date.now() + (G.offset || 0) - 120;
+  const myTeam = G.role === 'hunter' ? 1 : 0;
+  for (const a of G.avatars.values()) {
+    const b = a.buf; if (!b.length || Date.now() - (a.lastSeen || 0) > 400) continue;
+    let p0 = b[0], p1 = b[b.length - 1];
+    for (let i = b.length - 1; i > 0; i--) if (b[i - 1].t <= renderT) { p0 = b[i - 1]; p1 = b[i]; break; }
+    const k = p1.t > p0.t ? Math.max(0, Math.min(1.2, (renderT - p0.t) / (p1.t - p0.t))) : 1;
+    const x = p0.x + (p1.x - p0.x) * k, z = p0.z + (p1.z - p0.z) * k, y = p0.y + (p1.y - p0.y) * k;
+    let dyaw = p1.yaw - p0.yaw; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    const sp = p1.t > p0.t ? Math.hypot(p1.x - p0.x, p1.z - p0.z) / ((p1.t - p0.t) / 1000) : 0;
+    a.setVisible(true);
+    a.pose(x, y, z, p0.yaw + dyaw * k, p1.crouch, sp, dt);
+    a.showTag(G.alive ? (a.role === 'hunter' ? 1 : 0) === myTeam : true);
+  }
+  // HUD
+  if (s) {
+    zoneView.update(s.zone, s.next);
+    const ml = s.ml - elapsedSince, pl = s.pleft - elapsedSince;
+    $('mtime').textContent = mmss(ml);
+    $('phase').textContent = phase ? `${PHASE(phase.key, phase.n, phase.final)} · ${mmss(pl)}` : '';
+    const zi = $('zinfo');
+    if (s.next && !s.next.sh) { zi.textContent = `পরের জোন ঘোষণা হয়েছে · ${mmss(pl)} পর ছোট হবে`; zi.className = 'warn'; }
+    else if (s.next && s.next.sh) { zi.textContent = `জোন ছোট হচ্ছে · ব্যাস ${Math.round(s.zone.r * 2)} মি → ${Math.round(s.next.r * 2)} মি`; zi.className = 'warn'; }
+    else { zi.textContent = `নিরাপদ জোন · ব্যাস ${Math.round(s.zone.r * 2)} মি`; zi.className = ''; }
+    $('nh').textContent = s.hc; $('cap').textContent = `/ ${s.cap} সর্বোচ্চ`; $('nd').textContent = s.hd;
+    $('blind').hidden = !hunterWaiting;
+    if (hunterWaiting) $('blindt').textContent = mmss(pl);
+    const me = s.me;
+    $('hp').style.width = `${Math.max(0, me.hp || 0)}%`;
+    $('hp').style.background = (me.hp || 0) < 35 ? '#ff6b5e' : '#6fd16f';
+    $('st').style.width = `${Math.max(0, ctl.stamina) / ctl.cfg.stamina.max * 100}%`;
+    // heartbeat: hiders only
+    const hb = G.alive && G.role === 'hider' ? me.hb || 0 : 0;
+    sound.heartbeat(hb);
+    if (!(hb > 0.02)) $('vignette').style.opacity = 0;
+    $('hbeat').hidden = !(G.alive && G.role === 'hider');
+    if (G.alive && G.role === 'hider') {
+      const eff = ctl.sprinting ? 1 - (1 - ctl.pf) * ctl.cfg.sprintPenaltyScale : ctl.pf;
+      $('hbtxt').textContent = hb > 0.02 ? `হৃদস্পন্দন ${Math.round(58 + 112 * hb)} · গতি ${Math.round(eff * 100)}%` : 'শান্ত · গতি ১০০%';
+    }
+    $('stance').textContent = !G.alive ? '' : ctl.crouch ? 'বসে আছেন (C)' : ctl.sprinting ? 'Sprint' : ctl.walk ? 'হাঁটার মোড (V)' : 'দৌড়ের মোড (V)';
+    // outside zone
+    const out = G.alive && Math.hypot(ctl.x - s.zone.x, ctl.z - s.zone.z) > s.zone.r;
+    $('outside').style.opacity = out ? 1 : 0;
+    if (out && now - G.outsideCueAt > 1000) { G.outsideCueAt = now; sound.cue('hurt'); center('জোনের বাইরে!', `প্রতি সেকেন্ডে −${s.dps} HP · নীল দেয়ালের ভেতরে যান`, 1100); }
+  }
+  if (tick % 6 === 0) drawMini();
+  if (bigOpen && tick % 15 === 0) drawBig();
+});
+
+// resume a session after a page reload (same tab)
+try {
+  const sess = JSON.parse(store.get('dhaoa.session', sessionStorage) || 'null');
+  if (sess && sess.code && sess.token) connect({ code: sess.code, token: sess.token, name: myName() }).catch(() => {});
+} catch {}

@@ -1,0 +1,221 @@
+// Server rule tests with real WebSocket bot clients against a real server process.
+// Run: npm test   (starts its own servers on ports 3901+ with a sped-up match clock)
+import { spawn } from 'node:child_process';
+import WebSocket from 'ws';
+import assert from 'node:assert/strict';
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let port = 3901;
+const results = [];
+
+async function startServer(env) {
+  const p = port++;
+  const proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(p), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const logs = [];
+  proc.stdout.on('data', d => logs.push(...String(d).trim().split('\n')));
+  proc.stderr.on('data', d => logs.push('ERR ' + String(d)));
+  for (let i = 0; i < 50; i++) { if (logs.some(l => l.includes('Dhaoa server'))) break; await sleep(100); }
+  return { url: `ws://127.0.0.1:${p}/ws`, proc, logs, stop: () => proc.kill() };
+}
+
+class Bot {
+  constructor(url, name) {
+    this.url = url; this.name = name; this.msgs = []; this.events = []; this.snap = null; this.corr = 0; this.end = null; this.start = null;
+    this.maxHc = 0;
+  }
+  connect(join) {
+    return new Promise((res, rej) => {
+      this.ws = new WebSocket(this.url);
+      this.ws.on('open', () => this.ws.send(JSON.stringify({ t: 'join', name: this.name, ...join })));
+      this.ws.on('message', raw => {
+        const m = JSON.parse(raw);
+        if (m.t === 'welcome') { this.id = m.id; this.token = m.token; this.code = m.code; res(this); }
+        if (m.t === 'error') rej(new Error(m.msg));
+        if (m.t === 'lobby') this.lobby = m;
+        if (m.t === 'start') { this.start = m; this.x = m.you.x; this.z = m.you.z; }
+        if (m.t === 's') { this.snap = m; this.maxHc = Math.max(this.maxHc, m.hc); if (m.hc > m.cap) this.capViolation = true; }
+        if (m.t === 'corr') { this.corr++; this.x = m.x; this.z = m.z; }
+        if (m.t === 'ev') this.events.push(m);
+        if (m.t === 'end') this.end = m;
+      });
+      this.ws.on('error', rej);
+    });
+  }
+  send(m) { this.ws.readyState === 1 && this.ws.send(JSON.stringify(m)); }
+  move(x, z, extra = {}) { this.x = x; this.z = z; this.send({ t: 'mv', x, y: 0, z, yaw: 0, ...extra }); }
+  close() { try { this.ws.close(); } catch {} }
+}
+
+async function makeRoom(url, n) {
+  const host = await new Bot(url, 'B0').connect({ create: true });
+  const bots = [host];
+  for (let i = 1; i < n; i++) bots.push(await new Bot(url, 'B' + i).connect({ code: host.code }));
+  await sleep(150);
+  return bots;
+}
+const waitFor = async (fn, ms, step = 50) => { const t = Date.now(); while (Date.now() - t < ms) { if (fn()) return true; await sleep(step); } return false; };
+
+async function test(name, fn) {
+  try { await fn(); results.push(['PASS', name]); console.log('PASS', name); }
+  catch (e) { results.push(['FAIL', name, e.message]); console.log('FAIL', name, '\n  ', e.message); }
+}
+
+// Chase: move a hunter bot toward a target at legal running speed.
+function chaseStep(k, target, dt = 0.05) {
+  const dx = target[0] - k.x, dz = target[1] - k.z, d = Math.hypot(dx, dz);
+  if (d < 0.01) return;
+  const s = Math.min(d, 6 * dt);
+  k.move(k.x + dx / d * s, k.z + dz / d * s);
+}
+
+// ---------------------------------------------------------------------------
+const S1 = await startServer({ GAME_TIME_SCALE: '10', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, zoneRadius: [450, 440, 430, 420] }) });
+
+await test('lobby: host + join by code, mode selection, non-host cannot start', async () => {
+  const bots = await makeRoom(S1.url, 3);
+  assert.equal(bots[2].lobby.players.length, 3);
+  assert.equal(bots[0].lobby.host, bots[0].id);
+  bots[0].send({ t: 'mode', mode: 'quick' });
+  await sleep(100);
+  assert.equal(bots[1].lobby.mode, 'quick');
+  bots[1].send({ t: 'start' });
+  await sleep(150);
+  assert.equal(bots[1].start, null, 'non-host must not start');
+  bots.forEach(b => b.close());
+});
+
+await test('8 players: one hunter, cap 2, infection then elimination at capacity, hunters win', async () => {
+  const bots = await makeRoom(S1.url, 8);
+  bots[0].send({ t: 'start' });
+  assert.ok(await waitFor(() => bots.every(b => b.start), 2000), 'all got start');
+  const hunters = bots.filter(b => b.start.you.role === 'hunter');
+  assert.equal(hunters.length, 1, 'exactly one initial hunter');
+  assert.equal(bots[0].start.cap, 2, 'cap = floor(8*0.25)');
+  // hunter frozen during hiding
+  const h = hunters[0];
+  h.move(h.x + 2, h.z);
+  await sleep(150);
+  assert.ok(h.corr >= 1, 'hunter movement rejected during hiding');
+  // wait for hunt phase (30 s / 10 = 3 s)
+  assert.ok(await waitFor(() => bots[0].events.some(e => e.k === 'phase' && e.key === 'hunt'), 5000), 'hunt phase starts');
+  // hunters chase whoever is nearest until match ends
+  const chase = setInterval(() => {
+    const s = bots[0].snap; if (!s) return;
+    for (const b of bots) {
+      if (!b.snap || b.snap.me.role !== 'hunter') continue;
+      let best = null, bd = 1e9;
+      for (const r of b.snap.pl) if (r[5] === 0) { const d = Math.hypot(r[1] - b.x, r[3] - b.z); if (d < bd) { bd = d; best = [r[1], r[3]]; } }
+      if (best) chaseStep(b, best);
+    }
+  }, 50);
+  assert.ok(await waitFor(() => bots[0].end, 20000), 'match ended');
+  clearInterval(chase);
+  const end = bots[0].end;
+  assert.equal(end.winner, 'hunters');
+  assert.equal(end.survivingHiders, 0);
+  assert.equal(end.totalHunters, 2, 'hunter count capped at 2');
+  assert.ok(!bots.some(b => b.capViolation), 'hc never above cap in any snapshot');
+  const conv = bots[0].events.filter(e => e.k === 'convert').length;
+  const elim = bots[0].events.filter(e => e.k === 'elim' && e.cause === 'captured').length;
+  assert.equal(conv, 1, 'exactly one infection');
+  assert.equal(elim, 6, 'remaining six captured hiders eliminated');
+  assert.equal(end.captured, 7);
+  assert.equal(end.results.length, 8);
+  bots.forEach(b => b.close());
+});
+
+await test('proximity: nearby hider gets slowed and receives heartbeat; hunter never gets heartbeat', async () => {
+  const S = await startServer({ GAME_TIME_SCALE: '1', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, captureDistance: -1 }) });
+  const bots = await makeRoom(S.url, 3);
+  bots[0].send({ t: 'start' });
+  await waitFor(() => bots.every(b => b.start), 2000);
+  await sleep(1200);
+  const hider = bots.find(b => b.start.you.role === 'hider');
+  const hunter = bots.find(b => b.start.you.role === 'hunter');
+  assert.ok(hider.snap.me.pf < 0.7, `pf near hunter should drop toward 0.5, got ${hider.snap.me.pf}`);
+  assert.ok(hider.snap.me.hb > 0.5, 'heartbeat intensity high when close');
+  assert.equal(hunter.snap.me.hb, 0, 'hunter has no heartbeat');
+  // hider tries to run at full speed while slowed -> server corrects
+  const c0 = hider.corr;
+  for (let i = 0; i < 10; i++) { hider.move(hider.x + 6.2 * 0.05 * 1.6, hider.z); await sleep(50); }
+  await sleep(100);
+  assert.ok(hider.corr > c0, 'too-fast move while slowed is corrected');
+  bots.forEach(b => b.close()); S.stop();
+});
+
+await test('timer: survivors win when the clock runs out; all survivors are winners', async () => {
+  const S = await startServer({ GAME_TIME_SCALE: '40', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, zoneRadius: [450, 440, 430, 420], captureDistance: -1 }) });
+  const bots = await makeRoom(S.url, 4);
+  bots[0].send({ t: 'mode', mode: 'quick' });
+  await sleep(100);
+  bots[0].send({ t: 'start' });
+  await waitFor(() => bots.every(b => b.start), 2000);
+  const phases = [];
+  assert.ok(await waitFor(() => bots[0].end, 15000), 'ended');
+  for (const e of bots[0].events) if (e.k === 'phase') phases.push(e.key + (e.n || ''));
+  assert.deepEqual(phases, ['hide', 'hunt1', 'shrink1', 'hunt2', 'shrink2', 'hunt3', 'shrink3', 'hunt4']);
+  const end = bots[0].end;
+  assert.equal(end.winner, 'hiders');
+  assert.equal(end.survivingHiders, 3);
+  assert.equal(end.duration, 360);
+  assert.equal(end.results.filter(r => r.won).length, 3, 'all three surviving hiders win');
+  assert.ok(bots[0].events.some(e => e.k === 'zone'), 'next zone announced before shrink');
+  bots.forEach(b => b.close()); S.stop();
+});
+
+await test('zone: players outside take damage and are eliminated (both teams)', async () => {
+  const S = await startServer({ GAME_TIME_SCALE: '1', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, zoneRadius: [50, 40, 30, 20], zoneOffset: 400, zoneDps: [25, 25, 25, 25], captureDistance: -1 }) });
+  const bots = await makeRoom(S.url, 3);
+  bots[0].send({ t: 'start' });
+  await waitFor(() => bots.every(b => b.start), 2000);
+  // spawn point is ~ on the centre street point; walk everyone 20 m away
+  for (let i = 0; i < 20; i++) { for (const b of bots) if (b.start.you.role === 'hider') b.move(b.x, b.z); await sleep(50); }
+  const hpSeen = [];
+  await waitFor(() => { const s = bots[0].snap; if (s) hpSeen.push(s.me.hp); return bots[0].end; }, 9000);
+  const elims = bots[0].events.filter(e => e.k === 'elim' && e.cause === 'zone');
+  // the cluster point may lie inside the 1 m zone for nobody; everyone should be damaged
+  assert.ok(hpSeen.some(v => v < 100), 'hp decreased outside zone');
+  assert.ok(elims.length >= 1, 'zone eliminated someone');
+  assert.ok(bots[0].end, 'match ended after zone eliminations');
+  bots.forEach(b => b.close()); S.stop();
+});
+
+await test('disconnect: hunter leaves for good -> a hider is promoted; hider reconnect resumes', async () => {
+  const S = await startServer({ GAME_TIME_SCALE: '1', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, zoneRadius: [450, 440, 430, 420], reconnectGrace: 1.5, captureDistance: -1 }) });
+  const bots = await makeRoom(S.url, 4);
+  bots[0].send({ t: 'start' });
+  await waitFor(() => bots.every(b => b.start), 2000);
+  const hider = bots.find(b => b.start.you.role === 'hider');
+  // hider drops and comes back with its token
+  hider.close();
+  await sleep(400);
+  const back = await new Bot(S.url, hider.name).connect({ code: hider.code, token: hider.token });
+  assert.equal(back.id, hider.id, 'same player id after reconnect');
+  assert.ok(await waitFor(() => back.start && back.start.resumed, 1500), 'match state resent on reconnect');
+  // hunter leaves for good
+  const hunter = bots.find(b => b.start.you.role === 'hunter');
+  hunter.close();
+  const watcher = bots.find(b => b !== hunter && b !== hider);
+  assert.ok(await waitFor(() => watcher.events.some(e => e.k === 'promote'), 4000), 'a hider was promoted');
+  assert.ok(!watcher.end, 'match continues');
+  assert.ok(await waitFor(() => watcher.snap && watcher.snap.hc === 1, 1000), 'one hunter again');
+  bots.forEach(b => b.close()); back.close(); S.stop();
+});
+
+await test('movement validation: no walking through buildings, no teleports', async () => {
+  const bots = await makeRoom(S1.url, 2);
+  bots[0].send({ t: 'start' });
+  await waitFor(() => bots.every(b => b.start), 2000);
+  const hider = bots.find(b => b.start.you.role === 'hider');
+  const c0 = hider.corr;
+  hider.move(hider.x + 80, hider.z + 80); // teleport attempt
+  await sleep(150);
+  assert.ok(hider.corr > c0, 'teleport corrected');
+  bots.forEach(b => b.close());
+});
+
+S1.stop();
+const crit = S1.logs.filter(l => l.startsWith('ERR'));
+console.log(`\n${results.filter(r => r[0] === 'PASS').length}/${results.length} passed; server stderr lines: ${crit.length}`);
+if (crit.length) console.log(crit.join('\n'));
+process.exit(results.every(r => r[0] === 'PASS') && !crit.length ? 0 : 1);

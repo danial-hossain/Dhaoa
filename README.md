@@ -1,0 +1,108 @@
+# ধাওয়া · Dhaoa
+
+Multiplayer **infection hide & seek** on a real 3D map of Dhaka, in the browser.
+
+One player starts as the **Hunter**. Everyone else hides. A Hunter catches a Hider by touching them, and the Hider becomes a Hunter. Once Hunters reach 25% of the starting players, anyone caught after that is eliminated instead. A PUBG-style safe zone shrinks four times. When a Hunter is within 30 m, a Hider hears a heartbeat and slows down.
+
+- Hunters win the moment no Hider is left.
+- Hiders win if at least one of them is alive when the clock hits zero. Every survivor counts as a winner.
+
+## Play
+
+Open the deployed URL. Enter a name, then pick one:
+
+- **দ্রুত খেলুন (Quick play):** joins any open public room.
+- **নতুন রুম বানান:** creates a private room. Share its 4-letter code or the copied link.
+
+The host chooses the mode and presses **ম্যাচ শুরু করুন**. A match needs at least 2 players and allows up to 24.
+
+| Key | Action |
+|---|---|
+| W A S D | move (run by default) |
+| Shift | sprint (uses stamina) |
+| V | toggle walk / run |
+| C | crouch (toggle) |
+| Space | jump |
+| Mouse | look (click the game to lock the mouse, Esc to release) |
+| Mouse wheel | camera distance |
+| M | full map with the current and next zone |
+
+## Modes
+
+All three modes have the same eight phases: hide, hunt 1, shrink 1, hunt 2, shrink 2, hunt 3, final shrink, final hunt. The phase lengths in each row add up exactly to the match length.
+
+| Mode | Length | Phases (seconds) |
+|---|---|---|
+| Quick | 6 min | 30 · 75 · 20 · 75 · 20 · 60 · 20 · 60 |
+| Classic (default) | 10 min | 30 · 120 · 30 · 120 · 30 · 120 · 30 · 120 |
+| Extended | 15 min | 45 · 180 · 45 · 195 · 45 · 180 · 45 · 165 |
+
+The next zone is shown (white ring) 20/30/45 s before each shrink.
+
+- **Zone radii:** 450 → 280 → 160 → 70 m.
+- **Damage outside the zone:** 2 / 4 / 6 / 10 HP per second, out of 100 HP. Both teams take the same damage.
+
+All balance values are in [`server/config.js`](server/config.js).
+
+## Architecture
+
+```
+client/            Vite + Babylon.js browser client
+  src/world.js       Dhaka city: chunk streaming (500 m chunks), custom shader, building collision
+  src/chunkWorker.js builds chunk meshes off the main thread
+  src/player.js      movement, stamina, proximity slowdown, third-person camera
+  src/avatars.js     player figures, walk cycle, team name tags, capture bursts
+  src/zone.js        blue zone wall, white next-zone ring
+  src/audio.js       synthesised heartbeat and event sounds (WebAudio)
+  src/main.js        lobby, HUD, minimap/big map, networking, results
+  public/map/        Dhaka map data (OpenStreetMap, 462k buildings), 80 packs + overview
+server/            Node.js (express + ws), single process
+  index.js           HTTP + WebSocket, rooms, quick play, reconnect
+  room.js            server-authoritative rules: phases, roles, 25% cap, capture, zone, victory
+  world.js           server-side building collision and street spawn points
+  config.js          modes, timelines and balance values
+tools/build_chunks.py   regenerate map data from an OSM .pbf
+test/rules.test.mjs     bot-client rule tests (npm test)
+test/browser.test.py    multi-browser end-to-end test (Playwright)
+```
+
+The server decides everything that matters:
+
+- hunter selection, roles and the hunter cap
+- captures (touch distance 1.3 m, checked 20× per second, 1.5 s cooldown)
+- zones and zone damage
+- timers, phases and victory
+
+Clients send their position 20× per second. The server checks each update against the speed rules, including the hider slowdown and stamina, and against building collision. If a move breaks the rules, the server sends a correction.
+
+During the hiding phase, Hunters are blindfolded and their client does not receive Hider positions. Each Hider's heartbeat is sent only to that Hider.
+
+## Run locally
+
+```bash
+npm install
+npm run build
+npm start          # http://localhost:3000
+npm test           # server rule tests with bot clients
+```
+
+For development, run `npm run dev`. It starts the server, and Vite on :5173 with /ws proxied to the server.
+
+## Deploy (Render, free)
+
+1. Sign in at https://render.com with GitHub.
+2. Go to **New → Blueprint**, pick this repository and click **Apply**.
+
+The included `render.yaml` sets up one web service that serves the game and the WebSocket server on the same URL.
+
+On the free plan the service sleeps after 15 minutes without traffic. The first visit after that takes about a minute.
+
+## Map data
+
+The map data is © OpenStreetMap contributors, under the ODbL. It covers the area 23.70–23.88 N, 90.33–90.47 E.
+
+To rebuild it:
+
+```bash
+python3 tools/build_chunks.py dhaka.osm.pbf client/public/map
+```
