@@ -2,6 +2,10 @@
 
 Multiplayer **infection hide & seek** on a real 3D map of Dhaka, in the browser.
 
+### ▶ Play now: **https://dhaoa.onrender.com/**
+
+Create a room, press **লিংক কপি** and send the link to friends. They land straight in your room, for example `https://dhaoa.onrender.com/?room=ABCD`. The server runs on Render's free plan, so the first visit after a quiet period can take about a minute to wake it up.
+
 One player starts as the **Hunter**. Everyone else hides. A Hunter catches a Hider by touching them, and the Hider becomes a Hunter. Once Hunters reach 25% of the starting players, anyone caught after that is eliminated instead. A PUBG-style safe zone shrinks four times. When a Hunter is within 30 m, a Hider hears a heartbeat and slows down.
 
 - Hunters win the moment no Hider is left.
@@ -9,7 +13,7 @@ One player starts as the **Hunter**. Everyone else hides. A Hunter catches a Hid
 
 ## Play
 
-Open the deployed URL. Enter a name, then pick one:
+Open **https://dhaoa.onrender.com/** in a desktop browser (Chrome, Edge or Firefox). Enter a name, then pick one:
 
 - **দ্রুত খেলুন (Quick play):** joins any open public room.
 - **নতুন রুম বানান:** creates a private room. Share its 4-letter code or the copied link.
@@ -98,7 +102,17 @@ npm test           # server rule tests with bot clients
 
 For development, run `npm run dev`. It starts the server, and Vite on :5173 with /ws proxied to the server.
 
-## Deploy (Render, free)
+## Deployment
+
+| | |
+|---|---|
+| Live game | https://dhaoa.onrender.com/ |
+| Health check | https://dhaoa.onrender.com/healthz |
+| Public rooms (JSON) | https://dhaoa.onrender.com/api/rooms |
+| Hosting | Render web service (free plan, Singapore), one service for the game page, the map files and the WebSocket server |
+| Auto deploy | every push to `main` |
+
+### Deploy your own copy (Render, free)
 
 1. Sign in at https://render.com with GitHub.
 2. Go to **New → Blueprint**, pick this repository and click **Apply**.
