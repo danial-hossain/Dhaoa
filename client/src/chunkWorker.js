@@ -11,9 +11,9 @@ const PAL={0:[[.91,.86,.77],[.93,.83,.56],[.86,.62,.52],[.68,.78,.84],[.72,.83,.
  3:[[.82,.85,.88],[.62,.7,.78],[.92,.92,.9],[.78,.74,.68]],4:[[.72,.42,.32],[.86,.79,.62],[.9,.88,.8]],5:[[.96,.96,.94],[.78,.89,.81]],
  6:[[.56,.61,.67],[.64,.57,.52],[.72,.72,.72],[.5,.62,.7]],7:[[.96,.96,.96],[.88,.92,.95]],8:[[.63,.61,.59]],9:[[.86,.86,.83]]};
 const GCOL=[[.36,.56,.68],[.5,.66,.36],[.56,.72,.4],[.38,.55,.28],[.5,.62,.5],[.84,.78,.62],[.74,.72,.67]];
-const GY=[.08,.1,.11,.1,.09,.1,.12];
+const GY=[.025,.035,.04,.035,.03,.035,.045];
 const RCOL=[[.27,.28,.3],[.28,.29,.31],[.3,.31,.33],[.32,.33,.35],[.34,.35,.37],[.37,.38,.39],[.42,.42,.42],[.72,.69,.63],[.35,.36,.37]];
-const RY=[.45,.42,.39,.36,.33,.27,.24,.2,.3];
+const RY=[.13,.125,.12,.11,.10,.09,.08,.065,.10];
 function G(){return{p:[],n:[],c:[],u:[],k:[],i:[],v:0};}
 function vert(g,x,y,z,nx,ny,nz,c,a,u,v,k,kp){g.p.push(x,y,z);g.n.push(nx,ny,nz);g.c.push(c[0],c[1],c[2],a);g.u.push(u,v);g.k.push(k,kp);return g.v++;}
 function quad(g,ax,ay,az,bx,by,bz,cx,cy,cz,dx,dy,dz,nx,ny,nz,col,u0,v0,u1,v1,k,kp){
@@ -65,7 +65,7 @@ function build(cx,cy,d,C){const g=G();const ox=cx*C,oz=cy*C;
    for(let x=x0;x<x1;x+=sp)for(let z=z0;z<z1;z+=sp){if(trees.length>4800)break;sd++;const jx=x+(rnd(sd)-.5)*sp,jz=z+(rnd(sd*3)-.5)*sp;
     if(pip(jx,jz,ring))trees.push(ox+jx/10,oz+jz/10,.75+rnd(sd*7)*.6,rnd(sd*11)*6.28);}}}
  for(const r of d.r||[]){const cls=r[0];ribbon(g,r[3],ox,oz,r[1]/20,RY[cls],RCOL[cls],cls,r[2]/10);}
- for(const r of d.l||[]){const metro=r[0]===1,el=r[1]===1;ribbon(g,r[2],ox,oz,metro&&el?4.5:2,metro&&el?.5:.22,metro&&el?[.78,.77,.74]:[.45,.42,.38],9,el?11:0);}
+ for(const r of d.l||[]){const metro=r[0]===1,el=r[1]===1;ribbon(g,r[2],ox,oz,metro&&el?4.5:2,metro&&el?.5:.07,metro&&el?[.78,.77,.74]:[.45,.42,.38],9,el?11:0);}
  let bi=0;
  for(const b of d.b||[]){bi++;const h=b[0]/10,t=b[1];const pal=PAL[t]||PAL[0];const s=(cx*7919+cy*104729+bi*2654435761)|0;
   const base=pal[Math.floor(rnd(s)*pal.length)];const sh=.9+rnd(s*5)*.14;const col=[base[0]*sh,base[1]*sh,base[2]*sh];

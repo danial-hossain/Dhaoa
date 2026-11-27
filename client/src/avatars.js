@@ -57,7 +57,7 @@ export class Avatar {
       dt.hasAlpha = true;
       const ctx = dt.getContext();
       ctx.clearRect(0, 0, 256, 64);
-      ctx.font = '600 34px "Hind Siliguri", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '600 34px "Anek Bangla", "Hind Siliguri", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,.65)'; ctx.strokeText(this.name, 128, 32);
       ctx.fillStyle = '#fff'; ctx.fillText(this.name, 128, 32);
       dt.update();
@@ -103,12 +103,30 @@ export function burst(scene, x, z, hex) {
 
 export { Vector3 };
 
+// soft round contact shadow under each character (cheap and always grounded)
+let blobMat = null;
+function blobShadow(scene, parent) {
+  if (!blobMat || blobMat.getScene() !== scene) {
+    const tex = new DynamicTexture('blobtex', { width: 128, height: 128 }, scene, false);
+    const g = tex.getContext(), grd = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grd.addColorStop(0, 'rgba(0,0,0,0.55)'); grd.addColorStop(0.55, 'rgba(0,0,0,0.28)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.clearRect(0, 0, 128, 128); g.fillStyle = grd; g.fillRect(0, 0, 128, 128); tex.hasAlpha = true; tex.update();
+    blobMat = new StandardMaterial('blobm', scene);
+    blobMat.diffuseTexture = tex; blobMat.useAlphaFromDiffuseTexture = true; blobMat.disableLighting = true;
+    blobMat.emissiveColor = Color3.Black(); blobMat.zOffset = -2; blobMat.backFaceCulling = false;
+  }
+  const p = MeshBuilder.CreateGround('blob', { width: 1.25, height: 1.25 }, scene);
+  p.material = blobMat; p.parent = parent; p.position.y = 0.145; p.isPickable = false;
+  return p;
+}
+
 // Realistic character from the CharacterLib, loaded asynchronously; same interface as Avatar.
 export class PlayerAvatar {
   constructor(scene, lib, id, name, charId) {
     this.scene = scene; this.id = id; this.name = name; this.char = charId;
     this.root = new TransformNode('pa' + id, scene);
     this.role = 'hider'; this.inst = null; this.tag = null; this.buf = []; this.dead = false;
+    this.shadow = blobShadow(scene, this.root);
     lib.create(charId, `${id}_${Math.random().toString(36).slice(2, 7)}`).then(inst => {
       if (this.dead) { inst.dispose(); return; }
       inst.root.parent = this.root; this.inst = inst; inst.setRole(this.role);
@@ -119,6 +137,7 @@ export class PlayerAvatar {
   pose(x, y, z, yaw, crouch, speed, dt) {
     this.root.position.set(x, y, z);
     this.root.rotation.y = yaw;
+    if (this.shadow) { this.shadow.position.y = 0.145 - y; const s = Math.max(0.5, 1 - y * 0.25); this.shadow.scaling.set(s, 1, s); }
     if (this.inst) this.inst.animate(speed, crouch, dt);
   }
   setVisible(v) { this.root.setEnabled(v); }

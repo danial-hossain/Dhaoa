@@ -39,9 +39,27 @@ Bots run on the server and follow exactly the same rules as people: the same spe
 | Mouse wheel | camera distance |
 | M | full map with the current and next zone |
 
+## Graphics
+
+The lobby has a quality setting. **Auto** starts on High on desktop and steps down if the frame rate drops.
+
+| Level | What you get |
+|---|---|
+| High | 1.5× resolution, 4× MSAA, bloom, sharpening, tone mapping, colour grading |
+| Medium | 1.25× resolution, FXAA, sharpening, tone mapping, colour grading |
+| Low | native resolution, no post-processing, shorter view distance |
+
+On every level the city uses one custom shader. It draws:
+
+- weathered walls and per-building colour variation
+- windows that reflect the sky, with sun glints
+- roof parapets, worn asphalt edges and distance haze
+
+There is also a sky dome with a sun glow. The characters are lit by an outdoor environment map and have soft contact shadows.
+
 ## Characters
 
-Players pick a character in the room screen. The choices are Michelle, Soldier and X Bot, all rigged Mixamo models.
+Players pick a character in the room screen: **Random** (the default, a new pick each match), Michelle, Soldier or X Bot. All three are rigged Mixamo models. Bots always get a random character.
 
 A single Mixamo animation set (idle, walk, run, crouch) is retargeted onto each character with Babylon's `AnimatorAvatar`. The playback speed follows how fast the player is moving. Hunters get a red tint and a red ring under their feet.
 

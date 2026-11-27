@@ -10,7 +10,7 @@
 <meta property="og:type" content="website">
 <title>ধাওয়া · Dhaoa — Infection Hide &amp; Seek in Dhaka</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700;800&family=Galada&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
@@ -20,59 +20,63 @@
 <section id="lobby" class="screen">
   <div class="lob">
     <header class="brand">
-      <h1>ধাওয়া <small>Dhaoa</small></h1>
-      <p>ঢাকার আসল রাস্তায় লুকোচুরি। একজন শিকারি শুরু করে, যাকে ধরে সে-ও শিকারি হয়। জোন ছোট হয়, হৃদস্পন্দন বাড়ে।</p>
+      <p class="kicker">ঢাকার আসল রাস্তায় · মাল্টিপ্লেয়ার</p>
+      <h1>ধাওয়া</h1>
+      <p class="tag">একজন শিকারি দিয়ে শুরু। যাকে ছোঁবে, সে-ও শিকারি। জোন ছোট হয়, বুক ধুকধুক করে।</p>
     </header>
-    <div id="join" class="card">
+
+    <div id="join" class="panel-g">
       <label for="name">আপনার নাম</label>
       <input id="name" maxlength="16" autocomplete="nickname" placeholder="যেমন: Danial">
-      <p class="muted" style="margin:8px 0 0">রুমে ঢোকার পর চরিত্র বাছাই করতে পারবেন।</p>
-      <div class="row">
-        <button id="bquick" class="primary" type="button">দ্রুত খেলুন <small>(অনলাইন + বট)</small></button>
-        <button id="bcreate" type="button">নতুন রুম বানান</button>
-      </div>
-      <div class="row">
-        <input id="code" maxlength="4" placeholder="রুম কোড" autocapitalize="characters">
-        <button id="bjoin" type="button">যোগ দিন</button>
+      <button id="bquick" class="cta" type="button"><span>দ্রুত খেলুন</span><small>অনলাইন খেলোয়াড় + বট · ১৫ সেকেন্ডে শুরু</small></button>
+      <div class="or"><span>অথবা বন্ধুদের সাথে</span></div>
+      <div class="row2">
+        <button id="bcreate" class="ghost" type="button">নতুন রুম বানান</button>
+        <div class="codejoin"><input id="code" maxlength="4" placeholder="কোড" autocapitalize="characters" aria-label="রুম কোড"><button id="bjoin" class="ghost" type="button">যোগ দিন</button></div>
       </div>
       <p id="jerr" class="err" role="alert"></p>
     </div>
-    <div id="room" class="card" hidden>
+
+    <div id="room" class="panel-g" hidden>
       <div class="roomhead">
-        <div><span class="muted">রুম কোড</span><b id="rcode">----</b></div>
-        <button id="bcopy" type="button">লিংক কপি</button>
+        <div><span class="lbl">রুম কোড</span><b id="rcode">----</b></div>
+        <button id="bcopy" class="ghost sm" type="button">লিংক কপি</button>
       </div>
+      <div id="pubinfo" class="pub" hidden></div>
+      <span class="lbl">আপনার চরিত্র</span>
+      <div id="chars" class="chars" role="group" aria-label="চরিত্র বাছাই"></div>
+      <span class="lbl">খেলোয়াড়</span>
       <ul id="plist"></ul>
       <p class="muted" id="pcount"></p>
-      <label>আপনার চরিত্র</label>
-      <div id="chars" class="chars" role="group" aria-label="চরিত্র বাছাই"></div>
-      <div id="pubinfo" class="pub" hidden></div>
-      <div id="privopts">
-        <label for="mode">ম্যাচের ধরন</label>
-        <select id="mode"></select>
-        <label for="nbots">বট (কম্পিউটার খেলোয়াড়)</label>
-        <select id="nbots"></select>
+      <div id="privopts" class="opts">
+        <div><label for="mode">ম্যাচের ধরন</label><select id="mode"></select></div>
+        <div><label for="nbots">বট</label><select id="nbots"></select></div>
       </div>
-      <div class="row">
-        <button id="bready" type="button">Ready</button>
-        <button id="bstart" class="primary" type="button">ম্যাচ শুরু করুন</button>
+      <div class="row2">
+        <button id="bready" class="ghost" type="button">Ready</button>
+        <button id="bstart" class="cta sm" type="button">ম্যাচ শুরু করুন</button>
       </div>
       <p id="rerr" class="err" role="alert"></p>
       <p id="waitmsg" class="muted"></p>
     </div>
-    <div class="card rules">
-      <h2>নিয়ম</h2>
-      <ul>
-        <li><b>লুকানো (৩০ সে.):</b> শিকারি চোখ বন্ধ করে দাঁড়িয়ে থাকে, বাকিরা লুকায়।</li>
-        <li><b>ছুঁয়ে ধরা:</b> শিকারি কাউকে ছুঁলেই সে শিকারি হয়ে যায়। শিকারির সংখ্যা শুরুর খেলোয়াড়ের ২৫% পূর্ণ হলে ধরা পড়লে বাদ।</li>
-        <li><b>হৃদস্পন্দন:</b> শিকারি ৩০ মিটারের মধ্যে এলে লুকানো খেলোয়াড় হার্টবিট শোনে আর গতি কমে যায় (sprint করলে কম কমে)।</li>
-        <li><b>জোন:</b> নীল দেয়ালের বাইরে থাকলে দুই দলেরই HP কমে। সাদা বৃত্ত পরের জোন।</li>
-        <li><b>জয়:</b> সব লুকানো খেলোয়াড় ধরা পড়লে শিকারিরা জেতে। সময় শেষে কেউ বেঁচে থাকলে বেঁচে থাকা সবাই জেতে।</li>
-      </ul>
-      <h2>কন্ট্রোল</h2>
-      <p class="keys"><kbd>W A S D</kbd> চলা · <kbd>Shift</kbd> sprint · <kbd>V</kbd> হাঁটা/দৌড় · <kbd>C</kbd> বসা · <kbd>Space</kbd> লাফ · <kbd>মাউস</kbd> ঘোরা (ক্লিক করে লক) · <kbd>চাকা</kbd> ক্যামেরা দূরত্ব · <kbd>M</kbd> ম্যাপ · <kbd>Esc</kbd> মাউস ছাড়ুন</p>
+
+    <details class="panel-g how">
+      <summary>কীভাবে খেলবেন</summary>
+      <ol>
+        <li><b>লুকানো (৩০ সে.)</b> শিকারির চোখ বন্ধ, বাকিরা গলিতে-ছাদের নিচে লুকায়।</li>
+        <li><b>ছুঁয়ে ধরা</b> শিকারি ছুঁলেই সংক্রমণ। শিকারি শুরুর খেলোয়াড়ের ২৫% হয়ে গেলে, এরপর ধরা পড়লে বাদ।</li>
+        <li><b>হৃদস্পন্দন</b> শিকারি ৩০ মিটারের মধ্যে এলে হার্টবিট শোনা যায় আর গতি কমে (sprint করলে কম)।</li>
+        <li><b>জোন</b> নীল দেয়ালের বাইরে HP কমে। সাদা বৃত্ত হলো পরের জোন।</li>
+        <li><b>জয়</b> সবাই ধরা পড়লে শিকারিরা জেতে; সময় শেষে যারা টিকে থাকে, তারা সবাই জেতে।</li>
+      </ol>
+      <p class="keys"><kbd>W A S D</kbd> চলা <kbd>Shift</kbd> sprint <kbd>V</kbd> হাঁটা/দৌড় <kbd>C</kbd> বসা <kbd>Space</kbd> লাফ <kbd>মাউস</kbd> চারদিকে দেখা <kbd>M</kbd> ম্যাপ <kbd>Esc</kbd> মাউস ছাড়ুন</p>
+    </details>
+
+    <div class="foot">
+      <label for="gq">গ্রাফিক্স</label>
+      <select id="gq"><option value="auto">স্বয়ংক্রিয়</option><option value="high">উচ্চ</option><option value="medium">মাঝারি</option><option value="low">নিম্ন (দ্রুত)</option></select>
+      <span class="credit">ম্যাপ © OpenStreetMap contributors · <a href="https://github.com/danial-hossain/Dhaoa">GitHub</a></span>
     </div>
-    <p class="credit">ম্যাপ ডেটা © OpenStreetMap contributors · <a href="https://github.com/danial-hossain/Dhaoa">সোর্স কোড (GitHub)</a></p>
   </div>
 </section>
 
@@ -82,6 +86,7 @@
   <div id="clock">
     <b id="mtime">10:00</b>
     <span id="phase"></span>
+    <i class="prog"><em id="pbar"></em></i>
     <span id="zinfo"></span>
   </div>
   <div id="teams" class="pill">
@@ -100,6 +105,7 @@
   <div id="outside"></div>
   <div id="blind" hidden><div><b>আপনি শিকারি</b><p>লুকানোর সময় চলছে। চোখ খুলবে</p><strong id="blindt">0:30</strong></div></div>
   <div id="center"></div>
+  <button id="lockhint" type="button" hidden><b>ক্লিক করুন</b><span>মাউস দিয়ে চারদিকে দেখুন · Esc চাপলে মাউস ছাড়া পাবে</span></button>
   <div id="loading" class="pill" hidden>ম্যাপ লোড হচ্ছে…</div>
   <div id="spec" class="pill" hidden>আপনি এখন দর্শক · <kbd>W A S D</kbd> উড়ে দেখুন · <kbd>Space/C</kbd> উপর-নিচ</div>
 </section>
@@ -108,17 +114,17 @@
 
 <!-- ============ RESULTS ============ -->
 <section id="results" class="screen" hidden>
-  <div class="res card">
+  <div class="res panel-g">
     <h1 id="rwin"></h1>
     <p id="rsub" class="muted"></p>
     <div class="stats" id="rstats"></div>
-    <div class="scroll"><table id="rtable"><thead><tr><th>খেলোয়াড়</th><th>শুরু</th><th>ফলাফল</th><th>ধরেছে</th><th>সময়</th></tr></thead><tbody></tbody></table></div>
-    <button id="bback" class="primary" type="button">লবিতে ফিরুন</button>
+    <div class="scroll"><table id="rtable"><thead><tr><th>খেলোয়াড়</th><th>শুরু</th><th>ফলাফল</th><th class="num">ধরেছে</th><th class="num">সময়</th></tr></thead><tbody></tbody></table></div>
+    <button id="bback" class="cta sm" type="button">লবিতে ফিরুন</button>
   </div>
 </section>
 
 <div id="toast" role="status"></div>
-<div id="bootfail" hidden><div class="card"><b>গেম লোড হয়নি</b><p>ইন্টারনেট ধীর থাকলে বা সার্ভার সবে জেগে উঠলে এমন হতে পারে।</p><button id="breload" class="primary" type="button">আবার লোড করুন</button></div></div>
+<div id="bootfail" hidden><div class="card"><b>গেম লোড হয়নি</b><p>ইন্টারনেট ধীর থাকলে বা সার্ভার সবে জেগে উঠলে এমন হতে পারে।</p><button id="breload" class="cta sm" type="button">আবার লোড করুন</button></div></div>
 <script>
 // Watchdog: if main.js never starts (network cut, broken cached file), offer a reload that refetches every script.
 window.addEventListener('error', function (e) { if (e && e.filename && /assets\//.test(e.filename)) window.__bootErr = e.message; });

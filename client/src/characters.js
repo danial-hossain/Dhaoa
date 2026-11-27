@@ -66,7 +66,7 @@ export class CharacterLib {
     const s = def.height / h;
     body.scaling.setAll(s);
     body.rotation.y = def.facing || 0;
-    body.position.y = -min.y * s;
+    body.position.y = -min.y * s + 0.1;
     // retarget the shared animation set
     const avatar = new AnimatorAvatar('av_' + name, inst.rootNodes[0], false, false);
     avatar.showWarnings = false;
@@ -92,7 +92,7 @@ export class CharacterInstance {
     this.ring = MeshBuilder.CreateTorus('ring', { diameter: 1.1, thickness: 0.06, tessellation: 32 }, scene);
     const rm = new StandardMaterial('ringm', scene);
     rm.emissiveColor = new Color3(1, 0.2, 0.15); rm.disableLighting = true; rm.alpha = 0.85;
-    this.ring.material = rm; this.ring.parent = holder; this.ring.position.y = 0.04; this.ring.isPickable = false; this.ring.setEnabled(false);
+    this.ring.material = rm; this.ring.parent = holder; this.ring.position.y = 0.17; this.ring.isPickable = false; this.ring.setEnabled(false);
   }
 
   setRole(role) {

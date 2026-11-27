@@ -16,3 +16,7 @@ Mixamo characters and animations are free to use in games, commercial or not, un
 4. Render a thumbnail: run `npx vite`, open `/chartest.html?id=<id>` and save it as `thumb_<id>.png`.
 
 Any character on the standard Mixamo skeleton (`mixamorig:` bones) gets idle, walk, run and crouch automatically.
+
+## Lighting
+
+`../env/outdoor.env` is the "San Giuseppe Bridge" prefiltered environment from the Babylon.js Assets repository (https://github.com/BabylonJS/Assets), licensed CC BY 4.0. It provides image-based lighting for the characters.

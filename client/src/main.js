@@ -21,8 +21,11 @@ const sound = new Sound();
 const zoneView = new ZoneView(world.scene);
 const ctl = new Controller($('c'), world, DEFAULT_CFG);
 const chars = new CharacterLib(world.scene);
+world.setQuality(store.get('dhaoa.q') || 'auto');
+$('gq').value = store.get('dhaoa.q') || 'auto';
+$('gq').onchange = () => { store.set('dhaoa.q', $('gq').value); world.setQuality($('gq').value); toast('গ্রাফিক্স: ' + $('gq').selectedOptions[0].textContent); };
 let CHARS = [];
-let myChar = store.get('dhaoa.char') || '';
+let myChar = store.get('dhaoa.char') || 'random';
 const mirpur = { x: (90.3687 - OV.origin[0]) * OV.kx, z: (23.8069 - OV.origin[1]) * OV.ky };
 
 const G = {
@@ -91,7 +94,7 @@ function drawBig() {
   bctx.save(); bctx.translate(W / 2 - cx * scale, H / 2 - cy * scale); bctx.scale(scale, scale); bctx.drawImage(off, 0, 0); bctx.restore();
   const toS = (x, zz) => [W / 2 + (x / MS - cx) * scale, H / 2 + ((MH - zz) / MS - cy) * scale];
   drawZones(bctx, toS, scale);
-  bctx.font = '600 13px "Hind Siliguri", sans-serif'; bctx.textAlign = 'center';
+  bctx.font = '600 13px "Anek Bangla", "Hind Siliguri", sans-serif'; bctx.textAlign = 'center';
   for (const p of OV.places) {
     if (p[0] === 2 && scale < 2) continue;
     const s = toS(p[3], p[4]); if (s[0] < 0 || s[1] < 0 || s[0] > W || s[1] > H) continue;
@@ -186,8 +189,9 @@ $('bback').onclick = () => { $('results').hidden = true; $('lobby').hidden = fal
 // ---- character picker
 async function initChars() {
   try { CHARS = await chars.load(); } catch { CHARS = []; }
-  if (!CHARS.find(c => c.id === myChar)) myChar = CHARS[0] ? CHARS[0].id : '';
-  $('chars').innerHTML = CHARS.map(c => `<button type="button" class="char" data-id="${esc(c.id)}" aria-pressed="${c.id === myChar}"><img src="characters/thumb_${esc(c.id)}.png" alt=""><span>${esc(c.bn)}<small>${esc(c.name)}</small></span></button>`).join('');
+  if (myChar !== 'random' && !CHARS.find(c => c.id === myChar)) myChar = 'random';
+  $('chars').innerHTML = `<button type="button" class="char rnd" data-id="random" aria-pressed="${myChar === 'random'}"><i aria-hidden="true">?</i><span>র‍্যান্ডম<small>প্রতি ম্যাচে নতুন</small></span></button>`
+    + CHARS.map(c => `<button type="button" class="char" data-id="${esc(c.id)}" aria-pressed="${c.id === myChar}"><img src="characters/thumb_${esc(c.id)}.png" alt=""><span>${esc(c.bn)}<small>${esc(c.name)}</small></span></button>`).join('');
   for (const b of $('chars').querySelectorAll('.char')) b.onclick = () => {
     myChar = b.dataset.id; store.set('dhaoa.char', myChar);
     for (const o of $('chars').querySelectorAll('.char')) o.setAttribute('aria-pressed', String(o === b));
@@ -205,7 +209,7 @@ function renderLobby() {
   sel.value = L.mode;
   const host = L.host === G.id;
   sel.disabled = !host || L.state !== 'lobby';
-  const cname = id => { const c = CHARS.find(x => x.id === id); return c ? c.bn : ''; };
+  const cname = id => { if (id === 'random') return 'র‍্যান্ডম'; const c = CHARS.find(x => x.id === id); return c ? c.bn : ''; };
   $('plist').innerHTML = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''} <small class="muted">· ${esc(cname(p.char))}</small></span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">Ready</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`).join('');
   const n = L.players.filter(p => p.connected).length;
   const total = L.public ? Math.max(n, L.publicFill || 6) : n + (L.bots || 0);
@@ -255,7 +259,7 @@ function startMatch(m, spectate) {
   ctl.mode = G.alive ? 'play' : 'spectate';
   if (!G.alive) { ctl.y = 90; ctl.pitch = 0.7; G.me.setVisible(false); }
   ctl.enabled = true;
-  world.setFog(160, 620);
+  world.setFog(...world.fogBase);
   $('lobby').hidden = true; $('results').hidden = true; $('hud').hidden = false;
   $('spec').hidden = G.alive;
   $('role').className = 'pill ' + (G.role === 'hunter' ? 'hunter' : G.role === 'hider' ? 'hider' : '');
@@ -378,6 +382,14 @@ function endMatchView() {
   $('vignette').style.opacity = 0; $('outside').style.opacity = 0;
 }
 
+// mouse-look prompt: shown during a match while the mouse is not captured
+$('lockhint').onclick = () => { sound.unlock(); ctl.lock(); };
+function updateLockHint() {
+  const show = !!G.match && !bigOpen && !$('hud').hidden && document.pointerLockElement !== $('c') && !matchMedia('(hover:none)').matches;
+  $('lockhint').hidden = !show;
+}
+document.addEventListener('pointerlockchange', updateLockHint);
+
 // heartbeat visual pulse
 sound.onBeat = lvl => {
   const v = $('vignette');
@@ -396,7 +408,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     const cam = world.camera;
     cam.position.set(mirpur.x + Math.sin(lobbyAng) * 260, 120, mirpur.z + Math.cos(lobbyAng) * 260);
     cam.setTarget && cam.setTarget(new cam.position.constructor(mirpur.x, 0, mirpur.z));
-    if (tick % 10 === 0) world.focus(mirpur.x, mirpur.z, 1);
+    if (tick % 10 === 0) { world.focus(mirpur.x, mirpur.z, 2); world.setFog(500, 1900); }
     return;
   }
   const s = G.snap;
@@ -417,7 +429,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     const R = ctl.mode === 'spectate' && ctl.y > 60 ? 2 : 1;
     const pending = world.focus(ctl.x, ctl.z, R);
     $('loading').hidden = !pending;
-    world.setFog(ctl.mode === 'spectate' ? 300 : 160, ctl.mode === 'spectate' ? 1400 : 620);
+    if (ctl.mode === 'spectate') world.setFog(300, 1400); else world.setFog(...world.fogBase);
   }
   // remote players, interpolated 120 ms behind the server clock
   const renderT = Date.now() + (G.offset || 0) - 120;
@@ -440,6 +452,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     const ml = s.ml - elapsedSince, pl = s.pleft - elapsedSince;
     $('mtime').textContent = mmss(ml);
     $('phase').textContent = phase ? `${PHASE(phase.key, phase.n, phase.final)} · ${mmss(pl)}` : '';
+    $('pbar').style.width = phase ? `${Math.max(0, Math.min(100, (1 - pl / phase.dur) * 100))}%` : '0%';
     const zi = $('zinfo');
     if (s.next && !s.next.sh) { zi.textContent = `পরের জোন ঘোষণা হয়েছে · ${mmss(pl)} পর ছোট হবে`; zi.className = 'warn'; }
     else if (s.next && s.next.sh) { zi.textContent = `জোন ছোট হচ্ছে · ব্যাস ${Math.round(s.zone.r * 2)} মি → ${Math.round(s.next.r * 2)} মি`; zi.className = 'warn'; }
@@ -466,7 +479,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     $('outside').style.opacity = out ? 1 : 0;
     if (out && now - G.outsideCueAt > 1000) { G.outsideCueAt = now; sound.cue('hurt'); center('জোনের বাইরে!', `প্রতি সেকেন্ডে −${s.dps} HP · নীল দেয়ালের ভেতরে যান`, 1100); }
   }
-  if (tick % 6 === 0) drawMini();
+  if (tick % 6 === 0) { drawMini(); updateLockHint(); }
   if (bigOpen && tick % 15 === 0) drawBig();
 });
 

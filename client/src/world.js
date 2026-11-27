@@ -2,10 +2,26 @@
 import {
   Engine, Scene, FreeCamera, Vector3, Vector2, Color3, Color4, HemisphericLight, DirectionalLight,
   ShaderMaterial, Effect, Mesh, VertexData, MeshBuilder, StandardMaterial, VertexBuffer, Matrix, Quaternion, Axis,
+  DefaultRenderingPipeline, ImageProcessingConfiguration, CubeTexture,
 } from '@babylonjs/core';
 
-const FOG = new Color3(0.79, 0.82, 0.84);
-const SUN = new Vector3(0.5, 0.75, 0.42).normalize();
+// warm late-afternoon light over a hazy Dhaka sky
+const SKY_TOP = new Color3(0.36, 0.56, 0.80);
+const SKY_HOR = new Color3(0.80, 0.85, 0.88);
+const FOG = SKY_HOR;
+const SUN = new Vector3(0.55, 0.62, 0.38).normalize();
+
+Effect.ShadersStore.skyVertexShader = `precision highp float;
+attribute vec3 position;uniform mat4 worldViewProjection;varying vec3 vDir;
+void main(){vDir=position;gl_Position=worldViewProjection*vec4(position,1.0);}`;
+Effect.ShadersStore.skyFragmentShader = `precision highp float;
+varying vec3 vDir;uniform vec3 top;uniform vec3 hor;uniform vec3 sun;
+void main(){vec3 d=normalize(vDir);float h=max(d.y,0.0);
+ vec3 c=mix(hor,top,pow(h,0.55));
+ c=mix(c,hor*0.92,smoothstep(0.0,-0.15,d.y));
+ float s=max(dot(d,sun),0.0);
+ c+=vec3(1.0,0.86,0.62)*(pow(s,350.0)*1.6+pow(s,12.0)*0.18);
+ gl_FragColor=vec4(c,1.0);}`;
 
 Effect.ShadersStore.cityVertexShader = `precision highp float;
 attribute vec3 position;attribute vec3 normal;attribute vec4 color;attribute vec2 uv;attribute vec2 uv2;
@@ -13,35 +29,54 @@ uniform mat4 worldViewProjection;varying vec3 vN;varying vec4 vC;varying vec2 vU
 void main(){vW=position;vN=normal;vC=color;vUV=uv;vK=uv2;gl_Position=worldViewProjection*vec4(position,1.0);}`;
 Effect.ShadersStore.cityFragmentShader = `precision highp float;
 varying vec3 vN;varying vec4 vC;varying vec2 vUV;varying vec2 vK;varying vec3 vW;
-uniform vec3 cam;uniform vec3 sun;uniform vec3 fogCol;uniform vec2 fogR;
+uniform vec3 cam;uniform vec3 sun;uniform vec3 fogCol;uniform vec2 fogR;uniform vec3 skyTop;uniform vec3 skyHor;
 float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+ return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
 void main(){vec3 base=vC.rgb;vec3 n=normalize(vN);float k=vK.x;
- if(k>0.5&&k<1.5){float h=vK.y;float v=vUV.y;float u=vUV.x;float ao=mix(0.6,1.0,clamp(v/7.0,0.0,1.0));
+ vec3 V=normalize(vW-cam);float spec=0.0;float glassAmt=0.0;vec3 glassRefl=vec3(0.0);
+ if(k>0.5&&k<1.5){float h=vK.y;float v=vUV.y;float u=vUV.x;
+  float ao=mix(0.55,1.0,clamp(v/6.0,0.0,1.0));
+  // weathering: streaks under slabs and per-wall tone variation
+  float bld=hash(vec2(floor(u/37.0),floor(vW.x*0.013+vW.z*0.017)));
+  base*=0.9+0.12*bld;
+  base*=0.94+0.06*vnoise(vec2(u*0.6,v*0.15));
   if(h>4.0&&v<h-0.9){float fy=fract(v/3.2);float fx=fract(u/2.7);
    base*=1.0+0.10*step(fy,0.07);
+   base*=1.0-0.10*smoothstep(0.07,0.35,fy)*(1.0-smoothstep(0.35,0.6,fy))*vnoise(vec2(u*1.3,v));
    if(v<3.2){float sh=step(0.08,fx)*step(fx,0.92)*step(0.05,fy)*step(fy,0.8);
     float r=hash(vec2(floor(u/2.7),7.0));vec3 shc=r<0.5?vec3(0.42,0.43,0.45):vec3(0.25,0.27,0.3);
     base=mix(base,shc*(0.92+0.08*step(0.5,fract(v*5.0))),sh*0.85);}
    else{float win=step(0.2,fx)*step(fx,0.8)*step(0.3,fy)*step(fy,0.82);
-    vec3 glass=vec3(0.15,0.19,0.23)+0.14*hash(vec2(floor(u/2.7),floor(v/3.2)));
+    float lit=hash(vec2(floor(u/2.7),floor(v/3.2)));
+    vec3 glass=vec3(0.10,0.13,0.16)+0.08*lit;
     float grill=step(0.86,fract(fx*5.0))*win;
-    base=mix(base,glass,win*0.88);base=mix(base,vec3(0.48),grill*0.45);
+    vec3 R=reflect(V,n);vec3 sky=mix(skyHor,skyTop,clamp(R.y*1.4,0.0,1.0));
+    float fres=0.25+0.6*pow(1.0-max(dot(-V,n),0.0),4.0);
+    glassAmt=win*0.9;glassRefl=mix(glass,sky,fres*0.8);
+    spec=win*pow(max(dot(R,sun),0.0),60.0)*0.8;
+    base=mix(base,glassRefl,glassAmt);base=mix(base,vec3(0.42),grill*0.45);
     float bal=step(fract(v/3.2),0.16)*step(0.12,fx)*step(fx,0.88)*step(0.6,hash(vec2(floor(u/2.7),floor(v/3.2)+3.0)));
-    base=mix(base,base*0.8,bal);}}
+    base=mix(base,base*0.78,bal);}}
+  // roof edge (parapet line)
+  base*=1.0-0.18*smoothstep(h-0.35,h-0.05,v)*step(0.5,h);
   base*=ao;}
  else if(k>1.5){float cls=vK.y;float u=vUV.x;float hw=vC.a*20.0;
   if(hw>0.0){float acr=vUV.y*hw;
    if(cls<4.5&&hw>3.5){base=mix(base,vec3(0.92,0.9,0.8),step(fract(u/7.0),0.45)*step(abs(acr),0.1));}
    if(cls<3.5&&hw>5.0){base=mix(base,vec3(0.88),step(abs(abs(acr)-(hw-0.5)),0.08));}
+   // worn edges of the asphalt
+   base*=1.0-0.12*smoothstep(hw-1.2,hw,abs(acr))*step(cls,6.5);
    if(cls>8.5){float rail=step(abs(abs(acr)-0.72),0.05);float tie=step(fract(u/0.65),0.35)*step(abs(acr),1.25);
     base=mix(base,vec3(0.34,0.27,0.2),tie*0.9);base=mix(base,vec3(0.78,0.78,0.8),rail);}}
-  base*=0.95+0.08*hash(floor(vW.xz*2.0));}
- else{base*=0.97+0.05*hash(floor(vW.xz*0.7));}
+  base*=0.9+0.1*vnoise(vW.xz*3.0)+0.04*vnoise(vW.xz*0.2);}
+ else{base*=0.9+0.08*vnoise(vW.xz*0.9)+0.06*vnoise(vW.xz*0.07);}
  float dif=max(dot(n,sun),0.0);float hemi=n.y*0.5+0.5;
- vec3 amb=mix(vec3(0.44,0.41,0.38),vec3(0.73,0.77,0.83),hemi);
- vec3 col=base*(amb*0.78+dif*vec3(1.0,0.94,0.84)*0.62);
+ vec3 amb=mix(vec3(0.40,0.37,0.34),vec3(0.70,0.76,0.86),hemi);
+ vec3 col=base*(amb*0.72+dif*vec3(1.0,0.90,0.74)*0.78)+vec3(1.0,0.92,0.8)*spec;
  float d=length(vW-cam);float f=clamp((d-fogR.x)/(fogR.y-fogR.x),0.0,1.0);
- col=mix(col,fogCol,f*f*(3.0-2.0*f));gl_FragColor=vec4(col,1.0);}`;
+ float hf=clamp(1.0-(vW.y-cam.y)*0.004,0.6,1.0);
+ col=mix(col,fogCol,f*f*(3.0-2.0*f)*hf);gl_FragColor=vec4(col,1.0);}`;
 
 export class World {
   constructor(canvas, overview) {
@@ -54,13 +89,23 @@ export class World {
     scene.fogMode = Scene.FOGMODE_LINEAR; scene.fogColor = FOG; scene.fogStart = 160; scene.fogEnd = 620;
     scene.skipPointerMovePicking = true;
     this.camera = new FreeCamera('cam', new Vector3(0, 2, 0), scene);
-    this.camera.minZ = 0.2; this.camera.maxZ = 4000; this.camera.fov = 1.0; this.camera.inputs.clear();
-    const hl = new HemisphericLight('h', new Vector3(0, 1, 0), scene); hl.intensity = 0.8; hl.groundColor = new Color3(0.45, 0.42, 0.4);
-    const dl = new DirectionalLight('d', SUN.scale(-1), scene); dl.intensity = 0.65;
+    this.camera.minZ = 0.25; this.camera.maxZ = 5000; this.camera.fov = 1.0; this.camera.inputs.clear();
+    const hl = new HemisphericLight('h', new Vector3(0, 1, 0), scene); hl.intensity = 0.55; hl.groundColor = new Color3(0.42, 0.38, 0.34);
+    const dl = new DirectionalLight('d', SUN.scale(-1), scene); dl.intensity = 1.6; dl.diffuse = new Color3(1, 0.92, 0.8);
     this.mat = new ShaderMaterial('city', scene, { vertex: 'city', fragment: 'city' },
-      { attributes: ['position', 'normal', 'color', 'uv', 'uv2'], uniforms: ['worldViewProjection', 'cam', 'sun', 'fogCol', 'fogR'] });
+      { attributes: ['position', 'normal', 'color', 'uv', 'uv2'], uniforms: ['worldViewProjection', 'cam', 'sun', 'fogCol', 'fogR', 'skyTop', 'skyHor'] });
     this.mat.backFaceCulling = false; this.mat.setVector3('sun', SUN); this.mat.setColor3('fogCol', FOG);
-    this.fogR = new Vector2(160, 620);
+    this.mat.setColor3('skyTop', SKY_TOP); this.mat.setColor3('skyHor', SKY_HOR);
+    // sky dome
+    const sky = MeshBuilder.CreateSphere('sky', { diameter: 7000, segments: 24, sideOrientation: Mesh.BACKSIDE }, scene);
+    const skyMat = new ShaderMaterial('skym', scene, { vertex: 'sky', fragment: 'sky' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'top', 'hor', 'sun'] });
+    skyMat.setColor3('top', SKY_TOP); skyMat.setColor3('hor', SKY_HOR); skyMat.setVector3('sun', SUN);
+    skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true;
+    sky.material = skyMat; sky.infiniteDistance = true; sky.isPickable = false; sky.renderingGroupId = 0;
+    this.sky = sky;
+    // image-based lighting for the glTF characters (PBR)
+    try { scene.environmentTexture = CubeTexture.CreateFromPrefilteredData('env/outdoor.env', scene); scene.environmentIntensity = 0.85; } catch {}
+    this.fogR = new Vector2(200, 760); this.fogBase = [200, 760];
     this.#makeTree();
     this.loaded = new Map(); this.inflight = new Set(); this.wanted = new Set();
     this.center = { x: 0, z: 0 }; this.radius = 1;
@@ -71,8 +116,52 @@ export class World {
       this.mat.setVector3('cam', this.camera.position);
       this.mat.setVector2('fogR', this.fogR);
     });
-    this.engine.runRenderLoop(() => scene.render());
+    this.quality = null; this.pipes = [];
+    this.fps = []; this.autoQ = false;
+    this.engine.runRenderLoop(() => { scene.render(); this.#watchFps(); });
     addEventListener('resize', () => this.engine.resize());
+  }
+
+  // quality: 'low' | 'medium' | 'high' | 'auto' (starts high on desktop, steps down if the frame rate is low)
+  setQuality(q) {
+    this.autoQ = q === 'auto';
+    const mobile = matchMedia('(hover:none)').matches;
+    const level = q === 'auto' ? (mobile ? 'medium' : 'high') : q;
+    this.#apply(level);
+  }
+
+  #apply(level) {
+    if (level === this.quality) return;
+    this.quality = level;
+    for (const p of this.pipes) p.dispose();
+    this.pipes = [];
+    const dpr = window.devicePixelRatio || 1, scene = this.scene, cam = this.camera;
+    this.engine.setHardwareScalingLevel(1 / Math.min(dpr, level === 'high' ? 1.5 : level === 'medium' ? 1.25 : 1));
+    if (level === 'low') { this.fogBase = [140, 520]; this.setFog(...this.fogBase); return; }
+    this.fogBase = level === 'high' ? [200, 760] : [170, 640];
+    this.setFog(...this.fogBase);
+    const dp = new DefaultRenderingPipeline('dp', true, scene, [cam]);
+    dp.samples = level === 'high' ? 4 : 1;
+    dp.fxaaEnabled = true;
+    dp.imageProcessingEnabled = true;
+    const ip = dp.imageProcessing;
+    ip.toneMappingEnabled = true; ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_KHR_PBR_NEUTRAL;
+    ip.exposure = 1.05; ip.contrast = 1.22;
+    ip.colorCurvesEnabled = true; ip.colorCurves.globalSaturation = 18;
+    ip.vignetteEnabled = true; ip.vignetteWeight = 1.4; ip.vignetteStretch = 0.4; ip.vignetteColor = new Color4(0.05, 0.05, 0.08, 0);
+    dp.sharpenEnabled = true; dp.sharpen.edgeAmount = level === 'high' ? 0.25 : 0.15;
+    if (level === 'high') { dp.bloomEnabled = true; dp.bloomThreshold = 0.88; dp.bloomWeight = 0.14; dp.bloomKernel = 48; dp.bloomScale = 0.5; }
+    this.pipes.push(dp);
+  }
+
+  #watchFps() {
+    if (!this.autoQ) return;
+    this.fps.push(this.engine.getFps());
+    if (this.fps.length < 240) return;
+    const avg = this.fps.reduce((a, b) => a + b, 0) / this.fps.length;
+    this.fps = [];
+    if (avg < 34 && this.quality === 'high') this.#apply('medium');
+    else if (avg < 26 && this.quality === 'medium') this.#apply('low');
   }
 
   #makeTree() {

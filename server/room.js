@@ -6,7 +6,8 @@ import { BotBrain, botName } from './bots.js';
 import fs from 'node:fs';
 
 const CHAR_IDS = JSON.parse(fs.readFileSync(new URL('../client/public/characters/characters.json', import.meta.url), 'utf8')).characters.map(c => c.id);
-const pickChar = c => (CHAR_IDS.includes(c) ? c : CHAR_IDS[0]);
+const pickChar = c => (CHAR_IDS.includes(c) ? c : 'random');
+const resolveChar = c => (c === 'random' || !CHAR_IDS.includes(c) ? CHAR_IDS[Math.floor(Math.random() * CHAR_IDS.length)] : c);
 
 const TIME_SCALE = Number(process.env.GAME_TIME_SCALE || 1); // tests only: >1 speeds the match clock
 const now = () => Date.now();
@@ -160,7 +161,7 @@ export class Room {
     for (let i = 0; i < n; i++) {
       const id = this.nextId++;
       const name = botName(used); used.add(name);
-      this.players.set(id, { id, name, isBot: true, ws: null, token: '', char: CHAR_IDS[Math.floor(rnd() * CHAR_IDS.length)], ready: true, connected: true, discAt: 0, inMatch: false, removed: false });
+      this.players.set(id, { id, name, isBot: true, ws: null, token: '', char: 'random', ready: true, connected: true, discAt: 0, inMatch: false, removed: false });
     }
   }
 
@@ -252,7 +253,7 @@ export class Room {
       area, zones, world, startPlayers: N, cap, initialHunter: hunter.id, captured: 0, ended: false,
       graph: new RoadGraph(world, c.x, c.z, zones[0].r + 60),
     };
-    for (const p of parts) if (p.isBot) p.brain = new BotBrain(p, this);
+    for (const p of parts) { if (p.isBot) p.brain = new BotBrain(p, this); p.mchar = resolveChar(p.char); }
     this.state = 'playing';
     this.log(`room ${this.code}: match start mode=${this.mode} players=${N} cap=${cap} area=${area.name} hunter=${hunter.name}`);
     for (const p of this.players.values()) this.send(p, { t: p.inMatch ? 'start' : 'spectate', ...this.matchInfo(p) });
@@ -266,8 +267,8 @@ export class Room {
       mode: m.mode, modeName: m.def.name, total: m.def.total,
       phases: m.def.phases.map(ph => ({ key: ph.key, n: ph.n || 0, dur: ph.dur, final: !!ph.final })),
       area: { name: m.area.name, bn: m.area.bn }, zone: this.currentZone(), cap: m.cap, startPlayers: m.startPlayers,
-      you: { id: p.id, char: p.char, role: p.inMatch ? p.role : 'spectator', x: p.x ?? m.zones[0].x, z: p.z ?? m.zones[0].z, yaw: p.yaw || 0, alive: !!p.alive },
-      roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, name: q.name, char: q.char, bot: !!q.isBot })),
+      you: { id: p.id, char: p.mchar || resolveChar(p.char), role: p.inMatch ? p.role : 'spectator', x: p.x ?? m.zones[0].x, z: p.z ?? m.zones[0].z, yaw: p.yaw || 0, alive: !!p.alive },
+      roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, name: q.name, char: q.mchar || resolveChar(q.char), bot: !!q.isBot })),
       cfg: { speed: CFG.speed, stamina: CFG.stamina, proximity: CFG.proximity, heartbeatRange: CFG.heartbeatRange, sprintPenaltyScale: CFG.sprintPenaltyScale, maxHp: CFG.maxHp },
       elapsed: m.elapsed, map: { origin: OVERVIEW.origin },
     };
@@ -507,7 +508,7 @@ export class Room {
     this.state = 'lobby';
     this.match = null;
     for (const p of [...this.players.values()]) {
-      p.inMatch = false; p.ready = false; p.alive = false; p.brain = null;
+      p.inMatch = false; p.ready = false; p.alive = false; p.brain = null; p.mchar = null;
       if (p.removed || p.isBot) this.players.delete(p.id);
     }
     if (!this.players.get(this.hostId)) this.pickHost();
