@@ -66,9 +66,9 @@ There is also a sky dome with a sun glow. The characters are lit by an outdoor e
 
 ## Characters
 
-Players pick a character in the room screen: **Random** (the default, a new pick each match), Michelle, Soldier or X Bot. All three are rigged Mixamo models. Bots always get a random character.
+There is no character picker any more. At the start of every match the server assigns each player a random character from **12** — Michelle, Soldier and X Bot, plus 9 outfit variants of those three rigs (different colours and heights). Bots get a random character too, and every client sees the same character for each player. Your assigned character's name shows in the HUD under your role badge.
 
-A single Mixamo animation set (idle, walk, run, crouch) is retargeted onto each character with Babylon's `AnimatorAvatar`. The playback speed follows how fast the player is moving. Hunters get a red tint and a red ring under their feet.
+The 3 base models are rigged Mixamo models. A single Mixamo animation set (idle, walk, run, crouch) is retargeted onto each character with Babylon's `AnimatorAvatar`. The playback speed follows how fast the player is moving. Hunters get a red tint and a red ring under their feet.
 
 To add more characters, see [`client/public/characters/CREDITS.md`](client/public/characters/CREDITS.md).
 
@@ -98,7 +98,7 @@ client/            Vite + Babylon.js browser client
   src/player.js      movement, stamina, proximity slowdown, third-person camera
   src/characters.js  glTF characters + Mixamo animation retargeting (AnimatorAvatar)
   src/avatars.js     player avatars, team name tags, capture bursts
-  public/characters/ character models, thumbnails, characters.json
+  public/characters/ character models, characters.json (12-character roster)
   src/zone.js        blue zone wall, white next-zone ring
   src/audio.js       synthesised heartbeat and event sounds (WebAudio)
   src/main.js        lobby, HUD, minimap/big map, networking, results
