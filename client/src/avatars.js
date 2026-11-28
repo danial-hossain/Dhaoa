@@ -127,7 +127,9 @@ export class PlayerAvatar {
     this.root = new TransformNode('pa' + id, scene);
     this.role = 'hider'; this.inst = null; this.tag = null; this.buf = []; this.dead = false;
     this.shadow = blobShadow(scene, this.root);
-    lib.create(charId, `${id}_${Math.random().toString(36).slice(2, 7)}`).then(inst => {
+    // charId is either a roster id or a custom look object (character creator)
+    const look = charId && typeof charId === 'object' ? charId : null;
+    lib.create(look ? 'xbot' : charId, `${id}_${Math.random().toString(36).slice(2, 7)}`, look).then(inst => {
       if (this.dead) { inst.dispose(); return; }
       inst.root.parent = this.root; this.inst = inst; inst.setRole(this.role);
     }).catch(e => console.warn('character load failed', e));
@@ -142,7 +144,7 @@ export class PlayerAvatar {
     this.root.position.set(x, y, z);
     this.root.rotation.y = yaw;
     if (this.shadow) { this.shadow.position.y = 0.145 - y; const s = Math.max(0.5, 1 - y * 0.25); this.shadow.scaling.set(s, 1, s); }
-    if (this.inst) this.inst.animate(speed, crouch, dt);
+    if (this.inst) { this.inst.animate(speed, crouch, dt); this.inst.updateFollowers(); }
   }
   setVisible(v) { this.root.setEnabled(v); }
   dispose() { this.dead = true; if (this.inst) this.inst.dispose(); this.root.dispose(false, true); }

@@ -1,0 +1,107 @@
+// PUBG-style character creator: option chips and colour swatches on one side, a live 3D preview
+// (its own small Babylon engine, drag to turn) on the other. Saves the look and hands it back.
+import { Engine, Scene, ArcRotateCamera, HemisphericLight, DirectionalLight, Vector3, Color3, Color4, MeshBuilder, StandardMaterial, CubeTexture } from '@babylonjs/core';
+import { CharacterLib } from './characters.js';
+import { OPTIONS, randomLook, sanitizeLook } from './lookdata.js';
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export class Creator {
+  constructor({ onSave }) {
+    this.onSave = onSave;
+    this.el = document.getElementById('creator');
+    this.optsEl = document.getElementById('cropts');
+    this.canvas = document.getElementById('crc');
+    this.look = randomLook();
+    this.engine = null;
+    document.getElementById('crrnd').onclick = () => { this.look = randomLook(); this.#render(); this.#rebuild(); };
+    document.getElementById('crcancel').onclick = () => this.close();
+    document.getElementById('crsave').onclick = () => { this.onSave(sanitizeLook(this.look)); this.close(); };
+    this.optsEl.addEventListener('click', e => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      const k = b.dataset.k, v = Number(b.dataset.v);
+      this.look[k] = v;
+      if (k === 'g') { this.look.hair = 0; if (v === 1) { this.look.beard = 0; this.look.hat = 0; } }
+      this.#render(); this.#rebuild();
+    });
+    addEventListener('keydown', e => { if (e.key === 'Escape' && !this.el.hidden) this.close(); });
+  }
+
+  open(look) {
+    this.look = { ...(sanitizeLook(look) || randomLook()) };
+    this.el.hidden = false;
+    this.#render();
+    this.#ensureEngine();
+    this.engine.resize();
+    this.engine.runRenderLoop(() => this.scene.render());
+    this.#rebuild();
+  }
+
+  close() {
+    this.el.hidden = true;
+    if (this.engine) this.engine.stopRenderLoop();
+  }
+
+  #ensureEngine() {
+    if (this.engine) return;
+    const engine = this.engine = new Engine(this.canvas, true, { alpha: true }, true);
+    engine.setHardwareScalingLevel(1 / Math.min(devicePixelRatio || 1, 2));
+    const scene = this.scene = new Scene(engine);
+    scene.clearColor = new Color4(0, 0, 0, 0);
+    try { scene.environmentTexture = CubeTexture.CreateFromPrefilteredData('env/outdoor.env', scene); scene.environmentIntensity = 0.9; } catch {}
+    const cam = new ArcRotateCamera("cc", Math.PI / 2, 1.47, 3.3, new Vector3(0, 0.98, 0), scene);
+    cam.lowerRadiusLimit = 1.4; cam.upperRadiusLimit = 4.5; cam.lowerBetaLimit = 0.9; cam.upperBetaLimit = 1.65;
+    cam.wheelPrecision = 60; cam.pinchPrecision = 120; cam.panningSensibility = 0;
+    cam.attachControl(this.canvas, true);
+    cam.useAutoRotationBehavior = true; cam.autoRotationBehavior.idleRotationSpeed = 0.35; cam.autoRotationBehavior.idleRotationWaitTime = 2500;
+    const h = new HemisphericLight('h', new Vector3(0, 1, 0), scene); h.intensity = 0.55; h.groundColor = new Color3(0.3, 0.28, 0.26);
+    const d = new DirectionalLight('d', new Vector3(-0.4, -0.7, -0.6), scene); d.intensity = 1.5; d.diffuse = new Color3(1, 0.93, 0.82);
+    const disc = MeshBuilder.CreateDisc('pad', { radius: 0.75, tessellation: 48 }, scene);
+    disc.rotation.x = Math.PI / 2; disc.position.y = 0.1;
+    const dm = new StandardMaterial('padm', scene); dm.diffuseColor = new Color3(0.9, 0.75, 0.3); dm.emissiveColor = new Color3(0.25, 0.18, 0.05); dm.alpha = 0.55; disc.material = dm;
+    this.lib = new CharacterLib(scene);
+    scene.onBeforeRenderObservable.add(() => { if (this.inst) this.inst.animate(0, false, engine.getDeltaTime() / 1000); });
+    addEventListener('resize', () => { if (!this.el.hidden) engine.resize(); });
+  }
+
+  #rebuild() {
+    clearTimeout(this.t);
+    this.t = setTimeout(async () => {
+      const gen = (this.gen = (this.gen || 0) + 1);
+      document.getElementById('crload').hidden = false;
+      try {
+        const inst = await this.lib.create('xbot', 'preview' + gen, { ...this.look });
+        if (gen !== this.gen) { inst.dispose(); return; }
+        if (this.inst) this.inst.dispose();
+        this.inst = inst;
+      } catch (e) { console.warn('preview failed', e); }
+      document.getElementById('crload').hidden = true;
+    }, 90);
+  }
+
+  #render() {
+    const L = this.look, g = L.g ? 'f' : 'm';
+    const chips = (k, labels) => `<div class="chips">${labels.map((t, i) => `<button type="button" class="chip" data-k="${k}" data-v="${i}" aria-pressed="${L[k] === i}">${esc(t)}</button>`).join('')}</div>`;
+    const sw = (k, cols) => `<div class="sw">${cols.map((c, i) => `<button type="button" class="swatch" data-k="${k}" data-v="${i}" aria-pressed="${L[k] === i}" style="--c:${c}" aria-label="রং ${i + 1}"></button>`).join('')}</div>`;
+    const hijab = L.g === 1 && L.hair === 5;
+    const rows = [
+      ['লিঙ্গ', chips('g', OPTIONS.g)],
+      ['গায়ের রং', sw('skin', OPTIONS.skin)],
+      [L.g ? 'চুল / হিজাব' : 'চুল', chips('hair', OPTIONS.hair[g])],
+      hijab ? null : ['চুলের রং', sw('hc', OPTIONS.hc)],
+      L.g ? null : ['দাড়ি-গোঁফ', chips('beard', OPTIONS.beard)],
+      L.g ? null : ['টুপি', chips('hat', OPTIONS.hat)],
+      ['উপরের পোশাক', chips('top', OPTIONS.top[g]) + sw('tc', OPTIONS.cloth)],
+      ['নিচের পোশাক', chips('bot', OPTIONS.bot[g]) + sw('bc', OPTIONS.cloth)],
+      ['জুতা', sw('shoe', OPTIONS.shoe)],
+    ].filter(Boolean);
+    this.optsEl.innerHTML = rows.map(([t, h]) => `<div class="crrow"><span class="lbl">${t}</span>${h}</div>`).join('');
+  }
+}
+
+// short Bangla description of a look, e.g. "পুরুষ · পাঞ্জাবি · লুঙ্গি"
+export function describeLook(l) {
+  if (!l) return '';
+  const g = l.g ? 'f' : 'm';
+  return [OPTIONS.g[l.g], OPTIONS.top[g][l.top], OPTIONS.bot[g][l.bot]].filter(Boolean).join(' · ');
+}

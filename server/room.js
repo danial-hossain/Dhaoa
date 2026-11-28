@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { MODES, DEFAULT_MODE, CFG, AREAS, TEST, maxHunters, proximityFactor } from './config.js';
 import { World, RoadGraph, lonLatToXZ, OVERVIEW } from './world.js';
 import { BotBrain, botName } from './bots.js';
+import { randomLook, sanitizeLook } from '../client/src/lookdata.js';
 import fs from 'node:fs';
 
 // Characters: nobody picks one any more. Every player (human or bot) joins
@@ -42,10 +43,10 @@ export class Room {
   canJoin() { return this.state === 'lobby' && this.activeCount() < CFG.maxPlayers; }
   activeCount() { let n = 0; for (const p of this.players.values()) if (!p.removed) n++; return n; }
 
-  addPlayer(ws, name, char) {
+  addPlayer(ws, name, char, look) {
     const id = this.nextId++;
     const p = {
-      id, name: String(name || 'Player').slice(0, 16), ws, token: crypto.randomBytes(12).toString('hex'), char: pickChar(char),
+      id, name: String(name || 'Player').slice(0, 16), ws, token: crypto.randomBytes(12).toString('hex'), char: pickChar(char), look: sanitizeLook(look) || randomLook(),
       ready: false, connected: true, discAt: 0, inMatch: false, removed: false,
     };
     this.players.set(id, p);
@@ -133,6 +134,11 @@ export class Room {
       // No 'char' message any more: nobody picks a character. The server
       // assigns one of the 21 roster characters at random at match start
       // (see resolveChar in startMatch), so every client agrees.
+      case 'look': {
+        const l = sanitizeLook(m.look);
+        if (l && (this.state === 'lobby' || !p.inMatch)) { p.look = l; this.broadcastLobby(); }
+        break;
+      }
       case 'mode':
         if (this.state === 'lobby' && p.id === this.hostId && MODES[m.mode]) { this.mode = m.mode; this.broadcastLobby(); }
         break;
@@ -165,7 +171,7 @@ export class Room {
     for (let i = 0; i < n; i++) {
       const id = this.nextId++;
       const name = botName(used); used.add(name);
-      this.players.set(id, { id, name, isBot: true, ws: null, token: '', char: 'random', ready: true, connected: true, discAt: 0, inMatch: false, removed: false });
+      this.players.set(id, { id, name, isBot: true, ws: null, token: '', char: 'random', look: randomLook(), ready: true, connected: true, discAt: 0, inMatch: false, removed: false });
     }
   }
 
@@ -271,8 +277,8 @@ export class Room {
       mode: m.mode, modeName: m.def.name, total: m.def.total,
       phases: m.def.phases.map(ph => ({ key: ph.key, n: ph.n || 0, dur: ph.dur, final: !!ph.final })),
       area: { name: m.area.name, bn: m.area.bn }, zone: this.currentZone(), cap: m.cap, startPlayers: m.startPlayers,
-      you: { id: p.id, char: p.mchar || resolveChar(p.char), role: p.inMatch ? p.role : 'spectator', x: p.x ?? m.zones[0].x, z: p.z ?? m.zones[0].z, yaw: p.yaw || 0, alive: !!p.alive },
-      roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, name: q.name, char: q.mchar || resolveChar(q.char), bot: !!q.isBot })),
+      you: { id: p.id, char: p.mchar || resolveChar(p.char), look: p.look || null, role: p.inMatch ? p.role : 'spectator', x: p.x ?? m.zones[0].x, z: p.z ?? m.zones[0].z, yaw: p.yaw || 0, alive: !!p.alive },
+      roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, name: q.name, char: q.mchar || resolveChar(q.char), look: q.look || null, bot: !!q.isBot })),
       cfg: { speed: CFG.speed, stamina: CFG.stamina, proximity: CFG.proximity, heartbeatRange: CFG.heartbeatRange, sprintPenaltyScale: CFG.sprintPenaltyScale, maxHp: CFG.maxHp },
       elapsed: m.elapsed, map: { origin: OVERVIEW.origin },
     };

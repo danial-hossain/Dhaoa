@@ -31,6 +31,7 @@
     <div id="join" class="panel-g">
       <label for="name">আপনার নাম</label>
       <input id="name" maxlength="16" autocomplete="nickname" placeholder="যেমন: Danial">
+      <div class="mechar"><div><span class="lbl">আপনার চরিত্র</span><b id="lookdesc"></b></div><button id="bcreator" class="ghost sm" type="button">চরিত্র সাজান</button></div>
       <button id="bquick" class="cta" type="button"><span>দ্রুত খেলুন</span><small>অনলাইন খেলোয়াড় + বট · ১৫ সেকেন্ডে শুরু</small></button>
       <div class="or"><span>অথবা বন্ধুদের সাথে</span></div>
       <div class="row2">
@@ -46,7 +47,7 @@
         <button id="bcopy" class="ghost sm" type="button">লিংক কপি</button>
       </div>
       <div id="pubinfo" class="pub" hidden></div>
-      <p class="muted">প্রতি ম্যাচে আপনার চরিত্র এলোমেলোভাবে বাছাই হবে — ১২টি চরিত্রের মধ্যে থেকে।</p>
+      <div class="mechar"><div><span class="lbl">আপনার চরিত্র</span><b id="lookdesc2"></b></div><button id="bcreator2" class="ghost sm" type="button">চরিত্র সাজান</button></div>
       <span class="lbl">খেলোয়াড়</span>
       <ul id="plist"></ul>
       <p class="muted" id="pcount"></p>
@@ -139,6 +140,16 @@
   </div>
 </section>
 
+<section id="creator" hidden aria-label="চরিত্র সাজান">
+  <div class="cr-wrap">
+    <div class="cr-prev"><canvas id="crc"></canvas><div id="crload" class="pill" hidden>তৈরি হচ্ছে…</div><p class="cr-hint">টেনে ঘোরান · চাকা বা পিঞ্চ করে কাছে আনুন</p></div>
+    <div class="cr-opts panel-g">
+      <div class="cr-head"><h2>চরিত্র সাজান</h2><button id="crrnd" class="ghost sm" type="button">এলোমেলো</button></div>
+      <div id="cropts"></div>
+      <div class="row2 cr-foot"><button id="crcancel" class="ghost" type="button">বাতিল</button><button id="crsave" class="cta sm" type="button">সেভ করুন</button></div>
+    </div>
+  </div>
+</section>
 <div id="toast" role="status"></div>
 <div id="bootfail" hidden><div class="card"><b>গেম লোড হয়নি</b><p>ইন্টারনেট ধীর থাকলে বা সার্ভার সবে জেগে উঠলে এমন হতে পারে।</p><button id="breload" class="cta sm" type="button">আবার লোড করুন</button></div></div>
 <script>

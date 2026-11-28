@@ -2,6 +2,7 @@
 // Reads the same chunk packs the client renders, but only for the area a match uses.
 import fs from 'node:fs';
 import path from 'node:path';
+import { genProps, propRing } from '../client/src/props.js';
 
 const MAP_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../client/public/map');
 export const OVERVIEW = JSON.parse(fs.readFileSync(path.join(MAP_DIR, 'overview.json'), 'utf8'));
@@ -50,6 +51,18 @@ export class World {
       }
       const idx = rings.length;
       rings.push({ ring, x0, z0, x1, z1, h: b[0] / 10 });
+      for (let gx = Math.floor(x0 / GRID); gx <= Math.floor(x1 / GRID); gx++)
+        for (let gz = Math.floor(z0 / GRID); gz <= Math.floor(z1 / GRID); gz++) {
+          const k = gx + ',' + gz; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(idx);
+        }
+    }
+    // parked vehicles and poles: same generator as the browser, so collision matches what players see
+    for (const p of genProps(d, cx, cy, C).props) {
+      const ring = Float32Array.from(propRing(p));
+      let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+      for (let i = 0; i < ring.length; i += 2) { x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]); z0 = Math.min(z0, ring[i + 1]); z1 = Math.max(z1, ring[i + 1]); }
+      const idx = rings.length;
+      rings.push({ ring, x0, z0, x1, z1, h: 2, prop: true });
       for (let gx = Math.floor(x0 / GRID); gx <= Math.floor(x1 / GRID); gx++)
         for (let gz = Math.floor(z0 / GRID); gz <= Math.floor(z1 / GRID); gz++) {
           const k = gx + ',' + gz; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(idx);

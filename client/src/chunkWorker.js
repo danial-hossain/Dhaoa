@@ -1,4 +1,5 @@
 import earcut from 'earcut';
+import { genProps, propRing, DIMS, PROP } from './props.js';
 // Geometry worker: fetches map packs and builds one merged mesh per 500 m chunk.
 
 // ---------- geometry worker: pack fetch + chunk mesh building ----------
@@ -55,6 +56,58 @@ function ribbon(g,line,ox,oz,hw,y,col,cls,elev){const P=[];for(let i=0;i<line.le
   for(let j=0;j<8;j++)g.i.push(s2,s2+1+j,s2+2+j);}}}
 function pip(x,z,r){let ins=false;for(let i=0,j=r.length-2;i<r.length;j=i,i+=2){const xi=r[i],zi=r[i+1],xj=r[j],zj=r[j+1];
  if(((zi>z)!==(zj>z))&&(x<(xj-xi)*(z-zi)/(zj-zi)+xi))ins=!ins;}return ins;}
+// ---------- street props (vehicles, poles, wires) ----------
+// oriented box: centre (x,z) + yaw; local offset (lx along right, ly up, lz forward); size (sx,sy,sz)
+function obox(g,x,z,yaw,lx,ly,lz,sx,sy,sz,col,k){const s=Math.sin(yaw),c=Math.cos(yaw);
+ const P=(a,b,e)=>[x+a*c+e*s,ly+b,z-a*s+e*c];const hx=sx/2,hz=sz/2,x0=lx-hx,x1=lx+hx,z0=lz-hz,z1=lz+hz;
+ const v=[P(x0,0,z0),P(x1,0,z0),P(x1,0,z1),P(x0,0,z1),P(x0,sy,z0),P(x1,sy,z0),P(x1,sy,z1),P(x0,sy,z1)];
+ const R=[c,0,-s],F=[s,0,c];const kk=k||0;
+ const f=(a,b,cc,d,n)=>{const st=g.v;for(const q of[a,b,cc,d])vert(g,q[0],q[1],q[2],n[0],n[1],n[2],col,1,kk===3?0:-1,0,kk,0);g.i.push(st,st+1,st+2,st,st+2,st+3);};
+ f(v[4],v[5],v[6],v[7],[0,1,0]);f(v[0],v[1],v[5],v[4],[-F[0],0,-F[2]]);f(v[2],v[3],v[7],v[6],F);
+ f(v[1],v[2],v[6],v[5],R);f(v[3],v[0],v[4],v[7],[-R[0],0,-R[2]]);}
+const sh=(c,k)=>[c[0]*k,c[1]*k,c[2]*k];
+const TYRE=[.09,.09,.1],GLASS=[.12,.16,.2],CHROME=[.7,.72,.74],BLACK=[.08,.08,.09];
+const CARC=[[.92,.92,.9],[.75,.77,.8],[.12,.13,.15],[.62,.1,.1],[.16,.28,.52],[.85,.85,.8],[.35,.36,.38]];
+const LIVERY=[[.75,.12,.1],[.1,.45,.25],[.12,.32,.62],[.85,.55,.1],[.9,.88,.8]];
+const VIVID=[[.95,.2,.25],[.15,.6,.85],[.98,.75,.1],[.2,.7,.35],[.85,.3,.75],[.98,.45,.1]];
+function wheel(g,x,z,yaw,lx,lz,d,w){obox(g,x,z,yaw,lx,0,lz,w,d,d,TYRE);obox(g,x,z,yaw,lx+(lx>0?.01:-.01),d*.3,lz,w*.9,d*.4,d*.4,CHROME);}
+function drawProp(g,p){const r=mulb(p.c);const x=p.x,z=p.z,y=p.yaw;const[L,W,H]=DIMS[p.t];
+ if(p.t===PROP.car){const col=CARC[Math.floor(r()*CARC.length)];
+  obox(g,x,z,y,0,.32,0,W,.62,L,col);obox(g,x,z,y,0,.94,-.15,W*.9,.5,L*.5,GLASS,3);obox(g,x,z,y,0,1.42,-.15,W*.86,.06,L*.46,col);
+  obox(g,x,z,y,0,.55,L/2+.01,W*.7,.12,.04,[.95,.95,.85]);obox(g,x,z,y,0,.55,-L/2-.01,W*.75,.12,.04,[.7,.08,.06]);
+  for(const a of[-1,1])for(const b of[-1,1])wheel(g,x,z,y,a*(W/2-.12),b*(L/2-.75),.62,.24);}
+ else if(p.t===PROP.cng){const G2=[.13,.52,.24];
+  obox(g,x,z,y,0,.35,-.25,W,.95,L*.62,G2);obox(g,x,z,y,0,.35,L*.28,W*.55,.75,L*.36,G2);
+  obox(g,x,z,y,0,1.3,-.1,W*1.02,.45,L*.86,[.12,.12,.12]);obox(g,x,z,y,0,1.05,L*.3,W*.5,.35,.05,GLASS,3);
+  obox(g,x,z,y,0,.75,-.25,W*1.01,.45,L*.4,[.1,.1,.1]);
+  wheel(g,x,z,y,0,L/2-.3,.48,.16);for(const a of[-1,1])wheel(g,x,z,y,a*(W/2-.08),-L/2+.45,.48,.16);}
+ else if(p.t===PROP.rickshaw){const hood=VIVID[Math.floor(r()*VIVID.length)],trim=VIVID[Math.floor(r()*VIVID.length)];
+  obox(g,x,z,y,0,.55,-.45,W*.95,.18,.7,[.55,.08,.12]);obox(g,x,z,y,0,.73,-.72,W*.95,.55,.12,trim);
+  obox(g,x,z,y,0,1.05,-.6,W,.75,.9,hood);obox(g,x,z,y,0,1.8,-.55,W*.9,.1,.8,sh(hood,.8));obox(g,x,z,y,0,1.1,-.12,W*1.02,.08,.08,trim);
+  obox(g,x,z,y,0,.6,.35,.06,.06,1.1,[.25,.25,.28]);obox(g,x,z,y,0,.95,.75,.22,.06,.3,BLACK);obox(g,x,z,y,0,.95,.92,.6,.04,.04,CHROME);
+  wheel(g,x,z,y,0,.85,.68,.06);for(const a of[-1,1])wheel(g,x,z,y,a*(W/2),-.55,.72,.06);}
+ else if(p.t===PROP.bus){const col=LIVERY[Math.floor(r()*LIVERY.length)],stripe=LIVERY[Math.floor(r()*LIVERY.length)];
+  obox(g,x,z,y,0,.45,0,W,1.25,L,col);obox(g,x,z,y,0,1.7,0,W*1.005,.95,L*.96,GLASS,3);obox(g,x,z,y,0,2.65,0,W,.5,L,[.9,.9,.88]);
+  obox(g,x,z,y,0,1.05,0,W*1.01,.18,L*.98,stripe);obox(g,x,z,y,0,1.7,L/2-.05,W*.9,.9,.12,GLASS,3);
+  for(const a of[-1,1])for(const b of[-1,.65,1])wheel(g,x,z,y,a*(W/2-.2),b*(L/2-1.6),.95,.32);}
+ else if(p.t===PROP.truck){const cab=VIVID[Math.floor(r()*VIVID.length)],box=VIVID[Math.floor(r()*VIVID.length)],art=VIVID[Math.floor(r()*VIVID.length)];
+  obox(g,x,z,y,0,.55,L/2-1.1,W,1.55,2.2,cab);obox(g,x,z,y,0,1.45,L/2-.05,W*.88,.6,.1,GLASS,3);obox(g,x,z,y,0,2.1,L/2-1.2,W*.95,.5,1.6,art);
+  obox(g,x,z,y,0,.85,-1.0,W,2.0,L-2.4,box);obox(g,x,z,y,0,1.5,-1.0,W*1.01,.25,L-2.5,art);obox(g,x,z,y,0,2.4,-1.0,W*1.01,.5,L-2.4,sh(box,.75));
+  obox(g,x,z,y,0,.45,0,W*.9,.25,L*.98,[.15,.15,.16]);
+  for(const a of[-1,1])for(const b of[1,-.35,-.8])wheel(g,x,z,y,a*(W/2-.2),b*(L/2-1.2),1.0,.32);}
+ else if(p.t===PROP.pole){const conc=[.62,.61,.58];obox(g,x,z,y,0,0,0,.28,9,.28,conc);obox(g,x,z,y,0,8.2,0,1.8,.14,.14,[.4,.4,.42]);
+  obox(g,x,z,y,0,7.75,0,1.4,.12,.12,[.4,.4,.42]);for(const a of[-.8,0,.8])obox(g,x,z,y,a,8.34,0,.07,.14,.07,[.85,.85,.82]);
+  if(r()<.25){obox(g,x,z,y,0,5.4,.32,.62,1.0,.55,[.3,.34,.3]);obox(g,x,z,y,0,6.4,.32,.66,.08,.6,[.25,.27,.25]);}
+  if(r()<.5)obox(g,x,z,y,0,3.2,.16,.5,.7,.03,VIVID[Math.floor(r()*VIVID.length)]);}}
+function wire(g,a,b){const n=7,sag=.55,col=[.06,.06,.07];let prev=null;
+ for(let i=0;i<=n;i++){const t=i/n,X=a[0]+(b[0]-a[0])*t,Z=a[2]+(b[2]-a[2])*t,Y=a[1]+(b[1]-a[1])*t-4*sag*t*(1-t);
+  if(prev){const dx=X-prev[0],dz=Z-prev[2],L=Math.hypot(dx,dz)||1,px=-dz/L*.025,pz=dx/L*.025;const st=g.v;
+   vert(g,prev[0]+px,prev[1],prev[2]+pz,0,1,0,col,1,-1,0,0,0);vert(g,X+px,Y,Z+pz,0,1,0,col,1,-1,0,0,0);vert(g,X-px,Y,Z-pz,0,1,0,col,1,-1,0,0,0);vert(g,prev[0]-px,prev[1],prev[2]-pz,0,1,0,col,1,-1,0,0,0);
+   vert(g,prev[0],prev[1]+.025,prev[2],1,0,0,col,1,-1,0,0,0);vert(g,X,Y+.025,Z,1,0,0,col,1,-1,0,0,0);vert(g,X,Y-.025,Z,1,0,0,col,1,-1,0,0,0);vert(g,prev[0],prev[1]-.025,prev[2],1,0,0,col,1,-1,0,0,0);
+   g.i.push(st,st+1,st+2,st,st+2,st+3,st+4,st+5,st+6,st+4,st+6,st+7);}
+  prev=[X,Y,Z];}}
+function mulb(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}
+
 function build(cx,cy,d,C){const g=G();const ox=cx*C,oz=cy*C;
  quad(g,ox,0,oz,ox+C,0,oz,ox+C,0,oz+C,ox,0,oz+C,0,1,0,[.76,.73,.66],-1,0,-1,0,0,0);
  const trees=[];const coll=[];const cb=[];
@@ -78,6 +131,11 @@ function build(cx,cy,d,C){const g=G();const ox=cx*C,oz=cy*C;
   const ring=b[2];const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
   for(let i=0;i<ring.length;i+=2){const X=ox+ring[i]/10,Z=oz+ring[i+1]/10;coll.push(X,Z);x0=Math.min(x0,X);x1=Math.max(x1,X);z0=Math.min(z0,Z);z1=Math.max(z1,Z);}
   cb.push(st,coll.length,x0,z0,x1,z1);}
+ const pr=genProps(d,cx,cy,C);
+ for(const p of pr.props){drawProp(g,p);const ring=propRing(p);const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
+  for(let i=0;i<ring.length;i+=2){coll.push(ring[i],ring[i+1]);x0=Math.min(x0,ring[i]);x1=Math.max(x1,ring[i]);z0=Math.min(z0,ring[i+1]);z1=Math.max(z1,ring[i+1]);}
+  cb.push(st,coll.length,x0,z0,x1,z1);}
+ for(const w of pr.wires)wire(g,[w[0],w[1],w[2]],[w[3],w[4],w[5]]);
  }
  return{p:new Float32Array(g.p),n:new Float32Array(g.n),c:new Float32Array(g.c),u:new Float32Array(g.u),k:new Float32Array(g.k),i:new Uint32Array(g.i),
   t:new Float32Array(trees),coll:new Float32Array(coll),cb:new Float32Array(cb),nb:(d&&d.b||[]).length};}

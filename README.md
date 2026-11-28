@@ -62,15 +62,35 @@ On every level the city uses one custom shader. It draws:
 - windows that reflect the sky, with sun glints
 - roof parapets, worn asphalt edges and distance haze
 
+- ground-floor shops on every street wall: shutters, lit open shops with shelves, glass fronts, and colourful signboards with Bangla-style lettering
+- sunshades, window grills, AC units and brick-faced buildings
+
+Buildings are solid: you cannot walk into them.
+
+### Street obstacles
+
+Every road gets deterministic street props, generated from the same map data on the client and the server: parked cars, CNGs, rickshaws, buses and decorated trucks along the kerb, plus electric poles with transformers and sagging wires on bigger roads. They are real obstacles, so the server's collision blocks you exactly where you see them, and you can hide behind them.
+
 There is also a sky dome with a sun glow. The characters are lit by an outdoor environment map and have soft contact shadows.
 
 ## Characters
 
-There is no character picker any more. At the start of every match the server assigns each player a random character from **21** — 4 real models (Michelle, Soldier and X Bot, plus Robot, which is loaded at runtime from its public Apache-2.0 URL) and 17 outfit variants of those rigs (different colours and heights), including 8 Bangladeshi-style characters: Rahim, Karim, Salma, Nasrin, Arif, Tanvir, Shanto and Farhana. Bots get a random character too, and every client sees the same character for each player. Your assigned character's name shows in the HUD under your role badge.
+Press **চরিত্র সাজান** in the lobby or the room to open the PUBG-style character creator. A live 3D preview turns as you drag, and you choose:
 
-The 3 base Mixamo models are rigged models. A single Mixamo animation set (idle, walk, run, crouch) is retargeted onto each character with Babylon's `AnimatorAvatar`. The playback speed follows how fast the player is moving. Hunters get a red tint and a red ring under their feet. The variants are honest variants: same rig, different outfit colour and height — no new `.glb` files were committed, because new model files cannot be pushed through this project's GitHub tooling; Robot is the one exception, loaded from its public URL instead of from the repo.
+- gender (male / female)
+- skin tone
+- hair style and colour (women: long, ponytail, bun, bob, braid or hijab)
+- beard or moustache (men)
+- cap or tupi (men)
+- top: t-shirt, shirt, panjabi, vest / kameez, tops; plus a colour
+- bottom: jeans, trousers, lungi, shorts / salwar, skirts; plus a colour
+- shoes
 
-To add more characters, see [`client/public/characters/CREDITS.md`](client/public/characters/CREDITS.md).
+Your look is saved in the browser and sent to the server, which validates it. Every player sees your character. Bots get random looks.
+
+All looks are built on the rigged Mixamo X Bot body: the body is vertex-painted by bone region, and the hair, beard, hats and cloth pieces are attached to the head and hip bones. The same animations (idle, walk, run, crouch, kick) drive every look. It is stylised, not photoreal: the base is a mannequin rig, so the joints stay visible.
+
+The older ready-made roster (Michelle, Soldier, Robot and the colour variants) is still in the code as a fallback. To add models, see [`client/public/characters/CREDITS.md`](client/public/characters/CREDITS.md).
 
 ## Modes
 

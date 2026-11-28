@@ -40,13 +40,39 @@ void main(){vec3 base=vC.rgb;vec3 n=normalize(vN);float k=vK.x;
   // weathering: streaks under slabs and per-wall tone variation
   float bld=hash(vec2(floor(u/37.0),floor(vW.x*0.013+vW.z*0.017)));
   base*=0.9+0.12*bld;
+  if(bld>0.86&&h>4.0){ // unplastered brick building
+   float row=floor(v/0.075);float bx=fract(u/0.24+0.5*mod(row,2.0));float by=fract(v/0.075);
+   vec3 brick=vec3(0.62,0.3,0.2)*(0.85+0.3*hash(vec2(floor(u/0.24+0.5*mod(row,2.0)),row)));
+   base=mix(vec3(0.7,0.68,0.62),brick,step(0.06,bx)*step(0.12,by));}
   base*=0.94+0.06*vnoise(vec2(u*0.6,v*0.15));
   if(h>4.0&&v<h-0.9){float fy=fract(v/3.2);float fx=fract(u/2.7);
    base*=1.0+0.10*step(fy,0.07);
    base*=1.0-0.10*smoothstep(0.07,0.35,fy)*(1.0-smoothstep(0.35,0.6,fy))*vnoise(vec2(u*1.3,v));
-   if(v<3.2){float sh=step(0.08,fx)*step(fx,0.92)*step(0.05,fy)*step(fy,0.8);
-    float r=hash(vec2(floor(u/2.7),7.0));vec3 shc=r<0.5?vec3(0.42,0.43,0.45):vec3(0.25,0.27,0.3);
-    base=mix(base,shc*(0.92+0.08*step(0.5,fract(v*5.0))),sh*0.85);}
+   if(v<3.2){
+    // ground floor: shops. Each 2.7 m bay is a shutter, an open lit shop or a glass front;
+    // a long painted signboard with Bangla-style lettering runs above groups of bays.
+    float bay=floor(u/2.7);float bh=hash(vec2(bay,floor(vW.x*0.01+vW.z*0.013)));
+    float inBay=step(0.06,fx)*step(fx,0.94)*step(0.02,v/3.2)*step(v,2.35);
+    vec3 shut=(bh<0.33?vec3(0.42,0.43,0.45):vec3(0.27,0.29,0.32))*(0.9+0.1*step(0.5,fract(v*5.0)));
+    vec3 shop=mix(vec3(0.95,0.78,0.45),vec3(0.98,0.93,0.8),hash(vec2(bay,3.0)))*0.9;
+    float shelf=step(0.5,fract(v*2.2))*step(0.15,fx)*step(fx,0.85);
+    shop=mix(shop,vec3(0.5,0.25,0.15)+0.4*vec3(hash(vec2(bay,floor(v*2.2))),hash(vec2(floor(fx*6.0),bay)),0.3),shelf*0.55);
+    vec3 glassF=mix(vec3(0.16,0.2,0.24),vec3(0.55,0.62,0.7),0.35);
+    vec3 front=bh<0.42?shut:(bh<0.85?shop:glassF);
+    base=mix(base,front,inBay);
+    // signboard
+    float grp=floor(u/8.1);float gh=hash(vec2(grp,floor(vW.y)+7.0));
+    if(v>2.42&&v<3.12&&gh>0.18){
+     vec3 sc=gh<0.35?vec3(0.78,0.12,0.12):gh<0.52?vec3(0.1,0.45,0.25):gh<0.68?vec3(0.95,0.8,0.15):gh<0.84?vec3(0.12,0.3,0.65):vec3(0.95,0.95,0.92);
+     vec3 ink=gh>0.84||(gh>0.52&&gh<0.68)?vec3(0.75,0.08,0.08):vec3(1.0,0.97,0.88);
+     float sx=fract(u/8.1);float edge=step(0.02,sx)*step(sx,0.98);
+     float ty=(v-2.42)/0.7; float gx=u*3.2;
+     float line=step(0.62,ty)*step(ty,0.68)*step(0.12,sx)*step(sx,0.88);                 // matra (headline)
+     float stem=step(0.6,hash(vec2(floor(gx),grp)))*step(0.28,ty)*step(ty,0.66)*step(0.35,fract(gx))*step(fract(gx),0.6)*step(0.12,sx)*step(sx,0.88);
+     float bowl=step(0.55,hash(vec2(floor(gx*0.5),grp+3.0)))*step(0.3,ty)*step(ty,0.42)*step(0.12,sx)*step(sx,0.88);
+     base=mix(base,sc,edge);base=mix(base,ink,edge*clamp(line+stem+bowl,0.0,1.0));
+     spec=edge*0.05;}
+   }
    else{float win=step(0.2,fx)*step(fx,0.8)*step(0.3,fy)*step(fy,0.82);
     float lit=hash(vec2(floor(u/2.7),floor(v/3.2)));
     vec3 glass=vec3(0.10,0.13,0.16)+0.08*lit;
@@ -57,10 +83,24 @@ void main(){vec3 base=vC.rgb;vec3 n=normalize(vN);float k=vK.x;
     spec=win*pow(max(dot(R,sun),0.0),60.0)*0.8;
     base=mix(base,glassRefl,glassAmt);base=mix(base,vec3(0.42),grill*0.45);
     float bal=step(fract(v/3.2),0.16)*step(0.12,fx)*step(fx,0.88)*step(0.6,hash(vec2(floor(u/2.7),floor(v/3.2)+3.0)));
-    base=mix(base,base*0.78,bal);}}
+    base=mix(base,base*0.78,bal);
+    // sunshade (chhajja) over each window: lit ledge with a shadow under it
+    float ledge=step(0.84,fy)*step(fy,0.9)*step(0.12,fx)*step(fx,0.88);
+    float under=step(0.78,fy)*step(fy,0.84)*step(0.2,fx)*step(fx,0.8);
+    base=mix(base,base*1.18,ledge);base=mix(base,base*0.55,under);
+    // window grills on some flats
+    float hasGrill=step(0.55,hash(vec2(floor(u/2.7)+11.0,floor(v/3.2))));
+    base=mix(base,vec3(0.2,0.21,0.22),win*hasGrill*step(0.8,fract(fx*7.0))*0.8);
+    // AC units under some windows
+    float ac=step(0.82,hash(vec2(floor(u/2.7)+5.0,floor(v/3.2)+9.0)))*step(0.22,fx)*step(fx,0.42)*step(0.12,fy)*step(fy,0.27);
+    base=mix(base,vec3(0.86,0.86,0.84)*(0.9+0.1*step(0.5,fract(fx*40.0))),ac);}}
   // roof edge (parapet line)
   base*=1.0-0.18*smoothstep(h-0.35,h-0.05,v)*step(0.5,h);
   base*=ao;}
+ else if(k>2.5){ // vehicle glass: dark, reflects the sky
+  vec3 R=reflect(V,n);vec3 sky=mix(skyHor,skyTop,clamp(R.y*1.4,0.0,1.0));
+  float fres=0.3+0.6*pow(1.0-abs(dot(-V,n)),3.0);
+  base=mix(base,sky,fres*0.75);spec=pow(max(dot(R,sun),0.0),80.0)*0.9;}
  else if(k>1.5){float cls=vK.y;float u=vUV.x;float hw=vC.a*20.0;
   if(hw>0.0){float acr=vUV.y*hw;
    if(cls<4.5&&hw>3.5){base=mix(base,vec3(0.92,0.9,0.8),step(fract(u/7.0),0.45)*step(abs(acr),0.1));}

@@ -9,6 +9,7 @@ import {
   LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
+import { paintBody, buildHead, buildHips, BoneFollower } from './look.js';
 
 const BASE = 'characters/';
 
@@ -53,8 +54,11 @@ export class CharacterLib {
     return { def, c: await this.templates.get(def.file) };
   }
 
-  async create(id, name) {
-    const { def, c } = await this.template(id);
+  // look: a PUBG-style custom look (see look.js); built on the X Bot body
+  async create(id, name, look) {
+    const t0 = await this.template(look ? 'xbot' : id);
+    const c = t0.c;
+    const def = look ? { ...t0.def, id: 'custom', tint: null, height: look.g === 1 ? 1.62 : 1.74 } : t0.def;
     const inst = c.instantiateModelsToScene(n => n, true, { doNotInstantiate: true });
     const own = {};
     for (const g of inst.animationGroups) {
@@ -82,6 +86,7 @@ export class CharacterLib {
     // outfit variant: tint the instance's own (cloned) materials so the same
     // rig reads as a different character. albedoColor is the glTF/PBR slot;
     // diffuseColor is the StandardMaterial fallback.
+    if (look) paintBody(meshes, inst.skeletons[0], look);
     if (def.tint) {
       const tint = Color3.FromHexString(def.tint);
       for (const m of meshes) {
@@ -107,7 +112,23 @@ export class CharacterLib {
       lUp: find('LeftUpLeg'), lLeg: find('LeftLeg'), lFoot: find('LeftFoot'),
       rUp: find('RightUpLeg'), rLeg: find('RightLeg'), rFoot: find('RightFoot'),
     };
-    return new CharacterInstance(this.scene, holder, meshes, anims, def, body, bones);
+    const ci = new CharacterInstance(this.scene, holder, meshes, anims, def, body, bones);
+    if (look) {
+      const head = find('Head'), headTop = find('HeadTop_End'), hips = find('Hips');
+      if (look.g === 1) { const chest = find('Spine2'); if (chest) chest.scaling.x *= 0.9; }
+      body.computeWorldMatrix(true);
+      for (const n of body.getChildTransformNodes(false)) n.computeWorldMatrix(true);
+      const dist = (a, b) => (a && b ? Vector3.Distance(a.getAbsolutePosition(), b.getAbsolutePosition()) : 0);
+      // head height: from the Head bone up to the top of the model (feet at +0.1, height = def.height)
+      const H = Math.max(0.15, (def.height + 0.1) - (head ? head.getAbsolutePosition().y : def.height - 0.1)) || 0.2;
+      const legLen = (dist(bones.lUp, bones.lLeg) + dist(bones.lLeg, bones.lFoot)) || 0.85;
+      const hipW = dist(bones.lUp, bones.rUp) || 0.18;
+      const fh = new BoneFollower(this.scene, head, holder), fp = new BoneFollower(this.scene, hips, holder);
+      buildHead(this.scene, fh.node, look, H);
+      buildHips(this.scene, fp.node, look, legLen, hipW);
+      ci.attachFollowers([fh, fp], body);
+    }
+    return ci;
   }
 }
 
@@ -135,7 +156,8 @@ export class CharacterInstance {
     const len = (a, b) => (a && b ? Vector3.Distance(a.getAbsolutePosition(), b.getAbsolutePosition()) : 0.42);
     this.thigh = len(this.bones.lUp, this.bones.lLeg) || 0.42;
     this.shin = len(this.bones.lLeg, this.bones.lFoot) || 0.42;
-    this.afterAnim = scene.onAfterAnimationsObservable.add(() => this.#applyProcedural());
+    this.followers = [];
+    this.afterAnim = scene.onAfterAnimationsObservable.add(() => { this.#applyProcedural(); this.updateFollowers(); });
     this.weights = Object.fromEntries(Object.keys(anims).map(k => [k, k === 'idle' ? 1 : 0]));
     if (anims.idle) anims.idle.weight = 1;
     this.role = null;
@@ -228,7 +250,30 @@ export class CharacterInstance {
     bendWorld(b.spine1, right, lean * 0.4 + 0.12 * kEnv + 0.3 * sEnv);
   }
 
+  attachFollowers(list, body) {
+    this.followers = list;
+    // accessory meshes take part in role tinting
+    for (const f of list) for (const m of f.node.getChildMeshes(false)) this.meshes.push(m);
+    // ancestors of each followed bone, top-down, so their world matrices can be refreshed in order
+    for (const f of list) { const chain = []; let n = f.bone; while (n && n !== body.parent) { chain.unshift(n); n = n.parent; } f.chain = chain; }
+  }
+
+  // also called right after the avatar is moved for the frame, so accessories never lag behind
+  updateFollowers() {
+    if (!this.followers.length) return;
+    const on = this.root.isEnabled();
+    for (const f of this.followers) {
+      f.node.setEnabled(on);
+      if (!on) continue;
+      if (this.root.parent) this.root.parent.computeWorldMatrix(true);
+      this.root.computeWorldMatrix(true);
+      for (const n of f.chain) n.computeWorldMatrix(true);
+      f.update();
+    }
+  }
+
   dispose() {
+    for (const f of this.followers) f.dispose();
     this.scene.onAfterAnimationsObservable.remove(this.afterAnim);
     for (const a of Object.values(this.anims)) a.dispose();
     this.root.dispose(false, true);

@@ -1,0 +1,49 @@
+<!DOCTYPE html><html><body style="margin:0"><canvas id="c" style="width:100vw;height:100vh;display:block"></canvas>
+<script type="module">
+// Dev tool: renders a row of custom looks (?seed=1&v=front|side&anim=idle|walk|crouch)
+import { Engine, Scene, ArcRotateCamera, HemisphericLight, DirectionalLight, Vector3, MeshBuilder, Color4, CubeTexture } from '@babylonjs/core';
+import { CharacterLib } from './src/characters.js';
+import { randomLook } from './src/look.js';
+import { Vector3 as V3 } from '@babylonjs/core';
+const BABYLON_V3 = (x, y, z, world, inv) => V3.TransformCoordinates(V3.TransformCoordinates(new V3(x, y, z), world), inv);
+const q = new URLSearchParams(location.search);
+const engine = new Engine(document.getElementById('c'), true);
+const scene = new Scene(engine); scene.clearColor = new Color4(.79,.82,.84,1);
+try { scene.environmentTexture = CubeTexture.CreateFromPrefilteredData('env/outdoor.env', scene); scene.environmentIntensity = .85; } catch {}
+const cam = new ArcRotateCamera('c', q.get('v') === 'side' ? 0 : Math.PI / 2, 1.42, Number(q.get('d') || 9), new Vector3(0, Number(q.get('ty') || 0.95), 0), scene);
+new HemisphericLight('h', new Vector3(0,1,0), scene).intensity = .6;
+new DirectionalLight('d', new Vector3(-.4,-.7,-.6), scene).intensity = 1.4;
+MeshBuilder.CreateGround('g', { width: 30, height: 30 }, scene);
+let seed = Number(q.get('seed') || 1); const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+const lib = new CharacterLib(scene); await lib.load();
+const looks = q.get('looks') ? JSON.parse(q.get('looks')) : Array.from({ length: 5 }, () => randomLook(rnd));
+const insts = [];
+for (let i = 0; i < looks.length; i++) { const inst = await lib.create('xbot', 'L' + i, looks[i]); inst.root.position.x = (looks.length / 2 - i - 0.5) * Number(q.get('sp') || 1.15); insts.push(inst); }
+const anim = q.get('anim') || 'idle';
+scene.onBeforeRenderObservable.add(() => insts.forEach(s => s.animate(anim === 'walk' ? 1.5 : 0, anim === 'crouch', engine.getDeltaTime() / 1000)));
+engine.runRenderLoop(() => scene.render());
+window.looks = looks;
+// face profile in head-frame metres: for height bands, the furthest-forward head vertex
+{ const s = insts[0], f = s.followers[0]; f.update();
+  const inv = f.node.getWorldMatrix().clone().invert();
+  const prof = {}; let minY = 9, maxY = -9, maxX = 0;
+  for (const m of s.meshes.slice(0, 2)) {
+    const pos = m.getVerticesData('position'); const idx = m.getVerticesData('matricesIndices'), w = m.getVerticesData('matricesWeights');
+    const sk = m.skeleton; if (!pos || !sk) continue; const names = sk.bones.map(b => b.name);
+    m.computeWorldMatrix(true); const skinned = m.getPositionData(true, true);
+    for (let i = 0; i < pos.length / 3; i++) {
+      let best = 0, bw = -1; for (let j = 0; j < 4; j++) if (w[i*4+j] > bw) { bw = w[i*4+j]; best = idx[i*4+j]; }
+      if (!/Head/.test(names[best])) continue;
+      const v = BABYLON_V3(skinned[i*3], skinned[i*3+1], skinned[i*3+2], m.getWorldMatrix(), inv);
+      const band = Math.round(v.y * 50) / 50; prof[band] = Math.max(prof[band] ?? -9, v.z);
+      minY = Math.min(minY, v.y); maxY = Math.max(maxY, v.y); maxX = Math.max(maxX, Math.abs(v.x));
+    }
+  }
+  window.prof = { prof, minY, maxY, maxX };
+}
+setTimeout(() => {
+  const s = insts[0]; const f = s.followers[0];
+  window.dbg = { headAbs: f.bone.getAbsolutePosition().asArray().map(v=>+v.toFixed(3)), nodePos: f.node.position.asArray().map(v=>+v.toFixed(3)), nodeScale: f.node.scaling.x, kids: f.node.getChildMeshes().length,
+    kid0: f.node.getChildMeshes()[0].getAbsolutePosition().asArray().map(v=>+v.toFixed(3)), headWorldDet: f.bone.getWorldMatrix().determinant(), offScale: f.offset.determinant() };
+  window.ready = true; }, 2500);
+</script></body></html>

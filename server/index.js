@@ -66,11 +66,11 @@ wss.on('connection', ws => {
         room = rooms.get(code);
         if (!room) { ws.send(JSON.stringify({ t: 'error', msg: `Room ${code} was not found.` })); room = null; return; }
         if (!room.canJoin()) {
-          if (room.state === 'playing' && room.activeCount() < 24) { player = room.addPlayer(ws, name, m.char); return; }
+          if (room.state === 'playing' && room.activeCount() < 24) { player = room.addPlayer(ws, name, m.char, m.look); return; }
           ws.send(JSON.stringify({ t: 'error', msg: 'That room is full.' })); room = null; return;
         }
       } else return;
-      player = room.addPlayer(ws, name, m.char);
+      player = room.addPlayer(ws, name, m.char, m.look);
       log(`room ${room.code}: ${player.name} joined`);
       return;
     }

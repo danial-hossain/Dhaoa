@@ -3,6 +3,8 @@ import { Controller } from './player.js';
 import { PlayerAvatar, burst } from './avatars.js';
 import { CharacterLib } from './characters.js';
 import { TouchControls, isTouch } from './touch.js';
+import { Creator, describeLook } from './creator.js';
+import { randomLook, sanitizeLook } from './lookdata.js';
 import { ZoneView } from './zone.js';
 import { Sound } from './audio.js';
 
@@ -29,6 +31,9 @@ world.setQuality(store.get('dhaoa.q') || 'auto');
 $('gq').value = store.get('dhaoa.q') || 'auto';
 $('gq').onchange = () => { store.set('dhaoa.q', $('gq').value); world.setQuality($('gq').value); toast('গ্রাফিক্স: ' + $('gq').selectedOptions[0].textContent); };
 let CHARS = [];
+// the player's own custom look (character creator), remembered in this browser
+let myLook = (() => { try { return sanitizeLook(JSON.parse(localStorage.getItem('dhaoa.look'))); } catch { return null; } })();
+if (!myLook) { myLook = randomLook(); try { localStorage.setItem('dhaoa.look', JSON.stringify(myLook)); } catch {} }
 const mirpur = { x: (90.3687 - OV.origin[0]) * OV.kx, z: (23.8069 - OV.origin[1]) * OV.ky };
 
 const G = {
@@ -143,7 +148,7 @@ async function onDrop() {
   for (let i = 0; i < 10 && G.inRoom; i++) {
     toast('সংযোগ বিচ্ছিন্ন। আবার যুক্ত হচ্ছে…');
     await new Promise(r => setTimeout(r, 2000));
-    try { await connect({ code: G.code, token: G.token, name: myName() }); toast('আবার যুক্ত হয়েছে'); G.reconnecting = 0; return; } catch {}
+    try { await connect({ code: G.code, token: G.token, name: myName(), look: myLook }); toast('আবার যুক্ত হয়েছে'); G.reconnecting = 0; return; } catch {}
   }
   G.reconnecting = 0;
   if (G.inRoom) { toast('সংযোগ ফেরানো যায়নি'); leaveToStart(); }
@@ -178,10 +183,18 @@ async function doJoin(join) {
   store.set('dhaoa.name', myName());
   $('jerr').textContent = '';
   for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = true;
-  try { await connect({ name: myName(), ...join }); }
+  try { await connect({ name: myName(), look: myLook, ...join }); }
   catch (e) { $('jerr').textContent = e.message; }
   finally { for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = false; }
 }
+const creator = new Creator({ onSave: look => {
+  myLook = look; try { localStorage.setItem('dhaoa.look', JSON.stringify(look)); } catch {}
+  send({ t: 'look', look }); showLook(); toast('চরিত্র সেভ হয়েছে');
+} });
+function showLook() { $('lookdesc').textContent = describeLook(myLook); $('lookdesc2').textContent = describeLook(myLook); }
+showLook();
+$('bcreator').onclick = () => creator.open(myLook);
+$('bcreator2').onclick = () => creator.open(myLook);
 $('bquick').onclick = () => doJoin({ quick: true });
 $('bcreate').onclick = () => doJoin({ create: true });
 $('bjoin').onclick = () => { const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('jerr').textContent = '৪ অক্ষরের রুম কোড দিন।'; return; } doJoin({ code: c }); };
@@ -253,12 +266,13 @@ function startMatch(m, spectate) {
   ctl.cfg = { ...DEFAULT_CFG, ...m.cfg };
   G.roster = new Map(m.roster.map(r => [r.id, r.name]));
   G.rosterChar = new Map(m.roster.map(r => [r.id, r.char]));
+  G.rosterLook = new Map(m.roster.map(r => [r.id, r.look]));
   for (const c of new Set(m.roster.map(r => r.char))) chars.template(c).catch(() => {});
   G.role = spectate ? 'spectator' : m.you.role;
   G.alive = !spectate && m.you.alive;
   for (const a of G.avatars.values()) a.dispose();
   G.avatars.clear();
-  G.me = new PlayerAvatar(world.scene, chars, G.id, '', m.you.char || 'xbot');
+  G.me = new PlayerAvatar(world.scene, chars, G.id, '', m.you.look || m.you.char || 'xbot');
   G.myChar = m.you.char || 'xbot';
   G.me.setRole(G.role === 'hunter' ? 'hunter' : 'hider');
   ctl.place(m.you.x, m.you.z, m.you.yaw);
@@ -281,7 +295,7 @@ function startMatch(m, spectate) {
 function updateRoleBadge() {
   const m = G.match; if (!m) return;
   const label = G.role === 'hunter' ? 'HUNTER · শিকারি' : G.role === 'hider' ? 'HIDER · লুকানো' : G.role === 'eliminated' ? 'বাদ পড়েছেন' : 'দর্শক';
-  $('role').innerHTML = `${label}<small>${esc(m.area.bn)} · ${esc(m.modeName)} · ${esc(charName(G.myChar || ''))}</small>`;
+  $('role').innerHTML = `${label}<small>${esc(m.area.bn)} · ${esc(m.modeName)}</small>`;
   $('role').className = 'pill ' + (G.role === 'hunter' ? 'hunter' : G.role === 'hider' ? 'hider' : '');
 }
 
@@ -324,7 +338,7 @@ function onSnap(s) {
     if (id === G.id) continue;
     seen.add(id);
     let a = G.avatars.get(id);
-    if (!a) { a = new PlayerAvatar(world.scene, chars, id, (G.roster && G.roster.get(id)) || 'Player', (G.rosterChar && G.rosterChar.get(id)) || 'xbot'); G.avatars.set(id, a); }
+    if (!a) { a = new PlayerAvatar(world.scene, chars, id, (G.roster && G.roster.get(id)) || 'Player', (G.rosterLook && G.rosterLook.get(id)) || (G.rosterChar && G.rosterChar.get(id)) || 'xbot'); G.avatars.set(id, a); }
     a.setRole(hunter ? 'hunter' : 'hider');
     a.buf.push({ t: s.st, x, y, z, yaw, crouch });
     if (a.buf.length > 20) a.buf.shift();
