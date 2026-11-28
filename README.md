@@ -28,6 +28,13 @@ Bots run on the server and follow exactly the same rules as people: the same spe
 - **Hunter bots** chase hiders they can see (line of sight, up to 55 m) and otherwise search the zone.
 - **Getting out of the zone** always comes first for both.
 
+**On a phone or tablet**, hold it sideways (landscape). Pressing play switches to fullscreen where the browser allows it.
+
+- **Move:** put your thumb anywhere on the left side and slide. A light push walks, a full push runs.
+- **Look:** drag on the right side.
+- **Buttons:** লাফ (jump), বসা (crouch), দৌড় (sprint on/off) and ম্যাপ (map). When you are spectating, লাফ and বসা move the camera up and down.
+- **Vibration:** on phones that support it, the phone pulses with the heartbeat and on captures.
+
 | Key | Action |
 |---|---|
 | W A S D | move (run by default) |

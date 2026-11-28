@@ -14,6 +14,8 @@ export class Controller {
     addEventListener('keyup', e => this.#key(e, false));
     addEventListener('blur', () => { this.keys = {}; });
     this.sens = 0.0028;
+    this.touch = { x: 0, y: 0, sprint: false, jump: false };
+    this.touchSens = 0.0065;
     this.dragging = false;
     canvas.addEventListener('mousedown', e => {
       if (!this.enabled) return;
@@ -55,14 +57,17 @@ export class Controller {
 
   update(dt) {
     const K = this.keys, S = this.cfg.speed;
-    const f = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0);
-    const s = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0);
+    const T = this.touch;
+    const kf = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0);
+    const ks = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0);
+    const f = Math.max(-1, Math.min(1, kf + T.y)), s = Math.max(-1, Math.min(1, ks + T.x));
+    const stick = !kf && !ks ? Math.min(1, Math.hypot(T.x, T.y)) : 1; // analog stick: light push walks
     const moving = (f || s) && !this.frozen;
     if (this.mode === 'spectate') return this.#fly(dt, f, s);
 
-    const wantSprint = (K.ShiftLeft || K.ShiftRight) && moving && !this.crouch && f >= 0;
+    const wantSprint = (K.ShiftLeft || K.ShiftRight || T.sprint) && moving && !this.crouch && f >= -0.2;
     this.sprinting = wantSprint && this.stamina > 1;
-    let base = this.crouch ? S.crouch : this.sprinting ? S.sprint : this.walk ? S.walk : S.run;
+    let base = this.crouch ? S.crouch : this.sprinting ? S.sprint : (this.walk || stick < 0.55) ? S.walk : S.run;
     const eff = this.sprinting ? 1 - (1 - this.pf) * this.cfg.sprintPenaltyScale : this.pf;
     let speed = moving ? base * eff : 0;
     const now = performance.now();
@@ -87,7 +92,8 @@ export class Controller {
     speed = Math.hypot(this.vx, this.vz);
     this.speed = speed;
     // jump
-    if (!this.frozen && (K.Space) && this.y <= 0.001 && !this.crouch) this.vy = 5.2;
+    if (!this.frozen && (K.Space || T.jump) && this.y <= 0.001 && !this.crouch) this.vy = 5.2;
+    T.jump = false;
     this.vy -= 16 * dt; this.y = Math.max(0, this.y + this.vy * dt); if (this.y === 0) this.vy = Math.max(0, this.vy);
     this.#camera(dt);
   }

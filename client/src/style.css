@@ -167,4 +167,51 @@ tr.me td { font-weight: 700; color: var(--gold); }
   #mini { width: 140px; height: 140px; } #bars { width: 210px; } #clock { min-width: 0; } #clock b { font-size: 24px; }
   #teams { flex-direction: column; gap: 2px; top: auto; bottom: 166px; } #feed { top: 104px; }
 }
+/* ---------- touch controls ---------- */
+#touch { position: fixed; inset: 0; pointer-events: none; }
+#tjoyzone, #tlook { position: fixed; pointer-events: auto; touch-action: none; }
+#tjoyzone { left: 0; bottom: 0; width: 45%; height: 72%; }
+#tlook { right: 0; top: 0; width: 55%; height: 100%; }
+#tjoy { position: fixed; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; left: 110px; top: calc(100% - 120px);
+  background: radial-gradient(circle, rgba(255,255,255,.10), rgba(255,255,255,.04)); border: 2px solid rgba(255,255,255,.35); pointer-events: none; opacity: .55; transition: opacity .15s; }
+#tjoy.on { opacity: 1; }
+#tjoy i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.thint { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); margin: 0; font-size: 12px; color: rgba(255,255,255,.75); text-shadow: 0 1px 4px #000; white-space: nowrap; }
+.tbtns { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 64px 64px; grid-template-areas: "map crouch" "sprint jump"; gap: 10px; pointer-events: auto; }
+.tbtns button { width: 64px; height: 64px; min-height: 0; padding: 0; border-radius: 50%; font-size: 14px; font-weight: 700; background: rgba(13,16,22,.62); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(6px); touch-action: none; -webkit-user-select: none; user-select: none; }
+#tjump { grid-area: jump; width: 76px; height: 76px; margin: -6px 0 0 -6px; background: rgba(229,57,47,.75); border-color: rgba(255,160,150,.6); }
+#tsprint { grid-area: sprint; } #tcrouch { grid-area: crouch; } #tmap { grid-area: map; }
+.tbtns button.on { background: rgba(255,197,61,.85); color: #1a1205; border-color: #ffe39a; }
+#bmapclose { position: fixed; top: 12px; right: 12px; z-index: 16; background: rgba(13,16,22,.8); }
+#rotate { position: fixed; inset: 0; z-index: 35; display: grid; place-items: center; background: rgba(8,10,14,.92); text-align: center; padding: 24px; }
+#rotate b { display: block; font-size: 24px; margin-bottom: 6px; } #rotate p { color: var(--dim); margin: 0 0 16px; }
+
+/* phones and tablets: compact HUD that leaves the thumbs free */
+@media (pointer: coarse) {
+  #hud .pill, #clock, #bars, #mini { backdrop-filter: none; }
+  #role { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); font-size: 15px; padding: 5px 11px; border-radius: 12px; }
+  #role small { font-size: 11px; }
+  #clock { top: calc(6px + env(safe-area-inset-top)); min-width: 0; padding: 4px 14px 6px; border-radius: 12px; }
+  #clock b { font-size: 22px; } #clock span { font-size: 12px; } #clock .prog { margin: 3px 0; }
+  #teams { top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); bottom: auto; flex-direction: row; gap: 10px; font-size: 12px; padding: 5px 10px; }
+  #teams b { font-size: 17px; }
+  #mini { top: calc(50px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); bottom: auto; width: 116px; height: 116px; border-width: 2px; }
+  #bars { top: calc(66px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); bottom: auto; width: 168px; padding: 7px 10px; gap: 5px; border-radius: 12px; }
+  .bar { grid-template-columns: 28px 1fr; font-size: 11px; } .bar i { height: 7px; }
+  .hb { font-size: 12px; } .heart { font-size: 17px; }
+  #stance { display: none; }
+  #feed { top: auto; bottom: 150px; right: 50%; transform: translateX(50%); justify-items: center; max-width: 70vw; }
+  #feed div { font-size: 12px; padding: 4px 10px; }
+  #center { font-size: 28px; top: 34%; } #center small { font-size: 15px; }
+  #blind b { font-size: 34px; } #blind strong { font-size: 56px; }
+  #spec { bottom: auto; top: calc(56px + env(safe-area-inset-top)); font-size: 12px; }
+  #loading { bottom: 170px; right: 12px; }
+  #lockhint { display: none !important; }
+  .screen { touch-action: pan-y; }
+}
+@media (pointer: coarse) and (max-height: 430px) {
+  .lob { padding-top: 14px; gap: 10px; }
+  .brand h1 { font-size: 52px; } .brand .tag { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) { #feed div { animation: none; } #vignette, #outside { transition: none; } }

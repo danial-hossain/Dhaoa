@@ -2,6 +2,7 @@ import { World } from './world.js';
 import { Controller } from './player.js';
 import { PlayerAvatar, burst } from './avatars.js';
 import { CharacterLib } from './characters.js';
+import { TouchControls, isTouch } from './touch.js';
 import { ZoneView } from './zone.js';
 import { Sound } from './audio.js';
 
@@ -20,6 +21,9 @@ const world = new World($('c'), OV);
 const sound = new Sound();
 const zoneView = new ZoneView(world.scene);
 const ctl = new Controller($('c'), world, DEFAULT_CFG);
+const TOUCH = isTouch();
+let tc = null;
+if (TOUCH) { document.documentElement.classList.add('touch'); ctl.camDist = 4.8; }
 const chars = new CharacterLib(world.scene);
 world.setQuality(store.get('dhaoa.q') || 'auto');
 $('gq').value = store.get('dhaoa.q') || 'auto';
@@ -103,8 +107,15 @@ function drawBig() {
   for (const r of teammates()) { const p = toS(r[1], r[3]); bctx.beginPath(); bctx.arc(p[0], p[1], 7, 0, 7); bctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; bctx.fill(); }
   const me = toS(ctl.x, ctl.z); arrow(bctx, me[0], me[1], ctl.yaw, 14, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
 }
-let bigOpen = false;
-function toggleBig(v) { bigOpen = v; $('bigmap').hidden = !v; if (v) { document.exitPointerLock && document.exitPointerLock(); drawBig(); } }
+let bigOpen = false, bigOpenedAt = 0;
+function toggleBig(v) {
+  bigOpen = v; $('bigmap').hidden = !v; bigOpenedAt = performance.now();
+  if (tc) tc.show(!v && !!G.match);
+  if (v) { document.exitPointerLock && document.exitPointerLock(); drawBig(); }
+}
+$('bmapclose').onclick = () => toggleBig(false);
+// tap the map to close it (ignore the tap that opened it)
+$('bc').addEventListener('click', () => { if (TOUCH && performance.now() - bigOpenedAt > 450) toggleBig(false); });
 addEventListener('keydown', e => { if (e.code === 'KeyM' && G.match && !(e.target && e.target.tagName === 'INPUT')) toggleBig(!bigOpen); });
 
 // ---------------------------------------------------------------- networking
@@ -164,6 +175,7 @@ const urlRoom = new URLSearchParams(location.search).get('room');
 if (urlRoom) $('code').value = urlRoom.toUpperCase().slice(0, 4);
 async function doJoin(join) {
   sound.unlock();
+  goFullscreen();
   store.set('dhaoa.name', myName());
   $('jerr').textContent = '';
   for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = true;
@@ -262,6 +274,8 @@ function startMatch(m, spectate) {
   world.setFog(...world.fogBase);
   $('lobby').hidden = true; $('results').hidden = true; $('hud').hidden = false;
   $('spec').hidden = G.alive;
+  if (tc) tc.show(true);
+  updateRotate();
   $('role').className = 'pill ' + (G.role === 'hunter' ? 'hunter' : G.role === 'hider' ? 'hider' : '');
   updateRoleBadge();
   if (!m.resumed && !spectate) center(G.role === 'hunter' ? 'আপনি শিকারি' : 'আপনি লুকানো খেলোয়াড়', G.role === 'hunter' ? 'লুকানোর সময় শেষ হলে সবাইকে খুঁজে ছুঁয়ে দিন' : `${mmss(m.phases[0].dur)} সময়ের মধ্যে ${m.area.bn}-এ লুকিয়ে পড়ুন`, 3500);
@@ -297,11 +311,11 @@ function onSnap(s) {
     G.role = me.role;
     if (was === 'hider' && me.role === 'hunter') {
       G.me.setRole('hunter'); burst(world.scene, ctl.x, ctl.z, '#e2453c');
-      center('আপনাকে ধরা হয়েছে!', 'আপনি এখন শিকারি। বাকিদের ধরুন।', 3200); sound.cue('infect');
+      center('আপনাকে ধরা হয়েছে!', 'আপনি এখন শিকারি। বাকিদের ধরুন।', 3200); sound.cue('infect'); vibrate([120, 60, 200]);
     }
     if (was !== 'eliminated' && me.role === 'eliminated' && G.alive) {
       G.alive = false; ctl.mode = 'spectate'; ctl.y = Math.max(ctl.y, 60); ctl.pitch = 0.7; G.me.setVisible(false);
-      $('spec').hidden = false; center('আপনি বাদ পড়েছেন', 'ম্যাচ শেষ পর্যন্ত দর্শক হিসেবে দেখুন', 3500); sound.cue('lose');
+      $('spec').hidden = false; center('আপনি বাদ পড়েছেন', 'ম্যাচ শেষ পর্যন্ত দর্শক হিসেবে দেখুন', 3500); sound.cue('lose'); vibrate([250]);
       sound.heartbeat(0);
     }
     if (was !== G.role) updateRoleBadge();
@@ -379,7 +393,25 @@ function endMatchView() {
   if (G.me) { G.me.dispose(); G.me = null; }
   zoneView.hide(); toggleBig(false);
   $('hud').hidden = true; sound.heartbeat(0);
+  if (tc) tc.show(false);
+  $('rotate').hidden = true;
   $('vignette').style.opacity = 0; $('outside').style.opacity = 0;
+}
+
+// touch controls (phones / tablets)
+if (TOUCH) tc = new TouchControls(ctl, { onMap: () => toggleBig(!bigOpen) });
+const vibrate = p => { if (TOUCH && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
+let rotateDismissed = false;
+function updateRotate() { $('rotate').hidden = !(TOUCH && G.match && !rotateDismissed && innerHeight > innerWidth); }
+$('brotate').onclick = () => { rotateDismissed = true; updateRotate(); };
+addEventListener('resize', updateRotate);
+function goFullscreen() {
+  if (!TOUCH || document.fullscreenElement) return;
+  const el = document.documentElement;
+  try {
+    const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : null;
+    if (p && p.then) p.then(() => { try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch {} }).catch(() => {});
+  } catch {}
 }
 
 // mouse-look prompt: shown during a match while the mouse is not captured
@@ -396,6 +428,7 @@ sound.onBeat = lvl => {
   v.style.transition = 'none'; v.style.opacity = String(0.18 + 0.72 * lvl);
   requestAnimationFrame(() => { v.style.transition = 'opacity .35s ease-out'; v.style.opacity = String(lvl * 0.3); });
   const h = document.querySelector('.heart'); if (h) { h.style.transform = 'scale(1.35)'; setTimeout(() => { h.style.transform = ''; }, 120); }
+  if (lvl > 0.15) vibrate(lvl > 0.6 ? [35, 90, 25] : [20]);
 };
 
 // ---------------------------------------------------------------- frame loop
@@ -479,11 +512,12 @@ world.scene.onBeforeRenderObservable.add(() => {
     $('outside').style.opacity = out ? 1 : 0;
     if (out && now - G.outsideCueAt > 1000) { G.outsideCueAt = now; sound.cue('hurt'); center('জোনের বাইরে!', `প্রতি সেকেন্ডে −${s.dps} HP · নীল দেয়ালের ভেতরে যান`, 1100); }
   }
-  if (tick % 6 === 0) { drawMini(); updateLockHint(); }
+  if (tick % 6 === 0) { drawMini(); updateLockHint(); if (tc) tc.sync(); }
   if (bigOpen && tick % 15 === 0) drawBig();
 });
 
 window.__booted = true;
+window.__dhaoa = { ctl }; // read-only handle for automated tests
 
 // resume a session after a page reload (same tab)
 try {
