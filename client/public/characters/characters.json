@@ -131,6 +131,106 @@
       "id": "sona",
       "name": "Sona",
       "tint": "#ffd25e"
+    },
+    {
+      "bn": "রোবট",
+      "facing": 0,
+      "file": "https://raw.githubusercontent.com/google/model-viewer/master/packages/shared-assets/models/RobotExpressive.glb",
+      "height": 1.75,
+      "id": "robot",
+      "name": "Robot",
+      "own": {
+        "idle": "Idle",
+        "run": "Running",
+        "walk": "Walking"
+      }
+    },
+    {
+      "bn": "রহিম",
+      "facing": 3.14159,
+      "file": "soldier.glb",
+      "height": 1.7,
+      "id": "rahim",
+      "name": "Rahim",
+      "own": {
+        "idle": "Idle",
+        "run": "Run",
+        "walk": "Walk"
+      },
+      "tint": "#f5f1e8"
+    },
+    {
+      "bn": "করিম",
+      "facing": 3.14159,
+      "file": "soldier.glb",
+      "height": 1.74,
+      "id": "karim",
+      "name": "Karim",
+      "own": {
+        "idle": "Idle",
+        "run": "Run",
+        "walk": "Walk"
+      },
+      "tint": "#3d7a4d"
+    },
+    {
+      "bn": "সালমা",
+      "facing": 0,
+      "file": "michelle.glb",
+      "height": 1.58,
+      "id": "salma",
+      "name": "Salma",
+      "tint": "#c0392b"
+    },
+    {
+      "bn": "নাসরিন",
+      "facing": 0,
+      "file": "michelle.glb",
+      "height": 1.55,
+      "id": "nasrin",
+      "name": "Nasrin",
+      "tint": "#d9a441"
+    },
+    {
+      "bn": "আরিফ",
+      "facing": 0,
+      "file": "xbot.glb",
+      "height": 1.68,
+      "id": "arif",
+      "name": "Arif",
+      "tint": "#7fb3d5"
+    },
+    {
+      "bn": "তানভীর",
+      "facing": 3.14159,
+      "file": "soldier.glb",
+      "height": 1.76,
+      "id": "tanvir",
+      "name": "Tanvir",
+      "own": {
+        "idle": "Idle",
+        "run": "Run",
+        "walk": "Walk"
+      },
+      "tint": "#b07a52"
+    },
+    {
+      "bn": "শান্ত",
+      "facing": 0,
+      "file": "xbot.glb",
+      "height": 1.66,
+      "id": "shanto",
+      "name": "Shanto",
+      "tint": "#e67e22"
+    },
+    {
+      "bn": "ফারহানা",
+      "facing": 0,
+      "file": "michelle.glb",
+      "height": 1.6,
+      "id": "farhana",
+      "name": "Farhana",
+      "tint": "#16a085"
     }
   ]
 }

@@ -66,9 +66,9 @@ There is also a sky dome with a sun glow. The characters are lit by an outdoor e
 
 ## Characters
 
-There is no character picker any more. At the start of every match the server assigns each player a random character from **12** — Michelle, Soldier and X Bot, plus 9 outfit variants of those three rigs (different colours and heights). Bots get a random character too, and every client sees the same character for each player. Your assigned character's name shows in the HUD under your role badge.
+There is no character picker any more. At the start of every match the server assigns each player a random character from **21** — 4 real models (Michelle, Soldier and X Bot, plus Robot, which is loaded at runtime from its public Apache-2.0 URL) and 17 outfit variants of those rigs (different colours and heights), including 8 Bangladeshi-style characters: Rahim, Karim, Salma, Nasrin, Arif, Tanvir, Shanto and Farhana. Bots get a random character too, and every client sees the same character for each player. Your assigned character's name shows in the HUD under your role badge.
 
-The 3 base models are rigged Mixamo models. A single Mixamo animation set (idle, walk, run, crouch) is retargeted onto each character with Babylon's `AnimatorAvatar`. The playback speed follows how fast the player is moving. Hunters get a red tint and a red ring under their feet.
+The 3 base Mixamo models are rigged models. A single Mixamo animation set (idle, walk, run, crouch) is retargeted onto each character with Babylon's `AnimatorAvatar`. The playback speed follows how fast the player is moving. Hunters get a red tint and a red ring under their feet. The variants are honest variants: same rig, different outfit colour and height — no new `.glb` files were committed, because new model files cannot be pushed through this project's GitHub tooling; Robot is the one exception, loaded from its public URL instead of from the repo.
 
 To add more characters, see [`client/public/characters/CREDITS.md`](client/public/characters/CREDITS.md).
 

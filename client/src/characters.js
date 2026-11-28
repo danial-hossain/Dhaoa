@@ -4,7 +4,7 @@
 // Roster entries may also be *variants* of an existing model: same "file" with a
 // different "tint" (outfit colour) and "height", which reads as a different character
 // without a new model file. There is no character picker any more — the server
-// assigns one of the 12 roster entries at random at the start of every match.
+// assigns one of the 21 roster entries at random at the start of every match.
 import {
   LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
@@ -40,7 +40,12 @@ export class CharacterLib {
     const def = this.manifest.characters.find(c => c.id === id) || this.manifest.characters[0];
     if (!this.templates.has(def.file)) {
       this.templates.set(def.file, (async () => {
-        const c = await LoadAssetContainerAsync(BASE + def.file, this.scene);
+        // A "file" may be an absolute https URL (e.g. RobotExpressive, fetched
+        // from its public host at runtime — the host must send CORS headers;
+        // raw.githubusercontent.com sends Access-Control-Allow-Origin: *).
+        // Anything else is a local file under characters/.
+        const url = /^https?:\/\//.test(def.file) ? def.file : BASE + def.file;
+        const c = await LoadAssetContainerAsync(url, this.scene);
         for (const g of c.animationGroups) g.stop();
         return c;
       })());

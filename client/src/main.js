@@ -198,7 +198,7 @@ $('bcopy').onclick = async () => {
 $('bback').onclick = () => { $('results').hidden = true; $('lobby').hidden = false; renderLobby(); };
 
 // ---- characters are random now: there is no picker any more. The server
-// assigns one of the 12 roster characters at the start of every match, so
+// assigns one of the 21 roster characters at the start of every match, so
 // all clients agree. We only load the manifest here to show the assigned
 // character's name in the HUD.
 async function initChars() {
