@@ -11,13 +11,35 @@ import { Sound } from './audio.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]); // Bangla digits for status lines
 const store = { get: (k, s = localStorage) => { try { return s.getItem(k); } catch { return null; } }, set: (k, v, s = localStorage) => { try { s.setItem(k, v); } catch {} } };
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2600); }
 
 const DEFAULT_CFG = { speed: { walk: 3.5, run: 6, sprint: 8.5, crouch: 2 }, stamina: { max: 100, drain: 20, regen: 15, regenDelay: 1 }, sprintPenaltyScale: 0.5, maxHp: 100 };
 
 // ---------------------------------------------------------------- boot
-const OV = await fetch('map/overview.json').then(r => r.json()).catch(e => { document.getElementById('bootfail').hidden = false; throw e; });
+// The map overview is the first server contact after the page loads. On a
+// cold start it can fail while the server is still waking, so retry it with
+// backoff (~30 s total) instead of failing straight to the boot-fail screen.
+async function fetchOverview() {
+  const delays = [1500, 2500, 4000, 6000, 8000];
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch('map/overview.json');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } catch (e) {
+      if (i >= delays.length) {
+        const wk = document.getElementById('waking'); if (wk) wk.hidden = true;
+        document.getElementById('bootfail').hidden = false; throw e;
+      }
+      const st = document.getElementById('waking-status');
+      if (st) st.textContent = 'ম্যাপের তথ্য আসছে… আবার চেষ্টা করা হচ্ছে';
+      await new Promise(r => setTimeout(r, delays[i]));
+    }
+  }
+}
+const OV = await fetchOverview();
 const MH = OV.h, MS = 8;
 const world = new World($('c'), OV);
 const sound = new Sound();
@@ -183,10 +205,32 @@ async function doJoin(join) {
   goFullscreen();
   store.set('dhaoa.name', myName());
   $('jerr').textContent = '';
+  $('jerr').classList.remove('warn');
   for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = true;
-  try { await connect({ name: myName(), look: myLook, ...join }); }
-  catch (e) { $('jerr').textContent = e.message; }
-  finally { for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = false; }
+  // The server may still be waking (or just restarted): retry the WebSocket
+  // join with backoff instead of failing on the first refused connection.
+  // 6 attempts over ~30 s, with a clear Bangla status the whole time — never
+  // a silent spin, and a plain failure message if every attempt fails.
+  const delays = [1000, 2000, 4000, 8000, 8000];
+  let lastErr = null;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      await connect({ name: myName(), look: myLook, ...join });
+      $('jerr').textContent = ''; $('jerr').classList.remove('warn');
+      lastErr = null; break;
+    } catch (e) {
+      lastErr = e;
+      if (attempt === delays.length) break;
+      $('jerr').textContent = `সার্ভার জাগছে… আবার চেষ্টা করা হচ্ছে (${bn(attempt + 1)}/${bn(delays.length + 1)})`;
+      $('jerr').classList.add('warn');
+      await new Promise(r => setTimeout(r, delays[attempt]));
+    }
+  }
+  if (lastErr) {
+    $('jerr').classList.remove('warn');
+    $('jerr').textContent = 'সার্ভারের সাথে সংযোগ হয়নি। সার্ভার হয়তো ঘুমিয়ে আছে — একটু পরে আবার চেষ্টা করুন।';
+  }
+  for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = false;
 }
 const creator = new Creator({ onSave: look => {
   myLook = look; try { localStorage.setItem('dhaoa.look', JSON.stringify(look)); } catch {}
@@ -592,6 +636,7 @@ world.scene.onBeforeRenderObservable.add(() => {
 });
 
 window.__booted = true;
+{ const wk = document.getElementById('waking'); if (wk) wk.hidden = true; }
 window.__dhaoa = { ctl }; // read-only handle for automated tests
 
 // resume a session after a page reload (same tab)

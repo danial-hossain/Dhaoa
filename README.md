@@ -4,7 +4,7 @@ Multiplayer **infection hide & seek** on a real 3D map of Dhaka, in the browser.
 
 ### ▶ Play now: **https://dhaoa.onrender.com/**
 
-Create a room, press **লিংক কপি** and send the link to friends. They land straight in your room, for example `https://dhaoa.onrender.com/?room=ABCD`. The server runs on Render's free plan, so the first visit after a quiet period can take about a minute to wake it up.
+Create a room, press **লিংক কপি** and send the link to friends. They land straight in your room, for example `https://dhaoa.onrender.com/?room=ABCD`. The server runs on Render's free plan, so the first visit after a quiet period can take about a minute to wake it up — the game shows a friendly **"সার্ভার জাগছে…"** screen with progress while it wakes, and the connection retries automatically.
 
 One player starts as the **Hunter**. Everyone else hides. A Hunter catches a Hider by touching them, and the Hider becomes a Hunter. When a catch happens, the Hunter gives the caught player a playful kick to the backside — a short (~0.9 s) animation, visual only; the rules do not change. The catch also has a "moment": the Hunter and the caught Hider feel a short camera shake, a ~0.4 s slow-motion on the character animations, a hit sound and a small screen flash — again visual/audio only, never slowing the server. Other players see the kick and the ring burst but get no shake or flash. On the low graphics level (or with prefers-reduced-motion) the shake, slow-mo and flash are skipped; the hit sound still plays. Once Hunters reach 25% of the starting players, anyone caught after that is eliminated instead. A PUBG-style safe zone shrinks four times. When a Hunter is within 30 m, a Hider hears a heartbeat and slows down. The closer the Hunter, the faster the heartbeat — very close, the camera shakes, the Hider's character trembles, and a "শিকারি খুব কাছে!" warning appears.
 
@@ -175,10 +175,20 @@ For development, run `npm run dev`. It starts the server, and Vite on :5173 with
 | | |
 |---|---|
 | Live game | https://dhaoa.onrender.com/ |
-| Health check | https://dhaoa.onrender.com/healthz |
+| Health check | https://dhaoa.onrender.com/health (lightweight ping target) · /healthz (status with room/player counts) |
 | Public rooms (JSON) | https://dhaoa.onrender.com/api/rooms |
 | Hosting | Render web service (free plan, Singapore), one service for the game page, the map files and the WebSocket server |
 | Auto deploy | every push to `main` |
+
+### Keeping it awake (free)
+
+On the free plan the service sleeps after 15 minutes without traffic. The first visit after that takes about a minute — the game shows a "সার্ভার জাগছে…" screen and retries automatically, but you can avoid the wait entirely with a free uptime pinger:
+
+1. Create a free account at https://cron-job.org (no card needed).
+2. Create a cronjob: URL `https://dhaoa.onrender.com/health`, every 10 minutes.
+3. That is all — the tiny `/health` endpoint answers instantly and keeps the service warm. It does not wake the game or create rooms; it only proves the server is up.
+
+Paid option: Render's paid plans (Starter, from about $7/month) never sleep, so the first load is always fast and no pinger is needed.
 
 ### Deploy your own copy (Render, free)
 
@@ -187,7 +197,7 @@ For development, run `npm run dev`. It starts the server, and Vite on :5173 with
 
 The included `render.yaml` sets up one web service that serves the game and the WebSocket server on the same URL.
 
-On the free plan the service sleeps after 15 minutes without traffic. The first visit after that takes about a minute.
+On the free plan the service sleeps after 15 minutes without traffic. The first visit after that takes about a minute — see "Keeping it awake" above to avoid it.
 
 ## Map data
 

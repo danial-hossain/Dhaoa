@@ -12,6 +12,10 @@ const DIST = path.join(ROOT, 'dist');
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 const app = express();
+// /health: the cheapest possible ping target for uptime pingers (cron-job.org
+// etc.) — no room iteration, no I/O, just proof the process is up. /healthz
+// below is the fuller status endpoint (room/player counts).
+app.get('/health', (_req, res) => res.json({ ok: true, uptime: Math.round(process.uptime()) }));
 app.get('/healthz', (_req, res) => res.json({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.activeCount(), 0) }));
 app.get('/api/rooms', (_req, res) => res.json([...rooms.values()].filter(r => r.isPublic).map(r => ({ code: r.code, players: r.activeCount(), state: r.state, mode: r.mode }))));
 app.use(compression());

@@ -151,6 +151,18 @@ tr.me td { font-weight: 700; color: var(--gold); }
 #bootfail b { font-size: 22px; display: block; }
 #bootfail .primary { background: var(--red); }
 
+/* waking overlay (cold start): full-screen from the first paint until main.js boots */
+#waking { position: fixed; inset: 0; z-index: 35; display: grid; place-items: center; background: #0d1016; padding: 16px; text-align: center; }
+#waking .card { max-width: 420px; }
+#waking b { font-size: 30px; font-weight: 800; }
+#waking p { color: var(--dim); margin: 8px 0 0; font-size: 15px; }
+#waking .wbar { height: 6px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; margin: 18px 0 12px; }
+#waking .wbar i { display: block; height: 100%; width: 40%; background: var(--gold); border-radius: 3px; animation: wake 1.2s ease-in-out infinite alternate; }
+@keyframes wake { from { margin-left: 0; } to { margin-left: 60%; } }
+#waking .wstatus { color: var(--ink); font-weight: 600; }
+#waking .wtime { font-size: 13px; font-variant-numeric: tabular-nums; }
+#jerr.warn { color: var(--gold); }
+
 @media (max-width: 760px) {
   .screen { background: rgba(8,10,14,.82); }
   .lob { margin: 0 auto; }

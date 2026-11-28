@@ -17,6 +17,16 @@
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
+<!-- Waking overlay: shown immediately (before any JS bundle loads) while the
+     Render free plan wakes the server up. Hidden by main.js once booted, or
+     by the watchdog below if the server never answers. -->
+<div id="waking"><div class="card">
+  <b>সার্ভার জাগছে…</b>
+  <p>প্রথমবার খুলতে একটু সময় লাগতে পারে — সার্ভার ঘুমিয়ে থাকলে জেগে উঠতে প্রায় এক মিনিট লাগে।</p>
+  <div class="wbar"><i></i></div>
+  <p id="waking-status" class="wstatus">সার্ভারের সাথে যুক্ত হচ্ছে…</p>
+  <p id="waking-time" class="wtime"></p>
+</div></div>
 <canvas id="c" tabindex="0"></canvas>
 
 <!-- ============ LOBBY ============ -->
@@ -154,16 +164,43 @@
 <div id="toast" role="status"></div>
 <div id="bootfail" hidden><div class="card"><b>গেম লোড হয়নি</b><p>ইন্টারনেট ধীর থাকলে বা সার্ভার সবে জেগে উঠলে এমন হতে পারে।</p><button id="breload" class="cta sm" type="button">আবার লোড করুন</button></div></div>
 <script>
-// Watchdog: if main.js never starts (network cut, broken cached file), offer a reload that refetches every script.
-window.addEventListener('error', function (e) { if (e && e.filename && /assets\//.test(e.filename)) window.__bootErr = e.message; });
-setTimeout(function () {
-  if (window.__booted) return;
-  document.getElementById('bootfail').hidden = false;
-}, 25000);
-document.getElementById('breload').onclick = async function () {
-  try { await Promise.all([...document.scripts].filter(s => s.src).map(s => fetch(s.src, { cache: 'reload' }))); } catch (e) {}
-  location.reload();
-};
+// Watchdog + waking progress: the Render free plan sleeps, so the first load
+// can take ~50 s. While main.js is not up yet, show how long we have waited
+// and probe /health (cheap) so we only give up when the server really does
+// not answer — never a silent blank wait, never a false failure while the
+// server is still waking.
+(function () {
+  var bn = function (n) { return String(n).replace(/\d/g, function (d) { return '০১২৩৪৫৬৭৮৯'[d]; }); };
+  var t0 = Date.now();
+  var woke = false; // the server answered /health at least once
+  var timer = setInterval(async function () {
+    var waking = document.getElementById('waking');
+    if (window.__booted) { clearInterval(timer); if (waking) waking.hidden = true; return; }
+    var s = Math.floor((Date.now() - t0) / 1000);
+    var time = document.getElementById('waking-time');
+    if (time) time.textContent = 'অপেক্ষা করছেন ' + bn(s) + ' সেকেন্ড';
+    try {
+      var r = await fetch('/health', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+      if (r.ok) {
+        woke = true;
+        var st = document.getElementById('waking-status');
+        if (st) st.textContent = 'সার্ভার জেগে গেছে, গেম লোড হচ্ছে…';
+      }
+    } catch (e) {}
+    // Give up only when the server never answers (~60 s), or when it is up
+    // but the game still has not booted after ~90 s (broken bundle/cache).
+    if ((!woke && s > 60) || (woke && s > 90)) {
+      clearInterval(timer);
+      if (waking) waking.hidden = true;
+      document.getElementById('bootfail').hidden = false;
+    }
+  }, 2000);
+  window.addEventListener('error', function (e) { if (e && e.filename && /assets\//.test(e.filename)) window.__bootErr = e.message; });
+  document.getElementById('breload').onclick = async function () {
+    try { await Promise.all([...document.scripts].filter(s => s.src).map(s => fetch(s.src, { cache: 'reload' }))); } catch (e) {}
+    location.reload();
+  };
+})();
 </script>
 <script type="module" src="/src/main.js"></script>
 </body>
