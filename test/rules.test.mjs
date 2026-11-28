@@ -21,16 +21,17 @@ async function startServer(env) {
 class Bot {
   constructor(url, name) {
     this.url = url; this.name = name; this.msgs = []; this.events = []; this.snap = null; this.corr = 0; this.end = null; this.start = null;
-    this.maxHc = 0;
+    this.maxHc = 0; this.closed = false; this.errMsg = null;
   }
   connect(join) {
     return new Promise((res, rej) => {
       this.ws = new WebSocket(this.url);
       this.ws.on('open', () => this.ws.send(JSON.stringify({ t: 'join', name: this.name, ...join })));
+      this.ws.on('close', () => { this.closed = true; });
       this.ws.on('message', raw => {
         const m = JSON.parse(raw);
         if (m.t === 'welcome') { this.id = m.id; this.token = m.token; this.code = m.code; res(this); }
-        if (m.t === 'error') rej(new Error(m.msg));
+        if (m.t === 'error') { this.errMsg = m.msg; rej(new Error(m.msg)); }
         if (m.t === 'lobby') this.lobby = m;
         if (m.t === 'start') { this.start = m; this.x = m.you.x; this.z = m.you.z; }
         if (m.t === 's') { this.snap = m; this.maxHc = Math.max(this.maxHc, m.hc); if (m.hc > m.cap) this.capViolation = true; }
@@ -212,6 +213,74 @@ await test('movement validation: no walking through buildings, no teleports', as
   await sleep(150);
   assert.ok(hider.corr > c0, 'teleport corrected');
   bots.forEach(b => b.close());
+});
+
+await test('anticheat: message flooding is rate-limited and repeat flooders are kicked', async () => {
+  const bots = await makeRoom(S1.url, 2);
+  const flooder = bots[1];
+  // 40 pings in ~1 s: ping limit is 2/s (burst 5), so most are dropped and count as flood strikes
+  for (let i = 0; i < 40; i++) { flooder.send({ t: 'ping', c: i }); await sleep(25); }
+  assert.ok(await waitFor(() => flooder.closed, 3000), 'flooder socket closed (kicked)');
+  assert.ok(flooder.errMsg && flooder.errMsg.includes('সন্দেহজনক'), 'kick reason sent in Bangla');
+  bots.forEach(b => b.close());
+});
+
+await test('anticheat: malformed moves are dropped, player stays in the match, server stays clean', async () => {
+  const S = await startServer({ GAME_TIME_SCALE: '1', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, captureDistance: -1 }) });
+  const bots = await makeRoom(S.url, 2);
+  bots[0].send({ t: 'start' });
+  await waitFor(() => bots.every(b => b.start), 2000);
+  const hider = bots.find(b => b.start.you.role === 'hider');
+  await waitFor(() => hider.snap, 2000);
+  const x0 = hider.snap.me.x, z0 = hider.snap.me.z;
+  const bad = [
+    { t: 'mv', x: 'abc', y: 0, z: 0 },   // string coordinate
+    { t: 'mv', x: null, y: 0, z: 0 },    // null coordinate
+    { t: 'mv', y: 0, z: 0 },             // missing x
+    { t: 'mv', x: 1e12, y: 0, z: 0 },    // absurd coordinate
+    { t: 'mv', x: x0, y: -50, z: z0 },   // absurd height
+    { t: 'mv', x: [x0], y: 0, z: z0 },   // wrong type
+  ];
+  for (const m of bad) { hider.send(m); await sleep(60); }
+  await sleep(300);
+  assert.equal(hider.closed, false, 'not kicked for a few malformed moves');
+  const s = hider.snap;
+  assert.ok(s && s.me.role === 'hider', 'still a hider in the match');
+  assert.ok(Math.hypot(s.me.x - x0, s.me.z - z0) < 1, 'malformed moves did not move the player');
+  assert.ok(!S.logs.some(l => l.startsWith('ERR')), 'no server stderr from malformed input');
+  bots.forEach(b => b.close()); S.stop();
+});
+
+await test('anticheat: client-reported captures are ignored (only the server captures)', async () => {
+  const S = await startServer({ GAME_TIME_SCALE: '10', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, captureDistance: -1 }) });
+  const bots = await makeRoom(S.url, 2);
+  bots[0].send({ t: 'start' });
+  await waitFor(() => bots.every(b => b.start), 2000);
+  const hunter = bots.find(b => b.start.you.role === 'hunter');
+  const hider = bots.find(b => b.start.you.role === 'hider');
+  assert.ok(await waitFor(() => bots[0].events.some(e => e.k === 'phase' && e.key === 'hunt'), 5000), 'hunt phase starts');
+  // fake capture claims in every shape a tampered client might try
+  hunter.send({ t: 'capture', id: hider.id });
+  hunter.send({ t: 'caught', id: hider.id, by: hunter.id });
+  hunter.send({ t: 'convert', id: hider.id });
+  hunter.send({ t: 'elim', id: hider.id, cause: 'captured' });
+  await sleep(500);
+  assert.ok(!bots[0].events.some(e => (e.k === 'convert' || e.k === 'elim') && e.id === hider.id), 'no convert/elim from fake claims');
+  assert.ok(hider.snap.me.role === 'hider', 'hider still alive');
+  bots.forEach(b => b.close()); S.stop();
+});
+
+await test('anticheat: teleport spam gets the player kicked', async () => {
+  const S = await startServer({ GAME_TIME_SCALE: '10', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, captureDistance: -1 }) });
+  const bots = await makeRoom(S.url, 2);
+  bots[0].send({ t: 'start' });
+  await waitFor(() => bots.every(b => b.start), 2000);
+  const hider = bots.find(b => b.start.you.role === 'hider');
+  // 20 teleports, 30 ms apart: each is clamped (1 move strike); 15 strikes in 30 s kicks
+  for (let i = 0; i < 20; i++) { hider.move(hider.x + 100, hider.z + 100); await sleep(30); }
+  assert.ok(await waitFor(() => hider.closed, 3000), 'teleport spammer kicked');
+  assert.ok(hider.errMsg && hider.errMsg.includes('সন্দেহজনক'), 'kick reason sent in Bangla');
+  bots.forEach(b => b.close()); S.stop();
 });
 
 await test('quick play: public room auto-starts, bots fill to 6, bots play a full match', async () => {

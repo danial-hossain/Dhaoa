@@ -5,6 +5,7 @@ import express from 'express';
 import compression from 'compression';
 import { WebSocketServer } from 'ws';
 import { Room } from './room.js';
+import { RateLimiter, ANTICHEAT } from './anticheat.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -50,14 +51,24 @@ function createRoom(isPublic) {
 
 wss.on('connection', ws => {
   let room = null, player = null;
+  // anti-cheat: one limiter per socket. '*' counts every message, even
+  // garbage that never parses; 'join' caps room-join attempts.
+  const limiter = new RateLimiter();
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('message', raw => {
+    const t = Date.now();
+    if (!limiter.allow('*', t)) { try { ws.terminate(); } catch {} return; }
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m.t !== 'string') return;
     if (m.t === 'join') {
       if (player) return;
+      if (!limiter.allow('join', t)) {
+        try { ws.send(JSON.stringify({ t: 'error', msg: ANTICHEAT.joinFloodMsg })); } catch {}
+        try { ws.close(); } catch {}
+        return;
+      }
       const name = String(m.name || '').trim().slice(0, 16) || 'Player';
       const code = String(m.code || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
       if (m.token && code && rooms.has(code)) {

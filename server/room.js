@@ -4,6 +4,7 @@ import { MODES, DEFAULT_MODE, CFG, AREAS, TEST, maxHunters, proximityFactor } fr
 import { World, RoadGraph, lonLatToXZ, OVERVIEW } from './world.js';
 import { BotBrain, botName } from './bots.js';
 import { randomLook, sanitizeLook } from '../client/src/lookdata.js';
+import { RateLimiter, ViolationTracker, validateMove, validatePing, ANTICHEAT } from './anticheat.js';
 import fs from 'node:fs';
 
 // Characters: nobody picks one any more. Every player (human or bot) joins
@@ -48,6 +49,8 @@ export class Room {
     const p = {
       id, name: String(name || 'Player').slice(0, 16), ws, token: crypto.randomBytes(12).toString('hex'), char: pickChar(char), look: sanitizeLook(look) || randomLook(),
       ready: false, connected: true, discAt: 0, inMatch: false, removed: false,
+      // anti-cheat: per-player rate limiter + violation tracker (bots never get one; they have no socket)
+      limiter: new RateLimiter(), violations: new ViolationTracker(),
     };
     this.players.set(id, p);
     if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
@@ -127,6 +130,15 @@ export class Room {
 
   // ---------- messages ----------
   onMessage(p, m) {
+    if (!m || typeof m !== 'object' || p.removed) return;
+    const t = now();
+    // Rate-limit every message type. A dropped flood message counts as a
+    // violation; repeated flooding kicks the player (see kickPlayer).
+    if (!p.limiter.allow(m.t, t)) {
+      p.violations.record('flood', t);
+      if (p.violations.shouldKick(t)) this.kickPlayer(p, 'flood');
+      return;
+    }
     switch (m.t) {
       case 'ready':
         if (this.state === 'lobby') { p.ready = !!m.v; this.broadcastLobby(); }
@@ -158,10 +170,37 @@ export class Room {
       case 'mv':
         this.onMove(p, m);
         break;
-      case 'ping':
-        this.send(p, { t: 'pong', c: m.c, s: now() });
+      case 'ping': {
+        // echo only a validated value; a client cannot make us bounce back a big payload
+        const c = validatePing(m.c);
+        this.send(p, { t: 'pong', c: c === null ? null : c, s: now() });
+        break;
+      }
+      default:
+        // Unknown message types are dropped (and rate-limited above). There
+        // is deliberately no client-reported capture: capture is decided by
+        // the server alone, by distance, in tick().
         break;
     }
+  }
+
+  // Remove a repeat offender: tell them why (Bangla), close the socket and
+  // take them out of the match/lobby. Temporary, not a ban — they can join
+  // again with a fresh connection. A kicked player cannot resume with the
+  // old token (reconnect rejects removed players).
+  kickPlayer(p, reason) {
+    if (!p || p.removed) return;
+    this.log(`room ${this.code}: ${p.name} kicked (${reason})`);
+    this.send(p, { t: 'error', msg: ANTICHEAT.kickMsg });
+    try { p.ws && p.ws.close(); } catch {}
+    this.removePlayer(p, 'kick:' + reason);
+  }
+
+  // One illegal move = one strike. Strikes decay after 30 s and a kick needs
+  // 15 in that window, so a laggy player is never kicked for one bad packet.
+  recordMoveViolation(p, t) {
+    p.violations.record('move', t);
+    if (p.violations.shouldKick(t)) this.kickPlayer(p, 'move');
   }
 
   connectedCount() { let n = 0; for (const p of this.players.values()) if (p.connected && !p.removed && !p.isBot) n++; return n; }
@@ -528,21 +567,27 @@ export class Room {
   // ---------- movement validation ----------
   onMove(p, m) {
     if (this.state !== 'playing' || !p.inMatch || !p.alive) return;
-    const x = Number(m.x), y = Number(m.y), z = Number(m.z);
-    if (![x, y, z].every(Number.isFinite)) return;
     const t = now();
+    // malformed moves (strings, null, NaN, absurd coordinates) are dropped
+    // outright instead of being coerced; each one is a strike
+    const mv = validateMove(m, OVERVIEW);
+    if (!mv) { this.recordMoveViolation(p, t); return; }
+    const { x, y, z } = mv;
     const mt = this.match;
     const phase = this.phaseAt(mt.elapsed).ph;
-    p.yaw = Number(m.yaw) || 0;
-    p.crouch = !!m.c;
+    p.yaw = mv.yaw;
+    p.crouch = mv.crouch;
     if (phase && phase.key === 'hide' && p.role === 'hunter') {
       p.lastMoveAt = t;
-      if (Math.hypot(x - p.x, z - p.z) > 0.05) this.send(p, { t: 'corr', x: p.x, y: 0, z: p.z });
+      if (Math.hypot(x - p.x, z - p.z) > 0.05) {
+        this.send(p, { t: 'corr', x: p.x, y: 0, z: p.z });
+        this.recordMoveViolation(p, t);
+      }
       return;
     }
     const dt = Math.min(1, Math.max(0.03, (t - p.lastMoveAt) / 1000));
     p.lastMoveAt = t;
-    const wantsSprint = !!m.s && !p.crouch;
+    const wantsSprint = mv.sprint && !p.crouch;
     const canSprint = wantsSprint && p.stamina > 1;
     let base = p.crouch ? CFG.speed.crouch : canSprint ? CFG.speed.sprint : CFG.speed.run;
     let eff = 1;
@@ -561,7 +606,12 @@ export class Room {
     p.sprint = canSprint && speed > CFG.speed.run * 1.02;
     if (p.sprint) { p.stamina = Math.max(0, p.stamina - CFG.stamina.drain * dt); p.staminaAt = t; }
     p.x = nx; p.z = nz; p.y = Math.max(0, Math.min(2.5, y));
-    if (corrected) this.send(p, { t: 'corr', x: p.x, y: p.y, z: p.z });
+    // every correction (speed/teleport clamp or wall clip) is one strike;
+    // 15 in 30 s kicks the player, so sustained cheating ends the match
+    if (corrected) {
+      this.send(p, { t: 'corr', x: p.x, y: p.y, z: p.z });
+      this.recordMoveViolation(p, t);
+    }
   }
 
   sendSnapshots(zone) {
