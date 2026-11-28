@@ -94,10 +94,7 @@ export class Controller {
     }
     const acc = Math.min(1, dt * (moving ? 9 : 12));
     this.vx += (wx - this.vx) * acc; this.vz += (wz - this.vz) * acc;
-    const dx = this.vx * dt, dz = this.vz * dt;
-    const r = 0.4, W = this.world;
-    if (W.clear(this.x + dx, this.z, r)) this.x += dx; else this.vx = 0;
-    if (W.clear(this.x, this.z + dz, r)) this.z += dz; else this.vz = 0;
+    this.#move(this.vx * dt, this.vz * dt);
     speed = Math.hypot(this.vx, this.vz);
     this.speed = speed;
     // jump
@@ -105,6 +102,76 @@ export class Controller {
     T.jump = false;
     this.vy -= 16 * dt; this.y = Math.max(0, this.y + this.vy * dt); if (this.y === 0) this.vy = Math.max(0, this.vy);
     this.#camera(dt);
+  }
+
+  // Collision circle for the visible body: shoulders are ~0.25 m half-width
+  // and a sprint stride puts a foot ~0.4 m ahead of the pelvis, so the
+  // circle is 0.45 m. The World's clear() only samples 8 points on the
+  // circle, which lets a building corner poke up to ~0.18 m through the gap
+  // between two samples — so the player tests the circle itself, with 16
+  // samples (worst-case corner reach ~0.35 m, still outside the body).
+  #clearAt(x, z) {
+    const W = this.world;
+    // A chunk that hasn't been built yet has no collision data at all
+    // (blocked() returns false for it), so treat it as solid: walking into
+    // an unloaded chunk is how the player ends up inside a building that
+    // only appears a moment later.
+    if (!W.isLoaded(x, z)) return false;
+    if (W.blocked(x, z)) return false;
+    const r = 0.45;
+    for (let i = 0; i < 16; i++) {
+      const a = i / 16 * 6.283185307;
+      if (W.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r)) return false;
+    }
+    return true;
+  }
+
+  // Move in small steps (max 0.15 m each) so one frame can never jump the
+  // body over a thin obstacle (a dustbin is 0.7 m across, a pole 0.3 m) —
+  // the old code only tested the destination, so a 0.85 m frame step at
+  // sprint could land on the far side of one. Per-axis inside each step,
+  // so the player still slides along walls instead of stopping dead.
+  // If the player is somehow already inside a wall (e.g. a chunk loaded
+  // late underneath them), collision would freeze them there forever — so
+  // then the steps are allowed in any direction until the centre is clear
+  // again and normal collision resumes.
+  #move(dx, dz) {
+    const W = this.world;
+    const stuck = W.isLoaded(this.x, this.z) && W.blocked(this.x, this.z);
+    const ok = stuck ? () => true : (x, z) => this.#clearAt(x, z);
+    let rx = dx, rz = dz;
+    const step = 0.15;
+    while (rx !== 0 || rz !== 0) {
+      if (rx !== 0) {
+        const sx = Math.max(-step, Math.min(step, rx));
+        if (ok(this.x + sx, this.z)) { this.x += sx; rx -= sx; }
+        else { this.vx = 0; rx = 0; }
+      }
+      if (rz !== 0) {
+        const sz = Math.max(-step, Math.min(step, rz));
+        if (ok(this.x, this.z + sz)) { this.z += sz; rz -= sz; }
+        else { this.vz = 0; rz = 0; }
+      }
+    }
+  }
+
+  // Server correction (main.js 'corr'): the server is authoritative, so take
+  // its position — but never leave the centre inside a wall the client can
+  // see. If the corrected centre is inside a loaded building, step back
+  // toward where we were until it is clear; if no step back is clear, take
+  // the server position anyway (it wins) and the stuck-escape in #move lets
+  // the player walk out next frame. The camera snaps with the player so it
+  // doesn't lerp through the wall on the way. main.js should call this
+  // instead of assigning ctl.x / ctl.z directly.
+  applyCorrection(x, z) {
+    const W = this.world;
+    if (W.isLoaded(x, z) && W.blocked(x, z)) {
+      for (let t = 0.9; t > 0; t -= 0.1) {
+        const px = this.x + (x - this.x) * t, pz = this.z + (z - this.z) * t;
+        if (!W.blocked(px, pz)) { x = px; z = pz; break; }
+      }
+    }
+    this.x = x; this.z = z; this.vx = 0; this.vz = 0; this.camSnap = true;
   }
 
   #fly(dt, f, s) {
