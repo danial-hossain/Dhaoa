@@ -152,6 +152,7 @@ export class CharacterInstance {
     this.body = body; this.bones = bones || {}; this.baseY = body ? body.position.y : 0;
     this.crouchW = 0;
     this.kickT = -1; this.stumbleT = -1; // one-shot catch animation timers (-1 = idle)
+    this.trembleL = 0; // fear tremble level 0..1, set every frame (0 = steady)
     // leg lengths (rest pose) for the hip drop
     const len = (a, b) => (a && b ? Vector3.Distance(a.getAbsolutePosition(), b.getAbsolutePosition()) : 0.42);
     this.thigh = len(this.bones.lUp, this.bones.lLeg) || 0.42;
@@ -205,6 +206,10 @@ export class CharacterInstance {
   // current animation. Visual only: it never changes roles, speed or rules.
   kick() { this.kickT = 0; }
   stumble() { this.stumbleT = 0; }
+  // fear tremble: continuous level, driven by the heartbeat (see main.js).
+  // Unlike the one-shot kick/stumble it is set every frame, so it stops
+  // the instant the Hunter moves away or the role changes.
+  tremble(v) { this.trembleL = v; }
 
   // procedural poses layered over the current animation: crouch (bend knees,
   // lower hips, lean forward), Hunter kick (right leg swings forward/up) and
@@ -218,8 +223,9 @@ export class CharacterInstance {
     if (this.stumbleT >= 0) { this.stumbleT += dt; if (this.stumbleT > 0.9) this.stumbleT = -1; }
     const kEnv = this.kickT < 0 ? 0 : Math.sin(Math.PI * Math.min(1, this.kickT / 0.9));
     const sEnv = this.stumbleT < 0 ? 0 : Math.sin(Math.PI * Math.min(1, this.stumbleT / 0.9));
-    if (w < 0.01 && kEnv === 0 && sEnv === 0) {
-      this.body.position.y = this.baseY; this.body.position.z = 0;
+    const tr = this.trembleL;
+    if (w < 0.01 && kEnv === 0 && sEnv === 0 && tr < 0.01) {
+      this.body.position.y = this.baseY; this.body.position.x = 0; this.body.position.z = 0;
       return;
     }
     const a = 0.95 * w;            // thigh forward (~55 degrees)
@@ -232,6 +238,10 @@ export class CharacterInstance {
       + 0.06 * kEnv + 0.12 * sEnv;
     // victim lurches forward (local +z is the facing direction)
     this.body.position.z = 0.22 * sEnv;
+    // fear tremble: fast tiny shiver, stronger the closer the Hunter is.
+    // Position and spine bends are absolute each frame, so it stops cleanly.
+    const tt = performance.now() / 1000;
+    this.body.position.x = tr > 0.01 ? Math.sin(tt * 31) * 0.012 * tr : 0;
     this.body.computeWorldMatrix(true);
     for (const n of this.body.getChildTransformNodes(false)) n.computeWorldMatrix(true);
     if (w >= 0.01) {
@@ -248,6 +258,10 @@ export class CharacterInstance {
     }
     bendWorld(b.spine, right, lean * 0.6 + 0.22 * kEnv + 0.5 * sEnv);
     bendWorld(b.spine1, right, lean * 0.4 + 0.12 * kEnv + 0.3 * sEnv);
+    if (tr > 0.01) {
+      bendWorld(b.spine, right, Math.sin(tt * 27) * 0.03 * tr);
+      bendWorld(b.spine1, right, Math.sin(tt * 33 + 1) * 0.02 * tr);
+    }
   }
 
   attachFollowers(list, body) {

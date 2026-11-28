@@ -9,6 +9,7 @@ export class Controller {
     this.keys = {}; this.crouch = false; this.walk = false;
     this.stamina = cfg.stamina.max; this.staminaAt = 0; this.sprinting = false;
     this.pf = 1; this.frozen = false; this.mode = 'play'; // play | spectate
+    this.shake = 0; // panic camera shake, 0..1 (set every frame from the heartbeat level)
     this.speed = 0; this.enabled = false;
     addEventListener('keydown', e => this.#key(e, true));
     addEventListener('keyup', e => this.#key(e, false));
@@ -124,5 +125,14 @@ export class Controller {
     this.camSnap = false;
     cam.position.set(cam.position.x + (px - cam.position.x) * k, cam.position.y + (py - cam.position.y) * k, cam.position.z + (pz - cam.position.z) * k);
     cam.rotation.set(this.pitch, this.yaw, 0);
+    // panic shake: small fast jitter on top of the smoothed camera. The
+    // offset is added after the lerp, so it never accumulates or drifts.
+    if (this.shake > 0.01) {
+      const t = performance.now() / 1000, a = this.shake * 0.09;
+      cam.position.x += Math.sin(t * 47.3) * a;
+      cam.position.y += Math.sin(t * 39.7 + 1.3) * a * 0.7;
+      cam.position.z += Math.cos(t * 43.1 + 2.1) * a;
+      cam.rotation.z += Math.sin(t * 51.7) * this.shake * 0.008;
+    }
   }
 }

@@ -139,6 +139,9 @@ export class PlayerAvatar {
   // stumbles. No-op until the character model has finished loading.
   kick() { if (this.inst) this.inst.kick(); }
   stumble() { if (this.inst) this.inst.stumble(); }
+  // fear tremble (see CharacterInstance): continuous level 0..1, set every
+  // frame from the heartbeat level. No-op until the model has loaded.
+  tremble(v) { if (this.inst) this.inst.tremble(v); }
   showTag(on) { Avatar.prototype.showTag.call(this, on); }
   pose(x, y, z, yaw, crouch, speed, dt) {
     this.root.position.set(x, y, z);

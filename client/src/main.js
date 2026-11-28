@@ -24,6 +24,7 @@ const sound = new Sound();
 const zoneView = new ZoneView(world.scene);
 const ctl = new Controller($('c'), world, DEFAULT_CFG);
 const TOUCH = isTouch();
+const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches; // no shake/tremble then
 let tc = null;
 if (TOUCH) { document.documentElement.classList.add('touch'); ctl.camDist = 4.8; }
 const chars = new CharacterLib(world.scene);
@@ -412,7 +413,7 @@ function onEnd(m) {
 
 function endMatchView() {
   G.match = null; G.snap = null; G.alive = false; G.role = null;
-  ctl.enabled = false; document.exitPointerLock && document.exitPointerLock();
+  ctl.enabled = false; ctl.shake = 0; document.exitPointerLock && document.exitPointerLock();
   for (const a of G.avatars.values()) a.dispose(); G.avatars.clear();
   if (G.me) { G.me.dispose(); G.me = null; }
   zoneView.hide(); toggleBig(false);
@@ -521,14 +522,26 @@ world.scene.onBeforeRenderObservable.add(() => {
     $('hp').style.width = `${Math.max(0, me.hp || 0)}%`;
     $('hp').style.background = (me.hp || 0) < 35 ? '#ff6b5e' : '#6fd16f';
     $('st').style.width = `${Math.max(0, ctl.stamina) / ctl.cfg.stamina.max * 100}%`;
-    // heartbeat: hiders only
-    const hb = G.alive && G.role === 'hider' ? me.hb || 0 : 0;
+    // heartbeat: hiders only (a stale snapshot — e.g. a dropped connection —
+    // counts as 0, so the panic effects never get stuck on)
+    const hb = G.alive && G.role === 'hider' && Date.now() - G.snapAt < 2000 ? me.hb || 0 : 0;
     sound.heartbeat(hb);
     if (!(hb > 0.02)) $('vignette').style.opacity = 0;
     $('hbeat').hidden = !(G.alive && G.role === 'hider');
     if (G.alive && G.role === 'hider') {
       const eff = ctl.sprinting ? 1 - (1 - ctl.pf) * ctl.cfg.sprintPenaltyScale : ctl.pf;
       $('hbtxt').textContent = hb > 0.02 ? `হৃদস্পন্দন ${Math.round(58 + 112 * hb)} · গতি ${Math.round(eff * 100)}%` : 'শান্ত · গতি ১০০%';
+    }
+    // panic: camera shake + character tremble, only when the Hunter is close
+    // (hb > 0.45 ≈ within 16 m; hb itself is 0 at 30 m, 1 at 0 m). Both are
+    // set every frame from hb, so they stop the moment the Hunter moves
+    // away, the Hider is caught (role switch), or the match ends.
+    const panic = REDUCED_MOTION ? 0 : Math.max(0, (hb - 0.45) / 0.55);
+    ctl.shake = G.alive && G.role === 'hider' ? panic : 0;
+    if (G.me) G.me.tremble(G.alive && G.role === 'hider' && !REDUCED_MOTION ? hb : 0);
+    if (hb > 0.75) {
+      $('hbtxt').textContent = `শিকারি খুব কাছে! · হৃদস্পন্দন ${Math.round(58 + 112 * hb)}`;
+      if (now - (G.warnAt || 0) > 5000) { G.warnAt = now; center('শিকারি খুব কাছে!', 'লুকিয়ে থাকুন · দৌড়াবেন না', 1800); vibrate([60, 80, 60]); }
     }
     $('stance').textContent = !G.alive ? '' : ctl.crouch ? 'বসে আছেন (C)' : ctl.sprinting ? 'Sprint' : ctl.walk ? 'হাঁটার মোড (V)' : 'দৌড়ের মোড (V)';
     // outside zone
