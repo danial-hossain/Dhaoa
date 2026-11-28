@@ -40,23 +40,38 @@ export class CharacterLib {
     await this.load();
     const def = this.manifest.characters.find(c => c.id === id) || this.manifest.characters[0];
     if (!this.templates.has(def.file)) {
-      this.templates.set(def.file, (async () => {
-        // A "file" may be an absolute https URL (e.g. RobotExpressive, fetched
-        // from its public host at runtime — the host must send CORS headers;
-        // raw.githubusercontent.com sends Access-Control-Allow-Origin: *).
-        // Anything else is a local file under characters/.
-        const url = /^https?:\/\//.test(def.file) ? def.file : BASE + def.file;
-        const c = await LoadAssetContainerAsync(url, this.scene);
-        for (const g of c.animationGroups) g.stop();
-        return c;
-      })());
+      this.templates.set(def.file, this.#loadFile(def.file));
     }
     return { def, c: await this.templates.get(def.file) };
   }
 
-  // look: a PUBG-style custom look (see look.js); built on the X Bot body
+  // A "file" may be an absolute https URL (e.g. RobotExpressive, fetched
+  // from its public host at runtime — the host must send CORS headers;
+  // raw.githubusercontent.com sends Access-Control-Allow-Origin: *).
+  // Anything else is a local file under characters/.
+  // If the file cannot be loaded (e.g. a model the user has not uploaded
+  // yet, or a host that is down), fall back to the animation-source body
+  // (the old X Bot mannequin) so the player still gets a visible character
+  // instead of nothing — the fallback only ever triggers for that file.
+  async #loadFile(file) {
+    const url = /^https?:\/\//.test(file) ? file : BASE + file;
+    try {
+      const c = await LoadAssetContainerAsync(url, this.scene);
+      for (const g of c.animationGroups) g.stop();
+      return c;
+    } catch (e) {
+      if (file === this.manifest.animSource) throw e;
+      console.warn('character file failed, using the animation-source body instead:', file);
+      return this.#loadFile(this.manifest.animSource);
+    }
+  }
+
+  // look: a PUBG-style custom look (see look.js); built on a realistic body —
+  // Michelle for women, Jimmy for men (manifest "creator" mapping) — instead
+  // of the old X Bot mannequin. The mannequin is only the animation source now.
   async create(id, name, look) {
-    const t0 = await this.template(look ? 'xbot' : id);
+    const baseId = look ? (look.g === 1 ? (this.manifest.creator?.f || 'michelle') : (this.manifest.creator?.m || 'jimmy')) : id;
+    const t0 = await this.template(baseId);
     const c = t0.c;
     const def = look ? { ...t0.def, id: 'custom', tint: null, height: look.g === 1 ? 1.62 : 1.74 } : t0.def;
     const inst = c.instantiateModelsToScene(n => n, true, { doNotInstantiate: true });
@@ -153,6 +168,7 @@ export class CharacterInstance {
     this.crouchW = 0;
     this.kickT = -1; this.stumbleT = -1; // one-shot catch animation timers (-1 = idle)
     this.trembleL = 0; // fear tremble level 0..1, set every frame (0 = steady)
+    this.detailFar = false; // LOD: far away, creator accessories are hidden (see setDetail)
     // leg lengths (rest pose) for the hip drop
     const len = (a, b) => (a && b ? Vector3.Distance(a.getAbsolutePosition(), b.getAbsolutePosition()) : 0.42);
     this.thigh = len(this.bones.lUp, this.bones.lLeg) || 0.42;
@@ -206,6 +222,16 @@ export class CharacterInstance {
   // current animation. Visual only: it never changes roles, speed or rules.
   kick() { this.kickT = 0; }
   stumble() { this.stumbleT = 0; }
+  // LOD for distant players: hide the creator accessories (hair, beard, hats,
+  // panjabi / lungi / skirt meshes) that follow the head and hip bones, so a
+  // far-away character costs less to draw. The body and its animations keep
+  // playing; coming closer restores the accessories. Cheap on phones.
+  setDetail(far) {
+    if (this.detailFar === far) return;
+    this.detailFar = far;
+    for (const f of this.followers) f.node.setEnabled(!far);
+  }
+
   // fear tremble: continuous level, driven by the heartbeat (see main.js).
   // Unlike the one-shot kick/stumble it is set every frame, so it stops
   // the instant the Hunter moves away or the role changes.
@@ -275,7 +301,7 @@ export class CharacterInstance {
   // also called right after the avatar is moved for the frame, so accessories never lag behind
   updateFollowers() {
     if (!this.followers.length) return;
-    const on = this.root.isEnabled();
+    const on = this.root.isEnabled() && !this.detailFar;
     for (const f of this.followers) {
       f.node.setEnabled(on);
       if (!on) continue;

@@ -550,6 +550,15 @@ world.scene.onBeforeRenderObservable.add(() => {
     if (out && now - G.outsideCueAt > 1000) { G.outsideCueAt = now; sound.cue('hurt'); center('জোনের বাইরে!', `প্রতি সেকেন্ডে −${s.dps} HP · নীল দেয়ালের ভেতরে যান`, 1100); }
   }
   if (tick % 6 === 0) { drawMini(); updateLockHint(); if (tc) tc.sync(); }
+  // character LOD: remote players further than ~40 m (25 m on low quality)
+  // lose their creator accessories until they come closer — cheaper on phones.
+  if (tick % 30 === 0 && G.match) {
+    const lodD = world.quality === 'low' ? 25 : 40, cam = world.camera.position;
+    for (const a of G.avatars.values()) {
+      const dx = a.root.position.x - cam.x, dz = a.root.position.z - cam.z;
+      a.setDetail(dx * dx + dz * dz > lodD * lodD);
+    }
+  }
   if (bigOpen && tick % 15 === 0) drawBig();
 });
 

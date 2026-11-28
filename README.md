@@ -88,9 +88,13 @@ Press **চরিত্র সাজান** in the lobby or the room to open th
 
 Your look is saved in the browser and sent to the server, which validates it. Every player sees your character. Bots get random looks.
 
-All looks are built on the rigged Mixamo X Bot body: the body is vertex-painted by bone region, and the hair, beard, hats and cloth pieces are attached to the head and hip bones. The same animations (idle, walk, run, crouch, kick) drive every look. It is stylised, not photoreal: the base is a mannequin rig, so the joints stay visible.
+All looks are built on realistic rigged bodies instead of the old Mixamo X Bot mannequin: **Michelle** (Mixamo, already in the repo) for women and **Jimmy** (100 Avatars, CC-BY 4.0 — see below) for men. The body is vertex-painted by bone region, and the hair, beard, hats and cloth pieces are attached to the head and hip bones. The same Mixamo animations (idle, walk, run, crouch, kick) drive every look, retargeted onto each body. The X Bot file is still in the repo, but only as the shared animation source — it is no longer a visible body.
 
-The older ready-made roster (Michelle, Soldier, Robot and the colour variants) is still in the code as a fallback. To add models, see [`client/public/characters/CREDITS.md`](client/public/characters/CREDITS.md).
+> **Jimmy needs one manual step:** the file `client/public/characters/jimmy.glb` (1.5 MB, converted from the 100 Avatars "Jimmy" VRM) could not be pushed by the tooling here (it only pushes text files), so it is **not in the repo yet**. Until it is uploaded (GitHub web UI → `client/public/characters/` → Add file → Upload files → `jimmy.glb`, then commit directly to main), male looks automatically fall back to the old mannequin body — the game never breaks, it just looks like before for men. Once the file is there, male looks become Jimmy with no code change.
+
+Far-away players (> 40 m, or > 25 m on low quality) lose their creator accessories (hair, beard, hats, cloth pieces) until they come closer, which keeps mid-range Android phones smooth.
+
+The older ready-made roster (Michelle, Jimmy, Soldier, Robot and the colour variants) is still in the code as a fallback. To add models, see [`client/public/characters/CREDITS.md`](client/public/characters/CREDITS.md).
 
 ## Modes
 

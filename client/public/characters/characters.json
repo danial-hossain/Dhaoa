@@ -1,5 +1,6 @@
 {
   "animSource": "xbot.glb",
+  "creator": { "m": "jimmy", "f": "michelle" },
   "anims": {
     "crouch": "sneak_pose",
     "idle": "idle",
@@ -98,17 +99,17 @@
       "tint": "#8fa8d8"
     },
     {
-      "bn": "ম্যানিকিন",
+      "bn": "জিমি",
       "facing": 0,
-      "file": "xbot.glb",
-      "height": 1.78,
-      "id": "xbot",
-      "name": "X Bot"
+      "file": "jimmy.glb",
+      "height": 1.75,
+      "id": "jimmy",
+      "name": "Jimmy"
     },
     {
       "bn": "বোল্ট",
       "facing": 0,
-      "file": "xbot.glb",
+      "file": "jimmy.glb",
       "height": 1.75,
       "id": "bolt",
       "name": "Bolt",
@@ -117,7 +118,7 @@
     {
       "bn": "ভোল্ট",
       "facing": 0,
-      "file": "xbot.glb",
+      "file": "jimmy.glb",
       "height": 1.8,
       "id": "volt",
       "name": "Volt",
@@ -126,7 +127,7 @@
     {
       "bn": "সোনা",
       "facing": 0,
-      "file": "xbot.glb",
+      "file": "jimmy.glb",
       "height": 1.72,
       "id": "sona",
       "name": "Sona",
@@ -194,7 +195,7 @@
     {
       "bn": "আরিফ",
       "facing": 0,
-      "file": "xbot.glb",
+      "file": "jimmy.glb",
       "height": 1.68,
       "id": "arif",
       "name": "Arif",
@@ -217,7 +218,7 @@
     {
       "bn": "শান্ত",
       "facing": 0,
-      "file": "xbot.glb",
+      "file": "jimmy.glb",
       "height": 1.66,
       "id": "shanto",
       "name": "Shanto",

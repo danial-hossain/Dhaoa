@@ -132,9 +132,13 @@ export class PlayerAvatar {
     lib.create(look ? 'xbot' : charId, `${id}_${Math.random().toString(36).slice(2, 7)}`, look).then(inst => {
       if (this.dead) { inst.dispose(); return; }
       inst.root.parent = this.root; this.inst = inst; inst.setRole(this.role);
+      if (this._detailFar) inst.setDetail(true);
     }).catch(e => console.warn('character load failed', e));
   }
   setRole(role) { this.role = role; if (this.inst) this.inst.setRole(role); }
+  // LOD (see CharacterInstance.setDetail): the model may still be loading,
+  // so remember the wanted level and apply it once the instance arrives.
+  setDetail(far) { this._detailFar = far; if (this.inst) this.inst.setDetail(far); }
   // one-shot catch animation (see CharacterInstance): Hunter kicks, victim
   // stumbles. No-op until the character model has finished loading.
   kick() { if (this.inst) this.inst.kick(); }

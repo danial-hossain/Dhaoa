@@ -1,5 +1,6 @@
-// PUBG-style character looks: one rigged base body (the Mixamo X Bot) turned into a person by
-// painting skin / clothes / shoes per body part (vertex colours from the skin weights) and adding
+// PUBG-style character looks: a realistic rigged base body — Michelle for
+// women, Jimmy for men — turned into a person by painting skin / clothes /
+// shoes per body part (vertex colours from the skin weights) and adding
 // hair, beard, face, hats, hijab, lungi, skirt and panjabi as separate meshes that follow the
 // head and hips bones every frame. The look is a small object of option indices, validated on
 // the server and sent to every player.
