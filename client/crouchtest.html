@@ -1,0 +1,22 @@
+<!DOCTYPE html><html><body style="margin:0"><canvas id="c" style="width:100vw;height:100vh;display:block"></canvas>
+<script type="module">
+// Dev tool: side view of every character in a pose (?m=crouch|stand|crouchwalk)
+import { Engine, Scene, ArcRotateCamera, HemisphericLight, DirectionalLight, Vector3, MeshBuilder, Color4 } from '@babylonjs/core';
+import { CharacterLib } from './src/characters.js';
+const engine = new Engine(document.getElementById('c'), true);
+const scene = new Scene(engine); scene.clearColor = new Color4(.79,.82,.84,1);
+const side = new URLSearchParams(location.search).get('v') === 'front' ? Math.PI / 2 : 0;
+const cam = new ArcRotateCamera('c', side, 1.45, 7.5, new Vector3(0, 0.8, 0), scene);
+new HemisphericLight('h', new Vector3(0,1,0), scene).intensity = .9;
+new DirectionalLight('d', new Vector3(-.5,-.8,.4), scene).intensity = .8;
+MeshBuilder.CreateGround('g', { width: 20, height: 20 }, scene);
+const lib = new CharacterLib(scene);
+const mode = new URLSearchParams(location.search).get('m') || 'crouch';
+const chars = await lib.load();
+const insts = []; let i = 0;
+for (const c of chars) { const inst = await lib.create(c.id, c.id + i); inst.root.position.z = (i - 1) * 1.7; insts.push(inst); i++; }
+const sp = mode === 'crouchwalk' ? 2 : 0, cr = mode !== 'stand';
+scene.onBeforeRenderObservable.add(() => insts.forEach(s => s.animate(sp, cr, engine.getDeltaTime() / 1000)));
+engine.runRenderLoop(() => scene.render());
+setTimeout(() => { window.ready = true; }, 2500);
+</script></body></html>

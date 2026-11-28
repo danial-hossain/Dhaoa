@@ -2,7 +2,7 @@
 // is retargeted onto every character with Babylon's AnimatorAvatar, so new Mixamo characters
 // only need a .glb file and a line in public/characters/characters.json.
 import {
-  LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3,
+  LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
 
@@ -73,18 +73,45 @@ export class CharacterLib {
     const anims = {};
     for (const [k, g] of Object.entries(own)) { g.loopAnimation = true; g.weight = 0; g.play(true); anims[k] = g; }
     for (const [k, g] of Object.entries(this.srcGroups)) {
-      if (!g || anims[k] || def.own) continue;
+      if (!g || anims[k] || def.own || k === 'crouch') continue;
       const a = avatar.retargetAnimationGroup(g, { animationGroupName: `${k}_${name}`, fixRootPosition: false, fixGroundReference: false });
       a.loopAnimation = true; a.weight = 0; a.play(true);
       anims[k] = a;
     }
-    return new CharacterInstance(this.scene, holder, meshes, anims, def);
+    const find = suffix => body.getChildTransformNodes(false).find(n => n.name.endsWith(':' + suffix) || n.name === suffix);
+    const bones = {
+      spine: find('Spine'), spine1: find('Spine1'),
+      lUp: find('LeftUpLeg'), lLeg: find('LeftLeg'), lFoot: find('LeftFoot'),
+      rUp: find('RightUpLeg'), rLeg: find('RightLeg'), rFoot: find('RightFoot'),
+    };
+    return new CharacterInstance(this.scene, holder, meshes, anims, def, body, bones);
   }
 }
 
+// rotate a bone about a world-space axis, applied on top of the current (animated) pose
+const _m = new Matrix(), _q = new Quaternion();
+function bendWorld(node, axisWorld, angle) {
+  if (!node || !node.parent) return;
+  const pm = node.parent.getWorldMatrix();
+  pm.invertToRef(_m);
+  const ax = Vector3.TransformNormal(axisWorld, _m).normalize();
+  const sign = pm.determinant() < 0 ? -1 : 1; // glTF roots are mirrored
+  Quaternion.RotationAxisToRef(ax, angle * sign, _q);
+  if (!node.rotationQuaternion) node.rotationQuaternion = Quaternion.FromEulerVector(node.rotation);
+  _q.multiplyToRef(node.rotationQuaternion, node.rotationQuaternion);
+  node.computeWorldMatrix(true);
+}
+
 export class CharacterInstance {
-  constructor(scene, holder, meshes, anims, def) {
+  constructor(scene, holder, meshes, anims, def, body, bones) {
     this.scene = scene; this.root = holder; this.meshes = meshes; this.anims = anims; this.def = def;
+    this.body = body; this.bones = bones || {}; this.baseY = body ? body.position.y : 0;
+    this.crouchW = 0;
+    // leg lengths (rest pose) for the hip drop
+    const len = (a, b) => (a && b ? Vector3.Distance(a.getAbsolutePosition(), b.getAbsolutePosition()) : 0.42);
+    this.thigh = len(this.bones.lUp, this.bones.lLeg) || 0.42;
+    this.shin = len(this.bones.lLeg, this.bones.lFoot) || 0.42;
+    this.afterAnim = scene.onAfterAnimationsObservable.add(() => this.#applyCrouch());
     this.weights = Object.fromEntries(Object.keys(anims).map(k => [k, k === 'idle' ? 1 : 0]));
     if (anims.idle) anims.idle.weight = 1;
     this.role = null;
@@ -108,25 +135,44 @@ export class CharacterInstance {
 
   // state from movement: speed m/s, crouch bool
   animate(speed, crouch, dt) {
-    let target;
-    if (crouch) target = 'crouch';
-    else if (speed < 0.3) target = 'idle';
-    else if (speed < 4.2) target = 'walk';
-    else target = 'run';
-    if (!this.anims[target]) target = target === 'crouch' ? (speed > 0.3 ? 'walk' : 'idle') : 'idle';
+    let target = speed < 0.3 ? 'idle' : speed < 4.2 ? 'walk' : 'run';
+    if (!this.anims[target]) target = 'idle';
     const k = Math.min(1, dt * 8);
+    // crouch-walking blends walk with idle for short, careful steps
+    const want = n => (crouch && target === 'walk') ? (n === 'walk' ? 0.55 : n === 'idle' ? 0.45 : 0) : (n === target ? 1 : 0);
     for (const [n, a] of Object.entries(this.anims)) {
-      const w = this.weights[n] + ((n === target ? 1 : 0) - this.weights[n]) * k;
+      const w = this.weights[n] + (want(n) - this.weights[n]) * k;
       this.weights[n] = w; a.weight = w;
     }
-    if (this.anims.walk) this.anims.walk.speedRatio = Math.max(0.6, Math.min(2.2, speed / (this.def.own ? 2.0 : 1.5)));
-    // characters without a crouch animation lower their body a little instead
-    if (!this.anims.crouch) { const body = this.root.getChildren()[0]; const k = crouch ? 0.82 : 1; body.scaling.y += (body.scaling.x * k - body.scaling.y) * Math.min(1, dt * 10); }
+    const walkRef = this.def.own ? 2.0 : 1.5;
+    // crouch-walking: shorter, slower steps
+    if (this.anims.walk) this.anims.walk.speedRatio = Math.max(0.5, Math.min(2.2, speed / (crouch ? walkRef * 0.8 : walkRef)));
     if (this.anims.run) this.anims.run.speedRatio = Math.max(0.7, Math.min(1.6, speed / 5.5));
-    if (this.anims.crouch) this.anims.crouch.speedRatio = speed > 0.2 ? Math.max(0.6, speed / 1.6) : 0.0001;
+    this.crouchW += ((crouch ? 1 : 0) - this.crouchW) * Math.min(1, dt * 10);
+  }
+
+  // procedural crouch layered over the current animation: bend knees, lower hips, lean forward
+  #applyCrouch() {
+    const w = this.crouchW, b = this.bones;
+    if (!this.body) return;
+    if (w < 0.01) { this.body.position.y = this.baseY; return; }
+    const a = 0.95 * w;            // thigh forward (~55 degrees)
+    const kb = 1.65 * w;           // knee bend (~95 degrees)
+    const lean = 0.5 * w;          // torso lean forward
+    this.root.computeWorldMatrix(true);
+    const right = Vector3.TransformNormal(Vector3.Right(), this.root.getWorldMatrix()).normalize();
+    this.body.position.y = this.baseY - (this.thigh * (1 - Math.cos(a)) + this.shin * (1 - Math.cos(kb - a)));
+    this.body.computeWorldMatrix(true);
+    for (const n of this.body.getChildTransformNodes(false)) n.computeWorldMatrix(true);
+    bendWorld(b.lUp, right, -a); bendWorld(b.lLeg, right, kb);
+    bendWorld(b.rUp, right, -a); bendWorld(b.rLeg, right, kb);
+    // keep feet flat
+    bendWorld(b.lFoot, right, -(kb - a)); bendWorld(b.rFoot, right, -(kb - a));
+    bendWorld(b.spine, right, lean * 0.6); bendWorld(b.spine1, right, lean * 0.4);
   }
 
   dispose() {
+    this.scene.onAfterAnimationsObservable.remove(this.afterAnim);
     for (const a of Object.values(this.anims)) a.dispose();
     this.root.dispose(false, true);
   }
