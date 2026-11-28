@@ -53,6 +53,43 @@ const chars = new CharacterLib(world.scene);
 world.setQuality(store.get('dhaoa.q') || 'auto');
 $('gq').value = store.get('dhaoa.q') || 'auto';
 $('gq').onchange = () => { store.set('dhaoa.q', $('gq').value); world.setQuality($('gq').value); toast('গ্রাফিক্স: ' + $('gq').selectedOptions[0].textContent); };
+
+// ---- background music + mute (the game's first sound control)
+// Music starts only after the user's first interaction (browsers block
+// audio before that), in lobby mode; startMatch switches it to the tenser
+// match mode, endMatchView stops it. The mute button silences everything
+// (music + heartbeat + cues) and the choice persists in localStorage.
+function ensureMusic() {
+  if (store.get('dhaoa.muted') === '1') return;
+  sound.unlock();
+  sound.musicStart(G.match ? 'match' : 'lobby');
+}
+document.addEventListener('pointerdown', ensureMusic);
+document.addEventListener('keydown', ensureMusic);
+function updateMuteUI() {
+  const t = store.get('dhaoa.muted') === '1' ? 'সাউন্ড: বন্ধ' : 'সাউন্ড: চালু';
+  const a = $('bmute'), b = $('bmute2');
+  if (a) a.textContent = t;
+  if (b) b.textContent = t;
+}
+function toggleMute() {
+  const m = store.get('dhaoa.muted') !== '1';
+  store.set('dhaoa.muted', m ? '1' : '0');
+  sound.setMuted(m);
+  updateMuteUI();
+  if (!m) ensureMusic();
+  toast(m ? 'সাউন্ড বন্ধ' : 'সাউন্ড চালু');
+}
+$('bmute').onclick = toggleMute;
+$('bmute2').onclick = toggleMute;
+sound.setMuted(store.get('dhaoa.muted') === '1');
+updateMuteUI();
+// pause all audio while the tab is hidden (music, heartbeat, cues)
+document.addEventListener('visibilitychange', () => {
+  if (!sound.ctx) return;
+  if (document.hidden) sound.ctx.suspend().catch(() => {});
+  else sound.ctx.resume().catch(() => {});
+});
 let CHARS = [];
 // the player's own custom look (character creator), remembered in this browser
 let myLook = (() => { try { return sanitizeLook(JSON.parse(localStorage.getItem('dhaoa.look'))); } catch { return null; } })();
@@ -202,6 +239,7 @@ const urlRoom = new URLSearchParams(location.search).get('room');
 if (urlRoom) $('code').value = urlRoom.toUpperCase().slice(0, 4);
 async function doJoin(join) {
   sound.unlock();
+  ensureMusic();
   goFullscreen();
   store.set('dhaoa.name', myName());
   $('jerr').textContent = '';
@@ -334,6 +372,7 @@ function startMatch(m, spectate) {
   updateRoleBadge();
   if (!m.resumed && !spectate) center(G.role === 'hunter' ? 'আপনি শিকারি' : 'আপনি লুকানো খেলোয়াড়', G.role === 'hunter' ? 'লুকানোর সময় শেষ হলে সবাইকে খুঁজে ছুঁয়ে দিন' : `${mmss(m.phases[0].dur)} সময়ের মধ্যে ${m.area.bn}-এ লুকিয়ে পড়ুন`, 3500);
   sound.cue('phase');
+  sound.musicMode('match'); // background music gets tenser in a match
   $('c').focus();
 }
 
@@ -484,7 +523,7 @@ function endMatchView() {
   for (const a of G.avatars.values()) a.dispose(); G.avatars.clear();
   if (G.me) { G.me.dispose(); G.me = null; }
   zoneView.hide(); toggleBig(false);
-  $('hud').hidden = true; sound.heartbeat(0);
+  $('hud').hidden = true; sound.heartbeat(0); sound.musicStop();
   if (tc) tc.show(false);
   $('rotate').hidden = true;
   $('vignette').style.opacity = 0; $('outside').style.opacity = 0;
@@ -599,6 +638,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     // counts as 0, so the panic effects never get stuck on)
     const hb = G.alive && G.role === 'hider' && Date.now() - G.snapAt < 2000 ? me.hb || 0 : 0;
     sound.heartbeat(hb);
+    sound.musicTension(hb); // music tightens as the Hunter closes in
     if (!(hb > 0.02)) $('vignette').style.opacity = 0;
     $('hbeat').hidden = !(G.alive && G.role === 'hider');
     if (G.alive && G.role === 'hider') {

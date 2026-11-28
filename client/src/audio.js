@@ -1,13 +1,100 @@
-// Synthesised audio: heartbeat for hiders, short cues for game events. No audio files needed.
+// Synthesised audio: heartbeat for hiders, short cues for game events, and a
+// looping ambient music pad. No audio files needed.
+// ---------------------------------------------------------------- music
+// A slow pad loop in A minor (Am – F – C – G), scheduled ahead with a timer
+// so it costs nothing per frame. Lobby is calm (5 s chords, dark filter);
+// in a match the chords move faster (3.2 s) and the filter opens a little
+// with the heartbeat level (tension), so the music tightens as the Hunter
+// closes in — but it always stays quiet under the game cues.
+const CHORDS = [
+  { n: [110, 130.81, 164.81], b: 55 },     // Am
+  { n: [87.31, 110, 130.81], b: 43.65 },  // F
+  { n: [130.81, 164.81, 196], b: 65.41 }, // C
+  { n: [98, 123.47, 146.83], b: 49 },     // G
+];
+
 export class Sound {
-  constructor() { this.ctx = null; this.nextBeat = 0; this.level = 0; this.onBeat = null; }
+  constructor() {
+    this.ctx = null; this.nextBeat = 0; this.level = 0; this.onBeat = null;
+    this.muted = false;
+    this.musicTimer = null; this.musicMode_ = null; this.musicChord = 0;
+    this.musicNext = 0; this.musicTension_ = 0; this.musicFilter = null; this.musicGain = null;
+  }
 
   unlock() {
     if (!this.ctx) {
       try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { this.ctx = null; }
-      if (this.ctx) { this.master = this.ctx.createGain(); this.master.gain.value = 0.9; this.master.connect(this.ctx.destination); }
+      if (this.ctx) {
+        this.master = this.ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.9; this.master.connect(this.ctx.destination);
+        // music bus: pad notes -> lowpass filter -> music gain -> master
+        this.musicFilter = this.ctx.createBiquadFilter(); this.musicFilter.type = 'lowpass'; this.musicFilter.frequency.value = 420; this.musicFilter.Q.value = 0.6;
+        this.musicGain = this.ctx.createGain(); this.musicGain.gain.value = 0.55;
+        this.musicFilter.connect(this.musicGain); this.musicGain.connect(this.master);
+      }
     }
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+
+  // Mute everything (music + heartbeat + cues). Persists via the caller's
+  // localStorage flag; the music scheduler is stopped while muted.
+  setMuted(m) {
+    this.muted = !!m;
+    if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9, this.ctx.currentTime, 0.05);
+    if (this.muted) this.musicStop();
+  }
+
+  musicStart(mode) {
+    if (!this.ctx) return;
+    this.musicMode_ = mode || 'lobby';
+    if (this.musicTimer) return;
+    this.musicChord = 0;
+    this.musicNext = this.ctx.currentTime + 0.1;
+    this.musicTimer = setInterval(() => this._musicTick(), 400);
+    this._musicTick();
+  }
+
+  musicMode(mode) {
+    if (!this.ctx || this.musicMode_ === mode) return;
+    this.musicMode_ = mode;
+  }
+
+  // 0..1 (the heartbeat level). Opens the pad filter a little as the
+  // Hunter closes in. Cheap: only touches the filter when it moved.
+  musicTension(level) {
+    if (!this.musicFilter || !this.ctx) return;
+    level = Math.max(0, Math.min(1, level || 0));
+    if (Math.abs(level - this.musicTension_) < 0.03) return;
+    this.musicTension_ = level;
+    this.musicFilter.frequency.setTargetAtTime(380 + 1400 * level, this.ctx.currentTime, 0.5);
+  }
+
+  musicStop() {
+    if (this.musicTimer) { clearInterval(this.musicTimer); this.musicTimer = null; }
+    this.musicMode_ = null;
+  }
+
+  _musicTick() {
+    if (!this.ctx || !this.musicMode_) return;
+    const dur = this.musicMode_ === 'match' ? 3.2 : 5;
+    const atk = this.musicMode_ === 'match' ? 0.7 : 1.4;
+    while (this.musicNext < this.ctx.currentTime + 1.5) {
+      const c = CHORDS[this.musicChord % CHORDS.length];
+      for (const f of c.n) this._padNote(this.musicNext, f, 'triangle', 0.055, dur, atk);
+      this._padNote(this.musicNext, c.b, 'sine', 0.06, dur, atk);
+      this.musicNext += dur;
+      this.musicChord++;
+    }
+  }
+
+  _padNote(t, freq, type, vol, dur, atk) {
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + atk);
+    g.gain.setValueAtTime(vol, t + Math.max(atk, dur - 0.6));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 1.2);
+    o.connect(g); g.connect(this.musicFilter);
+    o.start(t); o.stop(t + dur + 1.4);
   }
 
   thump(t, freq, gain) {

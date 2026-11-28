@@ -8,6 +8,8 @@ Create a room, press **লিংক কপি** and send the link to friends. Th
 
 One player starts as the **Hunter**. Everyone else hides. A Hunter catches a Hider by touching them, and the Hider becomes a Hunter. When a catch happens, the Hunter gives the caught player a playful kick to the backside — a short (~0.9 s) animation, visual only; the rules do not change. The catch also has a "moment": the Hunter and the caught Hider feel a short camera shake, a ~0.4 s slow-motion on the character animations, a hit sound and a small screen flash — again visual/audio only, never slowing the server. Other players see the kick and the ring burst but get no shake or flash. On the low graphics level (or with prefers-reduced-motion) the shake, slow-mo and flash are skipped; the hit sound still plays. Once Hunters reach 25% of the starting players, anyone caught after that is eliminated instead. A PUBG-style safe zone shrinks four times. When a Hunter is within 30 m, a Hider hears a heartbeat and slows down. The closer the Hunter, the faster the heartbeat — very close, the camera shakes, the Hider's character trembles, and a "শিকারি খুব কাছে!" warning appears.
 
+**Background music:** a slow synthesised ambient pad loop (A minor, Am–F–C–G) plays from the first click — calm in the lobby, tenser in a match, and it tightens a little more as the Hunter closes in (following the heartbeat level). It is always quiet under the heartbeat, hit and capture cues. Browsers block audio before any interaction, so the music only starts after the first click/tap. The **সাউন্ড: চালু/বন্ধ** button (lobby footer, and in the HUD during a match) mutes everything — music, heartbeat and cues — and the choice is remembered in the browser. Audio pauses while the tab is hidden, and the music stops when the match ends.
+
 - Hunters win the moment no Hider is left.
 - Hiders win if at least one of them is alive when the clock hits zero. Every survivor counts as a winner.
 
@@ -134,7 +136,7 @@ client/            Vite + Babylon.js browser client
   src/avatars.js     player avatars, team name tags, capture bursts
   public/characters/ character models, characters.json (21-character roster)
   src/zone.js        blue zone wall, white next-zone ring
-  src/audio.js       synthesised heartbeat and event sounds (WebAudio)
+  src/audio.js       synthesised heartbeat, event sounds and background music (WebAudio, no audio files)
   src/main.js        lobby, HUD, minimap/big map, networking, results
   public/map/        Dhaka map data (OpenStreetMap, 462k buildings), 80 packs + overview
 server/            Node.js (express + ws), single process
