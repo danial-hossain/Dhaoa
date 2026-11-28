@@ -4,7 +4,7 @@ import { MODES, DEFAULT_MODE, CFG, AREAS, TEST, maxHunters, proximityFactor } fr
 import { World, RoadGraph, lonLatToXZ, OVERVIEW } from './world.js';
 import { BotBrain, botName } from './bots.js';
 import { randomLook, sanitizeLook } from '../client/src/lookdata.js';
-import { RateLimiter, ViolationTracker, validateMove, validatePing, ANTICHEAT } from './anticheat.js';
+import { RateLimiter, ViolationTracker, validateMove, validatePing, validateVoiceSignal, ANTICHEAT } from './anticheat.js';
 import fs from 'node:fs';
 
 // Characters: nobody picks one any more. Every player (human or bot) joins
@@ -170,6 +170,9 @@ export class Room {
       case 'mv':
         this.onMove(p, m);
         break;
+      case 'v-offer': case 'v-answer': case 'v-ice':
+        this.relayVoice(p, m);
+        break;
       case 'ping': {
         // echo only a validated value; a client cannot make us bounce back a big payload
         const c = validatePing(m.c);
@@ -201,6 +204,23 @@ export class Room {
   recordMoveViolation(p, t) {
     p.violations.record('move', t);
     if (p.violations.shouldKick(t)) this.kickPlayer(p, 'move');
+  }
+
+  // Voice signalling relay (WebRTC offers/answers/ICE): the server only
+  // passes the envelope to the intended player — audio itself is
+  // peer-to-peer and never touches the server. Both sides must be alive
+  // in the same match (so an eliminated player cannot ghost for the living,
+  // and bots never get signalling), the payload is size-checked, and `from`
+  // is always overwritten with the sender's real id.
+  relayVoice(p, m) {
+    if (this.state !== 'playing' || !p.inMatch || !p.alive) return;
+    const to = Number(m.to);
+    if (!Number.isInteger(to) || to === p.id) return;
+    const q = this.players.get(to);
+    if (!q || q.isBot || !q.inMatch || !q.alive || !q.connected) return;
+    const payload = validateVoiceSignal(m);
+    if (!payload) return;
+    this.send(q, { t: m.t, from: p.id, ...payload });
   }
 
   connectedCount() { let n = 0; for (const p of this.players.values()) if (p.connected && !p.removed && !p.isBot) n++; return n; }

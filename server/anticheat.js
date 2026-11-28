@@ -20,6 +20,12 @@ export const ANTICHEAT = {
     start: { rate: 5, burst: 10 },
     bots: { rate: 5, burst: 10 },
     join: { rate: 2, burst: 4 },
+    // voice signalling (relayed, never stored): offers/answers are rare
+    // (one per peer pair); ICE candidates are batched by the client, so
+    // 8/s with a 30 burst is plenty even while a mesh is forming.
+    'v-offer': { rate: 2, burst: 8 },
+    'v-answer': { rate: 2, burst: 8 },
+    'v-ice': { rate: 8, burst: 30 },
     unknown: { rate: 5, burst: 10 },
     '*': { rate: 60, burst: 120 },
   },
@@ -107,5 +113,22 @@ export function validateMove(m, bounds) {
 export function validatePing(c) {
   if (typeof c === 'number' && Number.isFinite(c)) return c;
   if (typeof c === 'string' && c.length <= 32) return c;
+  return null;
+}
+
+// Voice-signalling payload validation: SDP must be a short string, ICE
+// candidates a short array of short strings — a client cannot make the
+// server relay a large payload to another player.
+export function validateVoiceSignal(m) {
+  if (!m || typeof m !== 'object') return null;
+  if (m.t === 'v-offer' || m.t === 'v-answer') {
+    if (typeof m.sdp !== 'string' || !m.sdp.length || m.sdp.length > 8000) return null;
+    return { sdp: m.sdp };
+  }
+  if (m.t === 'v-ice') {
+    if (!Array.isArray(m.cands) || !m.cands.length || m.cands.length > 10) return null;
+    if (!m.cands.every(c => typeof c === 'string' && c.length <= 1000)) return null;
+    return { cands: m.cands };
+  }
   return null;
 }

@@ -19,6 +19,8 @@ export class Sound {
     this.muted = false;
     this.musicTimer = null; this.musicMode_ = null; this.musicChord = 0;
     this.musicNext = 0; this.musicTension_ = 0; this.musicFilter = null; this.musicGain = null;
+    // area ambience + footsteps (all synthesised, no files)
+    this.amb = null; this.noiseBuf = null; this.stepAlt = 0;
   }
 
   unlock() {
@@ -95,6 +97,120 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 1.2);
     o.connect(g); g.connect(this.musicFilter);
     o.start(t); o.stop(t + dur + 1.4);
+  }
+
+  // ------------------------------------------------------------ ambience
+  // Area-wise ambient beds: traffic hum near main roads, market murmur
+  // near bazaars/tea stalls, water shimmer near ponds/rivers, birdsong
+  // near trees/parks, plus a faint wind bed everywhere. All synthesised
+  // from looped noise through filters — no audio files. Gains crossfade
+  // smoothly via ambientSet(); the whole bus goes through the master
+  // gain, so the mute button silences it. Skipped on low quality by the
+  // caller (it costs a few nodes + one 700 ms timer).
+  _noiseBuf() {
+    if (!this.noiseBuf) {
+      const len = this.ctx.sampleRate * 2, buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.noiseBuf = buf;
+    }
+    return this.noiseBuf;
+  }
+
+  _noiseSrc() { const s = this.ctx.createBufferSource(); s.buffer = this._noiseBuf(); s.loop = true; return s; }
+
+  // slow random swell on a gain param (passing vehicles, crowd waves)
+  _swell(param, depth, rateHz) {
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sine'; o.frequency.value = rateHz; g.gain.value = depth;
+    o.connect(g); g.connect(param); o.start();
+    return o;
+  }
+
+  ambientStart() {
+    if (!this.ctx || this.amb) return;
+    const c = this.ctx;
+    const bed = (type, freq, q, vol) => {
+      const s = this._noiseSrc(), f = c.createBiquadFilter(), g = c.createGain();
+      f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0;
+      s.connect(f); f.connect(g); g.connect(this.master); s.start();
+      return { s, g, vol };
+    };
+    const traffic = bed('lowpass', 320, 0.7, 0.16);
+    const wind = bed('bandpass', 480, 0.4, 0.05);
+    const market = bed('bandpass', 700, 0.7, 0.10);
+    const water = bed('bandpass', 1400, 0.5, 0.08);
+    const lfos = [
+      this._swell(traffic.g.gain, 0.04, 0.07),
+      this._swell(market.g.gain, 0.03, 0.11),
+      this._swell(water.g.gain, 0.02, 0.05),
+    ];
+    wind.g.gain.value = wind.vol * 0.5; // wind bed is always faintly there
+    this.amb = { traffic, wind, market, water, birds: 0, lfos, timer: setInterval(() => this._ambTick(), 700) };
+  }
+
+  // zone mix, every value 0..1 (see ZoneSampler.sample). Called ~2x/s;
+  // setTargetAtTime crossfades so moving between areas never clicks.
+  ambientSet(m) {
+    if (!this.amb || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const set = (bed, v) => bed.g.gain.setTargetAtTime(Math.max(0, v) * bed.vol, t, 0.8);
+    set(this.amb.traffic, m.traffic || 0);
+    set(this.amb.market, m.market || 0);
+    set(this.amb.water, m.water || 0);
+    set(this.amb.wind, 0.5 + 0.5 * (1 - Math.max(m.traffic || 0, m.market || 0, m.water || 0, m.birds || 0)));
+    this.amb.birds = m.birds || 0;
+  }
+
+  _ambTick() {
+    if (!this.amb) return;
+    if (this.amb.birds > 0.05 && Math.random() < 0.55) this._chirp(0.04 + 0.09 * this.amb.birds);
+  }
+
+  // one birdsong phrase: 2-4 quick descending sine blips at random pitch
+  _chirp(vol) {
+    const c = this.ctx;
+    let t = c.currentTime + 0.05;
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      const o = c.createOscillator(), g = c.createGain();
+      const f0 = 2200 + Math.random() * 1400;
+      o.type = 'sine'; o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.7, t + 0.09);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+      o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.12);
+      t += 0.11 + Math.random() * 0.05;
+    }
+  }
+
+  ambientStop() {
+    if (!this.amb) return;
+    clearInterval(this.amb.timer);
+    for (const b of [this.amb.traffic, this.amb.wind, this.amb.market, this.amb.water]) { try { b.s.stop(); b.s.disconnect(); b.g.disconnect(); } catch {} }
+    for (const o of this.amb.lfos) { try { o.stop(); o.disconnect(); } catch {} }
+    this.amb = null;
+  }
+
+  // ------------------------------------------------------------ footsteps
+  // One footstep: a low thump + a short tap (hard on road, soft rustle on
+  // grass). kind: 'walk' | 'run' | 'crouch' | 'hunter' (heavier + lower).
+  // vol is the caller's distance/cadence gain (0 = silent). Left/right
+  // feet alternate pitch slightly so it does not sound mechanical.
+  step(kind, surface, vol) {
+    if (!this.ctx || !vol || vol <= 0.01) return;
+    const c = this.ctx, t = c.currentTime;
+    this.stepAlt = (this.stepAlt + 1) % 2;
+    const hunter = kind === 'hunter', crouch = kind === 'crouch';
+    const o = c.createOscillator(), g = c.createGain();
+    const f0 = hunter ? 62 : crouch ? 68 : 82;
+    o.type = 'sine'; o.frequency.setValueAtTime(f0 * (this.stepAlt ? 1.06 : 0.94), t);
+    o.frequency.exponentialRampToValueAtTime(f0 * 0.6, t + 0.07);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * (crouch ? 0.5 : 0.8), t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.1);
+    const s = c.createBufferSource(); s.buffer = this._noiseBuf();
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = surface === 'grass' ? 420 : 900; f.Q.value = 0.8;
+    const g2 = c.createGain();
+    g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(vol * (surface === 'grass' ? 0.25 : 0.4), t + 0.005); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    s.connect(f); f.connect(g2); g2.connect(this.master); s.start(t); s.stop(t + 0.06);
   }
 
   thump(t, freq, gain) {

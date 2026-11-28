@@ -21,7 +21,7 @@ async function startServer(env) {
 class Bot {
   constructor(url, name) {
     this.url = url; this.name = name; this.msgs = []; this.events = []; this.snap = null; this.corr = 0; this.end = null; this.start = null;
-    this.maxHc = 0; this.closed = false; this.errMsg = null;
+    this.maxHc = 0; this.closed = false; this.errMsg = null; this.voice = [];
   }
   connect(join) {
     return new Promise((res, rej) => {
@@ -38,6 +38,7 @@ class Bot {
         if (m.t === 'corr') { this.corr++; this.x = m.x; this.z = m.z; }
         if (m.t === 'ev') this.events.push(m);
         if (m.t === 'end') this.end = m;
+        if (m.t === 'v-offer' || m.t === 'v-answer' || m.t === 'v-ice') this.voice.push(m);
       });
       this.ws.on('error', rej);
     });
@@ -302,6 +303,29 @@ await test('quick play: public room auto-starts, bots fill to 6, bots play a ful
   assert.ok(h.end.results.filter(r => r.bot).every(r => r.name.endsWith('(বট)')));
   h.close(); S.stop();
   assert.ok(!S.logs.some(l => /error/i.test(l)), 'no bot errors in server log');
+});
+
+await test('voice: signalling is relayed only to the target in the same match, invalid payloads dropped', async () => {
+  const S = await startServer({ GAME_TIME_SCALE: '1', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, captureDistance: -1 }) });
+  const bots = await makeRoom(S.url, 2);
+  bots[0].send({ t: 'start' });
+  assert.ok(await waitFor(() => bots.every(b => b.start), 2000), 'match started');
+  const a = bots[0], b = bots[1];
+  a.send({ t: 'v-offer', to: b.id, sdp: 'fake-offer-sdp' });
+  assert.ok(await waitFor(() => b.voice.some(m => m.t === 'v-offer' && m.from === a.id && m.sdp === 'fake-offer-sdp'), 1500), 'offer relayed to target');
+  assert.equal(a.voice.length, 0, 'sender does not get its own offer back');
+  b.send({ t: 'v-answer', to: a.id, sdp: 'fake-answer-sdp' });
+  assert.ok(await waitFor(() => a.voice.some(m => m.t === 'v-answer' && m.from === b.id && m.sdp === 'fake-answer-sdp'), 1500), 'answer relayed back');
+  a.send({ t: 'v-ice', to: b.id, cands: ['cand1', 'cand2'] });
+  assert.ok(await waitFor(() => b.voice.some(m => m.t === 'v-ice' && m.from === a.id && m.cands.length === 2), 1500), 'ice candidates relayed');
+  const before = b.voice.length;
+  a.send({ t: 'v-offer', to: 9999, sdp: 'x' });              // unknown target
+  a.send({ t: 'v-offer', to: b.id, sdp: 'x'.repeat(9000) }); // oversized sdp
+  a.send({ t: 'v-ice', to: b.id, cands: 'not-an-array' });   // malformed
+  a.send({ t: 'v-offer', to: b.id, sdp: 123 });              // wrong type
+  await sleep(400);
+  assert.equal(b.voice.length, before, 'invalid voice messages dropped');
+  bots.forEach(x => x.close()); S.stop();
 });
 
 await test('private room: host adds bots and can start alone', async () => {

@@ -7,6 +7,8 @@ import { Creator, describeLook } from './creator.js';
 import { randomLook, sanitizeLook } from './lookdata.js';
 import { ZoneView } from './zone.js';
 import { Sound } from './audio.js';
+import { VoiceChat } from './voice.js';
+import { ZoneSampler } from './ambience.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,6 +45,10 @@ const OV = await fetchOverview();
 const MH = OV.h, MS = 8;
 const world = new World($('c'), OV);
 const sound = new Sound();
+const zones = new ZoneSampler(OV, world);
+// proximity voice chat (WebRTC mesh, signalling over the game socket).
+// `send` is defined below; the closure only runs when a signal is sent.
+const voice = new VoiceChat(sound, m => send(m));
 const zoneView = new ZoneView(world.scene);
 const ctl = new Controller($('c'), world, DEFAULT_CFG);
 const TOUCH = isTouch();
@@ -90,6 +96,48 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) sound.ctx.suspend().catch(() => {});
   else sound.ctx.resume().catch(() => {});
 });
+
+// ---- voice chat mic: on/off toggle (HUD) + push-to-talk (T / hold the mic button)
+// The mic is only requested on a user gesture; denial just leaves voice off
+// (toast in Bangla) and the game plays on. The choice to mute persists.
+voice.setMicMuted(store.get('dhaoa.micmuted') === '1');
+function updateMicUI() {
+  const b = $('bmic'); if (!b) return;
+  b.textContent = voice.live ? 'মাইক: চালু' : 'মাইক: বন্ধ';
+  b.classList.toggle('on', voice.live);
+}
+async function ensureMic() {
+  if (voice.mic) return true;
+  const ok = await voice.enableMic();
+  if (!ok) { toast('মাইকের অনুমতি দেওয়া হয়নি — ভয়েস বন্ধ থাকবে, খেলা চলবে'); return false; }
+  return true;
+}
+$('bmic').onclick = async () => {
+  if (voice.live) { voice.setMicMuted(true); store.set('dhaoa.micmuted', '1'); }
+  else if (voice.mic) { voice.setMicMuted(false); store.set('dhaoa.micmuted', '0'); }
+  else if (await ensureMic()) store.set('dhaoa.micmuted', '0');
+  updateMicUI();
+};
+updateMicUI();
+voice.onSpeaking = list => {
+  const el = $('speaking');
+  if (!list.length) { el.hidden = true; return; }
+  el.hidden = false;
+  $('speaknames').textContent = list.map(p => p.name).slice(0, 3).join(', ');
+};
+async function setPTT(on) {
+  if (!G.match) return;
+  G.pttHeld = on;
+  if (!on) { voice.setTalking(false); const b = $('tmic'); if (b) b.classList.remove('on'); return; }
+  if (!voice.mic && !(await ensureMic())) { const b = $('tmic'); if (b) b.classList.remove('on'); return; }
+  if (!G.pttHeld) return; // released while the mic permission prompt was open
+  voice.setTalking(true);
+  const b = $('tmic'); if (b) b.classList.add('on');
+}
+addEventListener('keydown', e => { if (e.code === 'KeyT' && G.match && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) setPTT(true); });
+addEventListener('keyup', e => { if (e.code === 'KeyT') setPTT(false); });
+for (const ev of ['pointerdown']) $('tmic').addEventListener(ev, e => { e.preventDefault(); setPTT(true); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('tmic').addEventListener(ev, e => { e.preventDefault(); setPTT(false); });
 let CHARS = [];
 // the player's own custom look (character creator), remembered in this browser
 let myLook = (() => { try { return sanitizeLook(JSON.parse(localStorage.getItem('dhaoa.look'))); } catch { return null; } })();
@@ -229,6 +277,7 @@ function onMessage(m) {
     case 'corr': ctl.x = m.x; ctl.z = m.z; break;
     case 'ev': onEvent(m); break;
     case 'end': onEnd(m); break;
+    case 'v-offer': case 'v-answer': case 'v-ice': voice.handleSignal(m); break;
   }
 }
 
@@ -348,6 +397,7 @@ function startMatch(m, spectate) {
   G.match = m;
   ctl.cfg = { ...DEFAULT_CFG, ...m.cfg };
   G.roster = new Map(m.roster.map(r => [r.id, r.name]));
+  G.rosterBot = new Map(m.roster.map(r => [r.id, !!r.bot]));
   G.rosterChar = new Map(m.roster.map(r => [r.id, r.char]));
   G.rosterLook = new Map(m.roster.map(r => [r.id, r.look]));
   for (const c of new Set(m.roster.map(r => r.char))) chars.template(c).catch(() => {});
@@ -373,6 +423,7 @@ function startMatch(m, spectate) {
   if (!m.resumed && !spectate) center(G.role === 'hunter' ? 'আপনি শিকারি' : 'আপনি লুকানো খেলোয়াড়', G.role === 'hunter' ? 'লুকানোর সময় শেষ হলে সবাইকে খুঁজে ছুঁয়ে দিন' : `${mmss(m.phases[0].dur)} সময়ের মধ্যে ${m.area.bn}-এ লুকিয়ে পড়ুন`, 3500);
   sound.cue('phase');
   sound.musicMode('match'); // background music gets tenser in a match
+  voice.startMatch(G.id); // proximity voice chat opens with the match
   $('c').focus();
 }
 
@@ -524,6 +575,7 @@ function endMatchView() {
   if (G.me) { G.me.dispose(); G.me = null; }
   zoneView.hide(); toggleBig(false);
   $('hud').hidden = true; sound.heartbeat(0); sound.musicStop();
+  voice.stop(); sound.ambientStop(); // voice mesh + ambient beds close with the match
   if (tc) tc.show(false);
   $('rotate').hidden = true;
   $('vignette').style.opacity = 0; $('outside').style.opacity = 0;
@@ -587,6 +639,18 @@ world.scene.onBeforeRenderObservable.add(() => {
   const hunterWaiting = G.alive && G.role === 'hunter' && phase && phase.key === 'hide';
   ctl.frozen = hunterWaiting || bigOpen;
   ctl.update(dt);
+  // own footsteps: distance-based cadence (walk / run / sprint / crouch),
+  // quieter when crouched. Only while actually moving in play mode.
+  if (G.alive && ctl.mode === 'play' && ctl.speed > 0.5) {
+    const stepLen = ctl.crouch ? 0.55 : ctl.sprinting ? 1.05 : (ctl.walk || ctl.speed < 4.2) ? 0.7 : 0.85;
+    G.stepAcc = (G.stepAcc || 0) + ctl.speed * dt;
+    if (G.stepAcc >= stepLen) {
+      G.stepAcc -= stepLen;
+      const kind = ctl.crouch ? 'crouch' : ctl.sprinting ? 'run' : 'walk';
+      const vol = ctl.crouch ? 0.22 : ctl.sprinting ? 0.85 : (ctl.walk || ctl.speed < 4.2) ? 0.45 : 0.65;
+      sound.step(kind, G.surface || 'road', vol);
+    }
+  } else G.stepAcc = 0;
   if (G.me) {
     G.me.setVisible(G.alive);
     if (G.alive) G.me.pose(ctl.x, ctl.y, ctl.z, ctl.face, ctl.crouch, ctl.speed, dt);
@@ -614,6 +678,21 @@ world.scene.onBeforeRenderObservable.add(() => {
     const sp = p1.t > p0.t ? Math.hypot(p1.x - p0.x, p1.z - p0.z) / ((p1.t - p0.t) / 1000) : 0;
     a.setVisible(true);
     a.pose(x, y, z, p0.yaw + dyaw * k, p1.crouch, sp, dt);
+    // other players' footsteps, from snapshot motion (no extra network
+    // traffic): gain falls off with distance, silent past ~20 m. A Hunter's
+    // steps are louder and heavier, so a nearby Hunter is scary.
+    if (sp > 0.5) {
+      const d = Math.hypot(x - ctl.x, z - ctl.z);
+      if (d < 20) {
+        a.stepAcc = (a.stepAcc || 0) + sp * dt;
+        const sl = p1.crouch ? 0.55 : sp > 7 ? 1.05 : 0.85;
+        if (a.stepAcc >= sl) {
+          a.stepAcc -= sl;
+          const g = (1 - d / 20) * 0.75 * (a.role === 'hunter' ? 1.35 : 1);
+          sound.step(a.role === 'hunter' ? 'hunter' : (p1.crouch ? 'crouch' : 'walk'), G.surface || 'road', g);
+        }
+      } else a.stepAcc = 0;
+    } else a.stepAcc = 0;
     a.showTag(G.alive ? (a.role === 'hunter' ? 1 : 0) === myTeam : true);
   }
   // HUD
@@ -663,6 +742,22 @@ world.scene.onBeforeRenderObservable.add(() => {
     if (out && now - G.outsideCueAt > 1000) { G.outsideCueAt = now; sound.cue('hurt'); center('জোনের বাইরে!', `প্রতি সেকেন্ডে −${s.dps} HP · নীল দেয়ালের ভেতরে যান`, 1100); }
   }
   if (tick % 6 === 0) { drawMini(); updateLockHint(); if (tc) tc.sync(); }
+  // voice proximity (~4x/s): connect to nearby humans, drop far ones, set
+  // every peer's gain from distance. Bots never get voice (no mic).
+  if (tick % 15 === 0 && s) {
+    const peers = [];
+    for (const r of s.pl) {
+      if (r[0] === G.id || (G.rosterBot && G.rosterBot.get(r[0]))) continue;
+      peers.push({ id: r[0], x: r[1], z: r[3], hunter: !!r[5], name: (G.roster && G.roster.get(r[0])) || 'Player' });
+    }
+    voice.update(peers, { x: ctl.x, z: ctl.z });
+  }
+  // area ambience (~2x/s): sample the zone under the player and crossfade
+  // the beds. Skipped on low quality (a few nodes + one timer saved).
+  if (tick % 30 === 0) {
+    if (world.quality === 'low') sound.ambientStop();
+    else { sound.ambientStart(); const zm = zones.sample(ctl.x, ctl.z); G.surface = zm.surface; sound.ambientSet(zm); }
+  }
   // character LOD: remote players further than ~40 m (25 m on low quality)
   // lose their creator accessories until they come closer — cheaper on phones.
   if (tick % 30 === 0 && G.match) {

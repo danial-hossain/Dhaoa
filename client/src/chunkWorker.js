@@ -172,6 +172,9 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
   const ring=treeRing(t);const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
   for(let i=0;i<ring.length;i+=2){coll.push(ring[i],ring[i+1]);x0=Math.min(x0,ring[i]);x1=Math.max(x1,ring[i]);z0=Math.min(z0,ring[i+1]);z1=Math.max(z1,ring[i+1]);}
   cb.push(st,coll.length,x0,z0,x1,z1);}
+ // tea-stall positions (for the market-murmur ambience zone): stalls only,
+ // so the main thread never has to re-run the prop generator.
+ const stalls=[];for(const p of pr.props)if(p.t===PROP.stall)stalls.push(p.x,p.z);
  for(const p of pr.props){drawProp(g,p,decor);const ring=propRing(p);const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
   for(let i=0;i<ring.length;i+=2){coll.push(ring[i],ring[i+1]);x0=Math.min(x0,ring[i]);x1=Math.max(x1,ring[i]);z0=Math.min(z0,ring[i+1]);z1=Math.max(z1,ring[i+1]);}
   cb.push(st,coll.length,x0,z0,x1,z1);}
@@ -179,11 +182,11 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
  for(const b of pr.banners)drawBanner(g,b);
  }
  return{p:new Float32Array(g.p),n:new Float32Array(g.n),c:new Float32Array(g.c),u:new Float32Array(g.u),k:new Float32Array(g.k),i:new Uint32Array(g.i),
-  t:new Float32Array(rain),tp:new Float32Array(palm),coll:new Float32Array(coll),cb:new Float32Array(cb),nb:(d&&d.b||[]).length};}
+  t:new Float32Array(rain),tp:new Float32Array(palm),st:new Float32Array(stalls),coll:new Float32Array(coll),cb:new Float32Array(cb),nb:(d&&d.b||[]).length};}
 let busy=false;const q=[];
 onmessage=e=>{const m=e.data;if(m.type==='init'){BASE=m.base;return;}if(m.type==='build'){q.push(m);pump();}};
 async function pump(){if(busy)return;busy=true;while(q.length){const m=q.shift();
  const pk=await getPack(Math.floor(m.cx/m.P),Math.floor(m.cy/m.P));const d=pk[m.cx+'_'+m.cy];
  const r=build(m.cx,m.cy,d,m.C,m.q);
- postMessage({type:'chunk',cx:m.cx,cy:m.cy,r},[r.p.buffer,r.n.buffer,r.c.buffer,r.u.buffer,r.k.buffer,r.i.buffer,r.t.buffer,r.tp.buffer,r.coll.buffer,r.cb.buffer]);}
+ postMessage({type:'chunk',cx:m.cx,cy:m.cy,r},[r.p.buffer,r.n.buffer,r.c.buffer,r.u.buffer,r.k.buffer,r.i.buffer,r.t.buffer,r.tp.buffer,r.st.buffer,r.coll.buffer,r.cb.buffer]);}
  busy=false;}

@@ -353,7 +353,9 @@ export class World {
         for (let gz = Math.floor(cb[i + 3] / 25); gz <= Math.floor(cb[i + 5] / 25); gz++) {
           const gk = gx + ',' + gz; let a = grid.get(gk); if (!a) grid.set(gk, a = []); a.push(i);
         }
-    this.loaded.set(key, { mesh, tm, tm2, coll: r.coll, cb, grid });
+    // tree / palm / stall positions are kept (as transferred Float32Arrays)
+    // for the ambience zone sampler — no geometry is duplicated.
+    this.loaded.set(key, { mesh, tm, tm2, coll: r.coll, cb, grid, stalls: r.st, trees: r.t, palms: r.tp });
   }
 
   blocked(x, z) {

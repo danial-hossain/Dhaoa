@@ -1,0 +1,249 @@
+// Proximity voice chat: a WebRTC mesh between players in the same match,
+// PUBG-style — you hear nearby players, and they fade out with distance.
+// Signalling rides the existing WebSocket (v-offer / v-answer / v-ice,
+// relayed by the server, which overwrites `from` — never trust the client).
+// Audio itself is peer-to-peer only: the server never hears it. One public
+// STUN server, no TURN, no signup, no keys, no extra service.
+// Remote audio goes through the Sound master gain, so the game's mute
+// button silences voice too, and tab-hide suspends the whole AudioContext.
+// Mesh safety: only players within 45 m get a connection (dropped past
+// 60 m), at most 12 peers, and ICE candidates are batched (250 ms) so the
+// signalling never floods the server's rate limiter.
+const STUN = 'stun:stun.l.google.com:19302';
+const CONNECT_D = 45;  // start connecting to a peer this close
+const DROP_D = 60;     // drop the connection beyond this
+const HEAR_D = 30;     // voice fades to silence at this distance
+const FULL_D = 5;      // full volume inside this distance
+const MAX_PEERS = 12;
+
+export class VoiceChat {
+  constructor(sound, send) {
+    this.sound = sound; this.send = send;
+    this.myId = null;
+    this.mic = null;       // MediaStream (kept across matches; nothing is sent without peers)
+    this.micMuted = false; // persisted by the caller in localStorage
+    this.talking = false;  // push-to-talk held
+    this.peers = new Map(); // id -> { pc, gain, analyser, name, dist, speaking, makingOffer }
+    this.onSpeaking = null; // fn([{ id, name }]) when the speaking set changes
+    this._iceQueue = new Map(); // id -> [candidate strings]
+    this._iceTimer = null;
+    this._speakTimer = null;
+    this._speakSet = new Set();
+  }
+
+  get live() { return !!this.mic && !this.micMuted; }
+
+  // Ask for the microphone (must be called from a user gesture). Returns
+  // true on success; false when denied/unavailable — the game keeps working
+  // with voice off, and the caller toasts in Bangla.
+  async enableMic() {
+    if (this.mic) { this.micMuted = false; this._applyMic(); return true; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+    try {
+      this.mic = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch { this.mic = null; return false; }
+    this.micMuted = false;
+    this._applyMic();
+    // add the track to every live peer connection (renegotiate where needed)
+    for (const p of this.peers.values()) this._addMicTo(p);
+    return true;
+  }
+
+  setMicMuted(m) {
+    this.micMuted = !!m;
+    this._applyMic();
+  }
+
+  // push-to-talk: the mic track is only live while held (and not muted)
+  setTalking(on) {
+    this.talking = !!on;
+    this._applyMic();
+  }
+
+  _applyMic() {
+    if (!this.mic) return;
+    const live = this.live && this.talking;
+    for (const t of this.mic.getAudioTracks()) t.enabled = live;
+  }
+
+  _addMicTo(peer) {
+    if (!this.mic || !peer.pc) return;
+    const pc = peer.pc;
+    if (pc.getSenders().some(s => s.track && s.track.kind === 'audio')) return;
+    try { pc.addTrack(this.mic.getAudioTracks()[0], this.mic); } catch {}
+    this._renegotiate(peer);
+  }
+
+  // (Re)negotiate an offer for this peer. Called by the lower id (the
+  // polite side) and on mic-enable; glare is resolved in handleSignal.
+  async _renegotiate(peer) {
+    if (!peer || !peer.pc) return;
+    const pc = peer.pc;
+    if (pc.signalingState !== 'stable' || peer.makingOffer) return;
+    peer.makingOffer = true;
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      this.send({ t: 'v-offer', to: peer.id, sdp: pc.localDescription.sdp });
+    } catch {} finally { peer.makingOffer = false; }
+  }
+
+  startMatch(myId) {
+    this.stopPeers();
+    this.myId = myId;
+    this.talking = false;
+    this._applyMic();
+    if (!this._speakTimer) this._speakTimer = setInterval(() => this._checkSpeaking(), 250);
+  }
+
+  // peers: [{ id, x, z, hunter, name }] (alive humans from the snapshot);
+  // me: { x, z }. Connects to the nearest in-range peers, drops far ones,
+  // and sets every peer's gain from distance — called ~4x/s by the frame loop.
+  update(peers, me) {
+    if (this.myId == null) return;
+    const seen = new Set();
+    const near = peers
+      .filter(p => p.id !== this.myId)
+      .map(p => ({ ...p, d: Math.hypot(p.x - me.x, p.z - me.z) }))
+      .sort((a, b) => a.d - b.d);
+    for (const p of near) {
+      seen.add(p.id);
+      let peer = this.peers.get(p.id);
+      if (!peer && p.d <= CONNECT_D && this.peers.size < MAX_PEERS) {
+        peer = this._ensurePeer(p.id, p.name);
+        // the lower id initiates (deterministic — no double offers)
+        if (peer && this.myId < p.id) this._renegotiate(peer);
+      }
+      if (peer) {
+        peer.dist = p.d;
+        const g = p.d <= FULL_D ? 1 : p.d >= HEAR_D ? 0 : 1 - (p.d - FULL_D) / (HEAR_D - FULL_D);
+        if (peer.gain && this.sound.ctx) peer.gain.gain.setTargetAtTime(g * 0.9, this.sound.ctx.currentTime, 0.2);
+      }
+    }
+    for (const [id, peer] of this.peers) {
+      if (!seen.has(id) || (peer.dist != null && peer.dist > DROP_D)) this._closePeer(id);
+    }
+  }
+
+  _ensurePeer(id, name) {
+    let peer = this.peers.get(id);
+    if (peer) { if (name) peer.name = name; return peer; }
+    if (typeof RTCPeerConnection === 'undefined') return null;
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: STUN }] });
+    peer = { id, pc, gain: null, analyser: null, name: name || 'Player', dist: null, speaking: false, makingOffer: false };
+    pc.onicecandidate = e => {
+      if (!e.candidate || !e.candidate.candidate) return;
+      let q = this._iceQueue.get(id); if (!q) this._iceQueue.set(id, q = []);
+      q.push(e.candidate.candidate);
+      if (!this._iceTimer) this._iceTimer = setInterval(() => this._flushIce(), 250);
+    };
+    pc.ontrack = e => this._wireRemote(peer, e.streams[0]);
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') this._closePeer(id); };
+    this.peers.set(id, peer);
+    this._addMicTo(peer);
+    return peer;
+  }
+
+  _wireRemote(peer, stream) {
+    const ctx = this.sound.ctx;
+    if (!ctx || !stream) return;
+    try {
+      const src = ctx.createMediaStreamSource(stream);
+      const gain = ctx.createGain(); gain.gain.value = 0;
+      const an = ctx.createAnalyser(); an.fftSize = 512;
+      src.connect(gain); gain.connect(an); an.connect(this.sound.master);
+      peer.gain = gain; peer.analyser = an; peer._src = src;
+    } catch {}
+  }
+
+  _flushIce() {
+    let empty = true;
+    for (const [id, q] of this._iceQueue) {
+      if (!q.length) continue;
+      empty = false;
+      this.send({ t: 'v-ice', to: id, cands: q.splice(0, q.length) });
+    }
+    if (empty && this._iceTimer) { clearInterval(this._iceTimer); this._iceTimer = null; }
+  }
+
+  async handleSignal(m) {
+    if (this.myId == null || m.from == null || m.from === this.myId) return;
+    try {
+      if (m.t === 'v-offer') {
+        if (typeof m.sdp !== 'string') return;
+        const peer = this._ensurePeer(m.from);
+        if (!peer) return;
+        const pc = peer.pc;
+        // glare: both sides offered at once. The lower id is polite and
+        // rolls back; the higher id ignores the colliding offer.
+        if (pc.signalingState !== 'stable' && peer.makingOffer) {
+          if (this.myId > m.from) return; // impolite: ignore
+          try { await pc.setLocalDescription({ type: 'rollback' }); } catch {}
+        }
+        await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+        this._addMicTo(peer);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        this.send({ t: 'v-answer', to: m.from, sdp: pc.localDescription.sdp });
+      } else if (m.t === 'v-answer') {
+        const peer = this.peers.get(m.from);
+        if (!peer || typeof m.sdp !== 'string') return;
+        if (peer.pc.signalingState === 'have-local-offer') await peer.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
+      } else if (m.t === 'v-ice') {
+        const peer = this.peers.get(m.from);
+        if (!peer || !Array.isArray(m.cands)) return;
+        for (const c of m.cands) {
+          if (typeof c !== 'string') continue;
+          try { await peer.pc.addIceCandidate({ candidate: c, sdpMid: '', sdpMLineIndex: 0 }); } catch {}
+        }
+      }
+    } catch {}
+  }
+
+  _checkSpeaking() {
+    if (!this.sound.ctx) return;
+    const buf = new Uint8Array(256);
+    let changed = false;
+    for (const peer of this.peers.values()) {
+      if (!peer.analyser) continue;
+      peer.analyser.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+      const rms = Math.sqrt(sum / buf.length);
+      const speaking = rms > 0.03;
+      if (speaking !== peer.speaking) { peer.speaking = speaking; changed = true; }
+    }
+    if (changed && this.onSpeaking) {
+      const list = [...this.peers.values()].filter(p => p.speaking).map(p => ({ id: p.id, name: p.name }));
+      this.onSpeaking(list);
+    }
+  }
+
+  _closePeer(id) {
+    const peer = this.peers.get(id);
+    if (!peer) return;
+    this.peers.delete(id);
+    try { peer.pc.close(); } catch {}
+    try { peer._src && peer._src.disconnect(); peer.gain && peer.gain.disconnect(); peer.analyser && peer.analyser.disconnect(); } catch {}
+    if (peer.speaking && this.onSpeaking) this.onSpeaking([...this.peers.values()].filter(p => p.speaking).map(p => ({ id: p.id, name: p.name })));
+  }
+
+  stopPeers() {
+    for (const id of [...this.peers.keys()]) this._closePeer(id);
+    if (this._iceTimer) { clearInterval(this._iceTimer); this._iceTimer = null; }
+    this._iceQueue.clear();
+  }
+
+  // End of match: drop every peer connection (the mic stream itself stays
+  // — nothing is transmitted without peers — so the next match can reuse it).
+  stop() {
+    this.stopPeers();
+    this.talking = false;
+    this._applyMic();
+    if (this._speakTimer) { clearInterval(this._speakTimer); this._speakTimer = null; }
+    this._speakSet.clear();
+    this.myId = null;
+  }
+}

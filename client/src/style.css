@@ -97,6 +97,9 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #teams b { font-size: 22px; margin-left: 4px; font-weight: 800; }
 #teams small { color: var(--dim); margin-left: 3px; }
 #teams .hunt b { color: #ff7a6b; } #teams .hide b { color: #7cc4ff; }
+#teams button.on { background: rgba(255,197,61,.85); color: #1a1205; border-color: #ffe39a; }
+#speaking { color: var(--gold); font-size: 13px; white-space: nowrap; }
+#speaking b { font-size: 13px; margin: 0; color: var(--gold); }
 #feed { position: fixed; top: 76px; right: 14px; display: grid; gap: 6px; justify-items: end; max-width: 44vw; }
 #feed div { background: var(--glass); border: 1px solid var(--line); padding: 6px 12px; border-radius: 10px; font-size: 14px; animation: fin .25s ease-out; }
 #feed div.red { border-left: 4px solid var(--red); } #feed div.blue { border-left: 4px solid var(--blue); } #feed div.yel { border-left: 4px solid var(--gold); }
@@ -209,6 +212,9 @@ tr.me td { font-weight: 700; color: var(--gold); }
 #tjump { grid-area: jump; width: 76px; height: 76px; margin: -6px 0 0 -6px; background: rgba(229,57,47,.75); border-color: rgba(255,160,150,.6); }
 #tsprint { grid-area: sprint; } #tcrouch { grid-area: crouch; } #tmap { grid-area: map; }
 .tbtns button.on { background: rgba(255,197,61,.85); color: #1a1205; border-color: #ffe39a; }
+/* push-to-talk: hold to speak (voice chat). Sits above the action buttons so the thumb reaches it. */
+#tmic { position: fixed; right: calc(96px + env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom)); width: 68px; height: 68px; min-height: 0; padding: 0; border-radius: 50%; font-size: 26px; background: rgba(13,16,22,.62); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(6px); touch-action: none; -webkit-user-select: none; user-select: none; pointer-events: auto; }
+#tmic.on { background: rgba(255,197,61,.9); border-color: #ffe39a; }
 #bmapclose { position: fixed; top: 12px; right: 12px; z-index: 16; background: rgba(13,16,22,.8); }
 #rotate { position: fixed; inset: 0; z-index: 35; display: grid; place-items: center; background: rgba(8,10,14,.92); text-align: center; padding: 24px; }
 #rotate b { display: block; font-size: 24px; margin-bottom: 6px; } #rotate p { color: var(--dim); margin: 0 0 16px; }

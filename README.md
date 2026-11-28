@@ -44,9 +44,18 @@ Bots run on the server and follow exactly the same rules as people: the same spe
 | V | toggle walk / run |
 | C | crouch (toggle) |
 | Space | jump |
+| T (hold) | push-to-talk voice chat (nearby players hear you) |
 | Mouse | look (click the game to lock the mouse, Esc to release) |
 | Mouse wheel | camera distance |
 | M | full map with the current and next zone |
+
+### Voice chat, ambient sounds & footsteps
+
+All sound is synthesised in the browser (WebAudio) — no audio files. The **সাউন্ড** button silences everything (music, heartbeat, cues, voice, ambience, footsteps) and the choice is remembered.
+
+- **Voice chat (PUBG-style, proximity):** inside a match, hold **T** (desktop) or hold the 🎙 button (phone) to talk. Only players within ~30 m hear you, louder when close; the mic button in the HUD (**মাইক**) turns the mic on/off and remembers the choice. The browser asks for microphone permission once — if you refuse, voice stays off and the game plays on. Voice is peer-to-peer (WebRTC mesh, one public STUN server, no TURN, no extra service); the game server only relays the connection setup messages, never the audio. The speaking player's name shows in the HUD. Bots have no voice. Eliminated players cannot talk to the living (no ghosting).
+- **Area-wise ambience:** the map sounds different as you move — traffic hum near main roads, market murmur near bazaars and tea stalls, birdsong near parks and trees, water shimmer near ponds and rivers, and a faint wind bed everywhere. Crossfades smoothly between areas; skipped on low graphics.
+- **Footsteps:** your own steps follow your real movement (walk / run / sprint / crouch, quieter when crouched, softer on grass). Other players' steps are computed from the snapshots already streaming at 15 Hz — no extra network traffic — and fade out past ~20 m. A Hunter's steps are louder and heavier, so a nearby Hunter is scary.
 
 ## Graphics
 
@@ -136,12 +145,15 @@ client/            Vite + Babylon.js browser client
   src/avatars.js     player avatars, team name tags, capture bursts
   public/characters/ character models, characters.json (21-character roster)
   src/zone.js        blue zone wall, white next-zone ring
-  src/audio.js       synthesised heartbeat, event sounds and background music (WebAudio, no audio files)
+  src/audio.js       synthesised heartbeat, event sounds, background music, ambience + footsteps (WebAudio, no audio files)
+  src/voice.js       proximity voice chat (WebRTC mesh, signalling over the game socket)
+  src/ambience.js    area-wise sound zones sampled from the overview + loaded chunks
   src/main.js        lobby, HUD, minimap/big map, networking, results
   public/map/        Dhaka map data (OpenStreetMap, 462k buildings), 80 packs + overview
 server/            Node.js (express + ws), single process
   index.js           HTTP + WebSocket, rooms, quick play, reconnect
-  room.js            server-authoritative rules: phases, roles, 25% cap, capture, zone, victory, quick-play auto start
+  room.js            server-authoritative rules: phases, roles, 25% cap, capture, zone, victory, quick-play auto start, voice-signal relay
+  anticheat.js       per-type rate limits, move validation, violation tracking, voice-signal validation
   bots.js            bot players (street-graph navigation, hider / hunter behaviour)
   world.js           server-side building collision, street spawn points, street graph + A*
   config.js          modes, timelines and balance values
