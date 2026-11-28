@@ -335,6 +335,7 @@ function onSnap(s) {
 
 function onEvent(e) {
   const mine = e.id === G.id;
+  const avatarOf = id => (id === G.id ? G.me : G.avatars.get(id));
   switch (e.k) {
     case 'phase':
       if (e.first) break;
@@ -347,13 +348,27 @@ function onEvent(e) {
     case 'convert': {
       feed(`${e.byName} ধরেছে ${e.name}-কে → এখন শিকারি (${e.hunters}/${e.cap})`, 'red');
       const a = G.avatars.get(e.id); if (a) burst(world.scene, a.root.position.x, a.root.position.z, '#e2453c');
+      // the catch kick: Hunter kicks, caught player stumbles (visual only, ~0.9s)
+      const hunter = avatarOf(e.by); if (hunter) hunter.kick();
+      const victim = avatarOf(e.id); if (victim) victim.stumble();
       if (e.by === G.id) { center('ধরেছেন!', `${e.name} এখন আপনার দলে`, 1800); sound.cue('capture'); } else if (!mine) sound.cue('infect');
       break;
     }
     case 'elim': {
       const txt = e.cause === 'captured' ? `${e.byName} ধরেছে ${e.name}-কে · শিকারি পূর্ণ, তাই বাদ` : e.cause === 'zone' ? `${e.name} জোনের বাইরে বাদ পড়েছে` : `${e.name} চলে গেছে`;
       feed(txt, e.cause === 'zone' ? 'blue' : 'red');
-      const a = G.avatars.get(e.id); if (a) { burst(world.scene, a.root.position.x, a.root.position.z, '#ffffff'); a.setVisible(false); }
+      const a = avatarOf(e.id);
+      if (a) {
+        burst(world.scene, a.root.position.x, a.root.position.z, '#ffffff');
+        if (e.cause === 'captured' && e.by) {
+          // caught by a Hunter: play the kick first, hide the victim after it
+          const hunter = avatarOf(e.by); if (hunter) hunter.kick();
+          a.stumble();
+          setTimeout(() => { const cur = avatarOf(e.id); if (cur === a) cur.setVisible(false); }, 900);
+        } else {
+          a.setVisible(false);
+        }
+      }
       if (e.by === G.id) { center('ধরেছেন!', `${e.name} বাদ পড়েছে`, 1800); sound.cue('capture'); } else if (!mine) sound.cue('elim');
       break;
     }

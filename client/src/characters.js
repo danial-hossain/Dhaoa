@@ -130,11 +130,12 @@ export class CharacterInstance {
     this.scene = scene; this.root = holder; this.meshes = meshes; this.anims = anims; this.def = def;
     this.body = body; this.bones = bones || {}; this.baseY = body ? body.position.y : 0;
     this.crouchW = 0;
+    this.kickT = -1; this.stumbleT = -1; // one-shot catch animation timers (-1 = idle)
     // leg lengths (rest pose) for the hip drop
     const len = (a, b) => (a && b ? Vector3.Distance(a.getAbsolutePosition(), b.getAbsolutePosition()) : 0.42);
     this.thigh = len(this.bones.lUp, this.bones.lLeg) || 0.42;
     this.shin = len(this.bones.lLeg, this.bones.lFoot) || 0.42;
-    this.afterAnim = scene.onAfterAnimationsObservable.add(() => this.#applyCrouch());
+    this.afterAnim = scene.onAfterAnimationsObservable.add(() => this.#applyProcedural());
     this.weights = Object.fromEntries(Object.keys(anims).map(k => [k, k === 'idle' ? 1 : 0]));
     if (anims.idle) anims.idle.weight = 1;
     this.role = null;
@@ -174,24 +175,57 @@ export class CharacterInstance {
     this.crouchW += ((crouch ? 1 : 0) - this.crouchW) * Math.min(1, dt * 10);
   }
 
-  // procedural crouch layered over the current animation: bend knees, lower hips, lean forward
-  #applyCrouch() {
+  // one-shot catch animation (~0.9s): the Hunter kicks, the caught player
+  // stumbles. Timers run in the after-animations hook (not in animate()), so
+  // the kick still plays for a player whose snapshots have stopped, e.g. an
+  // eliminated victim. The Mixamo models have no kick clip, so this is
+  // procedural — the same bone-bending the crouch uses, layered over the
+  // current animation. Visual only: it never changes roles, speed or rules.
+  kick() { this.kickT = 0; }
+  stumble() { this.stumbleT = 0; }
+
+  // procedural poses layered over the current animation: crouch (bend knees,
+  // lower hips, lean forward), Hunter kick (right leg swings forward/up) and
+  // victim stumble (torso lurches forward with a small hop). Every assignment
+  // below is absolute each frame, so each effect eases back to neutral alone.
+  #applyProcedural() {
     const w = this.crouchW, b = this.bones;
     if (!this.body) return;
-    if (w < 0.01) { this.body.position.y = this.baseY; return; }
+    const dt = Math.min(0.05, this.scene.getEngine().getDeltaTime() / 1000);
+    if (this.kickT >= 0) { this.kickT += dt; if (this.kickT > 0.9) this.kickT = -1; }
+    if (this.stumbleT >= 0) { this.stumbleT += dt; if (this.stumbleT > 0.9) this.stumbleT = -1; }
+    const kEnv = this.kickT < 0 ? 0 : Math.sin(Math.PI * Math.min(1, this.kickT / 0.9));
+    const sEnv = this.stumbleT < 0 ? 0 : Math.sin(Math.PI * Math.min(1, this.stumbleT / 0.9));
+    if (w < 0.01 && kEnv === 0 && sEnv === 0) {
+      this.body.position.y = this.baseY; this.body.position.z = 0;
+      return;
+    }
     const a = 0.95 * w;            // thigh forward (~55 degrees)
     const kb = 1.65 * w;           // knee bend (~95 degrees)
     const lean = 0.5 * w;          // torso lean forward
     this.root.computeWorldMatrix(true);
     const right = Vector3.TransformNormal(Vector3.Right(), this.root.getWorldMatrix()).normalize();
-    this.body.position.y = this.baseY - (this.thigh * (1 - Math.cos(a)) + this.shin * (1 - Math.cos(kb - a)));
+    // hips: crouch drops them, the kick/stumble add a small hop
+    this.body.position.y = this.baseY - (this.thigh * (1 - Math.cos(a)) + this.shin * (1 - Math.cos(kb - a)))
+      + 0.06 * kEnv + 0.12 * sEnv;
+    // victim lurches forward (local +z is the facing direction)
+    this.body.position.z = 0.22 * sEnv;
     this.body.computeWorldMatrix(true);
     for (const n of this.body.getChildTransformNodes(false)) n.computeWorldMatrix(true);
-    bendWorld(b.lUp, right, -a); bendWorld(b.lLeg, right, kb);
-    bendWorld(b.rUp, right, -a); bendWorld(b.rLeg, right, kb);
-    // keep feet flat
-    bendWorld(b.lFoot, right, -(kb - a)); bendWorld(b.rFoot, right, -(kb - a));
-    bendWorld(b.spine, right, lean * 0.6); bendWorld(b.spine1, right, lean * 0.4);
+    if (w >= 0.01) {
+      bendWorld(b.lUp, right, -a); bendWorld(b.lLeg, right, kb);
+      bendWorld(b.rUp, right, -a); bendWorld(b.rLeg, right, kb);
+      // keep feet flat
+      bendWorld(b.lFoot, right, -(kb - a)); bendWorld(b.rFoot, right, -(kb - a));
+    }
+    if (kEnv > 0) {
+      // Hunter's kick: right thigh swings forward/up, knee mostly straight,
+      // toe points down — a playful kick to the caught player's backside.
+      bendWorld(b.rUp, right, -1.05 * kEnv); bendWorld(b.rLeg, right, 0.55 * kEnv);
+      bendWorld(b.rFoot, right, 0.5 * kEnv);
+    }
+    bendWorld(b.spine, right, lean * 0.6 + 0.22 * kEnv + 0.5 * sEnv);
+    bendWorld(b.spine1, right, lean * 0.4 + 0.12 * kEnv + 0.3 * sEnv);
   }
 
   dispose() {

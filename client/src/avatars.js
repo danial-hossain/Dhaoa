@@ -133,6 +133,10 @@ export class PlayerAvatar {
     }).catch(e => console.warn('character load failed', e));
   }
   setRole(role) { this.role = role; if (this.inst) this.inst.setRole(role); }
+  // one-shot catch animation (see CharacterInstance): Hunter kicks, victim
+  // stumbles. No-op until the character model has finished loading.
+  kick() { if (this.inst) this.inst.kick(); }
+  stumble() { if (this.inst) this.inst.stumble(); }
   showTag(on) { Avatar.prototype.showTag.call(this, on); }
   pose(x, y, z, yaw, crouch, speed, dt) {
     this.root.position.set(x, y, z);
