@@ -26,13 +26,14 @@ function flatPoly(g,outer,holes,ox,oz,y,col){
  const tri=earcut(pts,hi.length?hi:null,2);if(!tri.length)return;const s=g.v;
  for(let i=0;i<pts.length;i+=2)vert(g,ox+pts[i],y,oz+pts[i+1],0,1,0,col,1,-1,0,0,0);
  for(let i=0;i<tri.length;i++)g.i.push(s+tri[i]);}
-function walls(g,ring,ox,oz,h,col,kp,seed){let u=0;const n=ring.length/2;
+function walls(g,ring,ox,oz,y0,y1,col,kp,seed){let u=0;const n=ring.length/2;
  for(let i=0;i<n;i++){const j=(i+1)%n;const ax=ox+ring[2*i]/10,az=oz+ring[2*i+1]/10,bx=ox+ring[2*j]/10,bz=oz+ring[2*j+1]/10;
   const dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz);if(L<.01)continue;const nx=dz/L,nz=-dx/L;
-  quad(g,ax,0,az,bx,0,bz,bx,h,bz,ax,h,az,nx,0,nz,col,u,0,u+L,h,1,kp,seed);u+=L;}}
+  quad(g,ax,y0,az,bx,y0,bz,bx,y1,bz,ax,y1,az,nx,0,nz,col,u,y0,u+L,y1,1,kp,seed);u+=L;}}
 function box(g,x,z,w,y0,y1,col){const a=w/2;
  const s=[[x-a,z-a,x+a,z-a,0,-1],[x+a,z-a,x+a,z+a,1,0],[x+a,z+a,x-a,z+a,0,1],[x-a,z+a,x-a,z-a,-1,0]];
- for(const q of s)quad(g,q[0],y0,q[1],q[2],y0,q[3],q[2],y1,q[3],q[0],y1,q[1],q[4],0,q[5],col,-1,0,-1,0,0,0);}
+ for(const q of s)quad(g,q[0],y0,q[1],q[2],y0,q[3],q[2],y1,q[3],q[0],y1,q[1],q[4],0,q[5],col,-1,0,-1,0,0,0);
+ quad(g,x-a,y1,z-a,x+a,y1,z-a,x+a,y1,z+a,x-a,y1,z+a,0,1,0,col,-1,0,-1,0,0,0);} // top cap (was open: hollow from above)
 function ribbon(g,line,ox,oz,hw,y,col,cls,elev){const P=[];for(let i=0;i<line.length;i+=2)P.push([ox+line[i]/10,oz+line[i+1]/10]);
  const n=P.length;if(n<2)return;const N=[];
  for(let i=0;i<n;i++){let ax=0,az=0;
@@ -134,36 +135,79 @@ function drawBanner(g,b){const r=mulb(b.c);
  obox(g,b.x,b.z,b.yaw,0,5.85,0,b.w,.22,.09,sh(col,.55));}
 function mulb(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}
 
+// ---------- building structure helpers ----------
+// centroid of a ring (chunk-local 0.1 m coords)
+function ringCentroid(rg){let x=0,z=0;for(let i=0;i<rg.length;i+=2){x+=rg[i];z+=rg[i+1];}const n=rg.length/2;return[x/n,z/n];}
+// ring scaled toward its centroid (stepped tower tops)
+function scaleRing(rg,f){const[cx,cz]=ringCentroid(rg);const o=[];for(let i=0;i<rg.length;i+=2){o.push(cx+(rg[i]-cx)*f,cz+(rg[i+1]-cz)*f);}return o;}
+// is every vertex and edge midpoint of `inner` strictly inside `outer`?
+function ringInside(inner,outer){for(let i=0;i<inner.length;i+=2){if(!pip(inner[i],inner[i+1],outer))return false;
+ const j=(i+2)%inner.length;if(!pip((inner[i]+inner[j])/2,(inner[i+1]+inner[j+1])/2,outer))return false;}return true;}
+// shortest edge of a ring, in metres
+function minEdge(rg){let m=1e9;for(let i=0,j=rg.length-2;i<rg.length;j=i,i+=2){m=Math.min(m,Math.hypot(rg[i]-rg[j],rg[i+1]-rg[j+1])/10);}return m;}
+function ringBBox(rg){let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;for(let i=0;i<rg.length;i+=2){x0=Math.min(x0,rg[i]);x1=Math.max(x1,rg[i]);z0=Math.min(z0,rg[i+1]);z1=Math.max(z1,rg[i+1]);}return[x0,z0,x1,z1];}
+
 function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
  // decoration density by quality: low skips banners, cross-cables and roof tanks;
  // collision props and trees are never reduced (the server blocks the same spots).
  const decor=q==='low'?0:q==='medium'?0.6:1;
  quad(g,ox,0,oz,ox+C,0,oz,ox+C,0,oz+C,ox,0,oz+C,0,1,0,[.76,.73,.66],-1,0,-1,0,0,0);
- const rain=[];const palm=[];const coll=[];const cb=[];
+ const rain=[];const palm=[];const coll=[];const cb=[];const stalls=[];
  if(d){
  for(const r of d.g||[]){const k=r[0];flatPoly(g,r[1],r[2],ox,oz,GY[k],GCOL[k]);}
  for(const r of d.r||[]){const cls=r[0];ribbon(g,r[3],ox,oz,r[1]/20,RY[cls],RCOL[cls],cls,r[2]/10);}
  for(const r of d.l||[]){const metro=r[0]===1,el=r[1]===1;ribbon(g,r[2],ox,oz,metro&&el?4.5:2,metro&&el?.5:.07,metro&&el?[.78,.77,.74]:[.45,.42,.38],9,el?11:0);}
  let bi=0;
+ const seenRings=new Set(); // the pack lists a few buildings twice; drawing one twice z-fights
  for(const b of d.b||[]){bi++;const h=b[0]/10,t=b[1];const pal=PAL[t]||PAL[0];const s=(cx*7919+cy*104729+bi*2654435761)|0;
+  const ringKey=b[2].join(',');if(seenRings.has(ringKey))continue;seenRings.add(ringKey);
   const base=pal[Math.floor(rnd(s)*pal.length)];const sh=.9+rnd(s*5)*.14;const col=[base[0]*sh,base[1]*sh,base[2]*sh];
   const kp=(t===6||t===9)?0:h;
   const bseed=rnd(s*101); // per-building seed, carried in wall vertex alpha for the city shader
-  walls(g,b[2],ox,oz,h,col,kp,bseed);if(b[3])for(const hr of b[3])walls(g,hr,ox,oz,h,col,kp,bseed);
+  const glass=t===6||t===9;
   const rf=t===6?(rnd(s*9)<.5?[.52,.44,.38]:[.42,.52,.6]):[.64*sh,.62*sh,.58*sh];
-  flatPoly(g,b[2],b[3],ox,oz,h,rf);
-  if(t!==6&&h>9&&rnd(s*13)<.55){let mx=0,mz=0;const rg=b[2];for(let i=0;i<rg.length;i+=2){mx+=rg[i];mz+=rg[i+1];}mx/=rg.length/2;mz/=rg.length/2;
-   if(pip(mx,mz,rg))box(g,ox+mx/10,oz+mz/10,2.2,h,h+1.8,rnd(s*17)<.6?[.2,.22,.25]:[.85,.85,.82]);}
+  // stepped massing for tall blocks (not glass, no courtyard): the top one or
+  // two storeys step back onto a podium, so tall buildings stop reading as
+  // flat extruded slabs. The podium footprint is the collision footprint.
+  let tower=null,podiumH=h;
+  if(!glass&&!b[3]&&h>=21&&decor>0&&rnd(s*41)<0.75){
+   const bb=ringBBox(b[2]);
+   if(Math.min(bb[2]-bb[0],bb[3]-bb[1])>=80){ // footprint at least 8 m across
+    const cand=scaleRing(b[2],0.7+0.08*rnd(s*43));
+    if(minEdge(cand)>=1&&ringInside(cand,b[2])){tower=cand;podiumH=h-(h>=30?9.6:6.4);}
+   }
+  }
+  const pcol=[col[0]*0.7,col[1]*0.7,col[2]*0.7]; // parapet: same facade, one shade darker
+  if(tower){
+   walls(g,b[2],ox,oz,0,podiumH,col,podiumH,bseed);
+   flatPoly(g,b[2],[tower],ox,oz,podiumH,rf);
+   walls(g,tower,ox,oz,podiumH,h,col,h,bseed);
+   flatPoly(g,tower,null,ox,oz,h,rf);
+   walls(g,b[2],ox,oz,podiumH,podiumH+0.9,pcol,podiumH+0.9,bseed); // podium parapet
+   walls(g,tower,ox,oz,h,h+0.9,pcol,h+0.9,bseed); // tower parapet
+  }else{
+   walls(g,b[2],ox,oz,0,h,col,kp,bseed);if(b[3])for(const hr of b[3])walls(g,hr,ox,oz,0,h,col,kp,bseed);
+   flatPoly(g,b[2],b[3],ox,oz,h,rf);
+   if(!glass&&decor>0)walls(g,b[2],ox,oz,h,h+0.9,pcol,h+0.9,bseed); // parapet: real roof edge
+  }
+  // roof furniture sits on the roof surface actually under it: the tower roof
+  // when stepped and inside the tower, else the main roof; never over a void.
+  const roofAt=(x,z)=>{
+   if(tower){if(pip(x,z,tower))return h;if(pip(x,z,b[2]))return podiumH;return -1;}
+   if(b[3])for(const hr of b[3])if(pip(x,z,hr))return -1;
+   return pip(x,z,b[2])?h:-1;};
+  const [mcx,mcz]=ringCentroid(b[2]);
+  if(t!==6&&h>9&&rnd(s*13)<.55){const ry=roofAt(mcx,mcz);
+   if(ry>0)box(g,ox+mcx/10,oz+mcz/10,2.2,ry,ry+1.8,rnd(s*17)<.6?[.2,.22,.25]:[.85,.85,.82]);}
   if(t!==6&&h>9&&decor>0&&rnd(s*19)<0.45*decor){ // black/white plastic water tank on the roof
-   const rg=b[2];let mx=0,mz=0,x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
-   for(let i=0;i<rg.length;i+=2){mx+=rg[i];mz+=rg[i+1];x0=Math.min(x0,rg[i]);x1=Math.max(x1,rg[i]);z0=Math.min(z0,rg[i+1]);z1=Math.max(z1,rg[i+1]);}
-   mx/=rg.length/2;mz/=rg.length/2;
+   const bb=ringBBox(b[2]);
    const nt=rnd(s*23)<0.3?2:1;
    for(let k=0;k<nt;k++){
-    const tx=ox+(mx+(rnd(s*29+k*7)-.5)*Math.min(5,(x1-x0)*0.35))/10;
-    const tz=oz+(mz+(rnd(s*31+k*11)-.5)*Math.min(5,(z1-z0)*0.35))/10;
-    const tc=rnd(s*37+k*13)<0.5?[0.09,0.09,0.1]:[0.88,0.88,0.86];
-    cyl(g,tx,h,tz,0.95,1.35,tc);cyl(g,tx,h+1.35,tz,0.8,0.12,[0.05,0.05,0.06]);}}
+    const lx=mcx+(rnd(s*29+k*7)-.5)*Math.min(5,(bb[2]-bb[0])*0.35);
+    const lz=mcz+(rnd(s*31+k*11)-.5)*Math.min(5,(bb[3]-bb[1])*0.35);
+    const ry=roofAt(lx,lz);
+    if(ry>0){const tc=rnd(s*37+k*13)<0.5?[0.09,0.09,0.1]:[0.88,0.88,0.86];
+     cyl(g,ox+lx/10,ry,oz+lz/10,0.95,1.35,tc);cyl(g,ox+lx/10,ry+1.35,oz+lz/10,0.8,0.12,[0.05,0.05,0.06]);}}}
   const ring=b[2];const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
   for(let i=0;i<ring.length;i+=2){const X=ox+ring[i]/10,Z=oz+ring[i+1]/10;coll.push(X,Z);x0=Math.min(x0,X);x1=Math.max(x1,X);z0=Math.min(z0,Z);z1=Math.max(z1,Z);}
   cb.push(st,coll.length,x0,z0,x1,z1);}
@@ -174,7 +218,7 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
   cb.push(st,coll.length,x0,z0,x1,z1);}
  // tea-stall positions (for the market-murmur ambience zone): stalls only,
  // so the main thread never has to re-run the prop generator.
- const stalls=[];for(const p of pr.props)if(p.t===PROP.stall)stalls.push(p.x,p.z);
+ for(const p of pr.props)if(p.t===PROP.stall)stalls.push(p.x,p.z);
  for(const p of pr.props){drawProp(g,p,decor);const ring=propRing(p);const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
   for(let i=0;i<ring.length;i+=2){coll.push(ring[i],ring[i+1]);x0=Math.min(x0,ring[i]);x1=Math.max(x1,ring[i]);z0=Math.min(z0,ring[i+1]);z1=Math.max(z1,ring[i+1]);}
   cb.push(st,coll.length,x0,z0,x1,z1);}
