@@ -207,13 +207,15 @@ tr.me td { font-weight: 700; color: var(--gold); }
 #tjoy.on { opacity: 1; }
 #tjoy i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .thint { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); margin: 0; font-size: 12px; color: rgba(255,255,255,.75); text-shadow: 0 1px 4px #000; white-space: nowrap; }
-.tbtns { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 64px 64px; grid-template-areas: "map crouch" "sprint jump"; gap: 10px; pointer-events: auto; }
+.tbtns { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 64px 64px 64px; grid-template-areas: "map crouch mic" "sprint jump mic"; gap: 10px; pointer-events: auto; }
 .tbtns button { width: 64px; height: 64px; min-height: 0; padding: 0; border-radius: 50%; font-size: 14px; font-weight: 700; background: rgba(13,16,22,.62); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(6px); touch-action: none; -webkit-user-select: none; user-select: none; }
 #tjump { grid-area: jump; width: 76px; height: 76px; margin: -6px 0 0 -6px; background: rgba(229,57,47,.75); border-color: rgba(255,160,150,.6); }
 #tsprint { grid-area: sprint; } #tcrouch { grid-area: crouch; } #tmap { grid-area: map; }
 .tbtns button.on { background: rgba(255,197,61,.85); color: #1a1205; border-color: #ffe39a; }
-/* push-to-talk: hold to speak (voice chat). Sits above the action buttons so the thumb reaches it. */
-#tmic { position: fixed; right: calc(96px + env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom)); width: 68px; height: 68px; min-height: 0; padding: 0; border-radius: 50%; font-size: 26px; background: rgba(13,16,22,.62); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(6px); touch-action: none; -webkit-user-select: none; user-select: none; pointer-events: auto; }
+/* push-to-talk: hold to speak (voice chat). Lives in the action cluster as
+   a tall right-column button, so the right thumb holds it without reaching
+   up towards the minimap; same 64px width as the other action buttons. */
+#tmic { grid-area: mic; width: 64px; height: auto; min-height: 0; padding: 0; border-radius: 50%; font-size: 28px; background: rgba(13,16,22,.62); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(6px); touch-action: none; -webkit-user-select: none; user-select: none; pointer-events: auto; }
 #tmic.on { background: rgba(255,197,61,.9); border-color: #ffe39a; }
 #bmapclose { position: fixed; top: 12px; right: 12px; z-index: 16; background: rgba(13,16,22,.8); }
 #rotate { position: fixed; inset: 0; z-index: 35; display: grid; place-items: center; background: rgba(8,10,14,.92); text-align: center; padding: 24px; }
@@ -245,6 +247,12 @@ tr.me td { font-weight: 700; color: var(--gold); }
 @media (pointer: coarse) and (max-height: 430px) {
   .lob { padding-top: 14px; gap: 10px; }
   .brand h1 { font-size: 52px; } .brand .tag { display: none; }
+}
+
+@media (pointer: coarse) and (max-width: 500px) {
+  /* portrait phones: the wider 3-column action cluster reaches further left,
+     so pull the joystick ring left so it never tucks under the mic button. */
+  #tjoy { left: 94px; }
 }
 
 @media (prefers-reduced-motion: reduce) { #feed div { animation: none; } #vignette, #outside { transition: none; } }

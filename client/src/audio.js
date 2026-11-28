@@ -191,26 +191,45 @@ export class Sound {
   }
 
   // ------------------------------------------------------------ footsteps
-  // One footstep: a low thump + a short tap (hard on road, soft rustle on
-  // grass). kind: 'walk' | 'run' | 'crouch' | 'hunter' (heavier + lower).
-  // vol is the caller's distance/cadence gain (0 = silent). Left/right
-  // feet alternate pitch slightly so it does not sound mechanical.
+  // One footstep: a soft low body thud + a dull lowpassed scuff — never a
+  // bright tap or click. kind: 'walk' | 'run' | 'sprint' | 'crouch' |
+  // 'hunter' (heavier + lower). vol is the caller's distance/cadence gain
+  // (0 = silent). Feet alternate and every step varies a little in pitch,
+  // weight and scuff, so it never sounds mechanical. Grass is softer and
+  // duller than road. Peaks stay well under the heartbeat/music so steps
+  // sit in the mix instead of shouting over it.
   step(kind, surface, vol) {
     if (!this.ctx || !vol || vol <= 0.01) return;
     const c = this.ctx, t = c.currentTime;
     this.stepAlt = (this.stepAlt + 1) % 2;
     const hunter = kind === 'hunter', crouch = kind === 'crouch';
+    const run = kind === 'run' || kind === 'sprint';
+    const grass = surface === 'grass';
+    const j = () => 1 + (Math.random() * 2 - 1) * 0.07; // ±7% per-step wobble
+    // body: low sine falling in pitch, gentle (linear) attack so there is no click
+    const f0 = (hunter ? 55 : crouch ? 60 : run ? 74 : 68) * j();
+    const atk = run ? 0.012 : 0.018, dur = crouch ? 0.19 : run ? 0.12 : 0.15;
+    const bodyPeak = vol * (hunter ? 0.6 : crouch ? 0.3 : run ? 0.55 : 0.5) * (grass ? 0.8 : 1) * (0.9 + Math.random() * 0.2);
     const o = c.createOscillator(), g = c.createGain();
-    const f0 = hunter ? 62 : crouch ? 68 : 82;
-    o.type = 'sine'; o.frequency.setValueAtTime(f0 * (this.stepAlt ? 1.06 : 0.94), t);
-    o.frequency.exponentialRampToValueAtTime(f0 * 0.6, t + 0.07);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * (crouch ? 0.5 : 0.8), t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.1);
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(30, f0 * 0.62), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(bodyPeak, t + atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + 0.02);
+    // scuff: noise through a LOWPASS (a dull shuffle, not a tap)
     const s = c.createBufferSource(); s.buffer = this._noiseBuf();
-    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = surface === 'grass' ? 420 : 900; f.Q.value = 0.8;
+    const f = c.createBiquadFilter(); f.type = 'lowpass';
+    f.frequency.value = (grass ? 260 : 380) * j() * (this.stepAlt ? 1.08 : 0.94);
+    f.Q.value = 0.4;
     const g2 = c.createGain();
-    g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(vol * (surface === 'grass' ? 0.25 : 0.4), t + 0.005); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-    s.connect(f); f.connect(g2); g2.connect(this.master); s.start(t); s.stop(t + 0.06);
+    const scuffPeak = vol * (crouch ? 0.06 : grass ? 0.09 : run ? 0.2 : 0.16) * (0.9 + Math.random() * 0.2);
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.linearRampToValueAtTime(scuffPeak, t + 0.01);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.85);
+    s.connect(f); f.connect(g2); g2.connect(this.master);
+    s.start(t); s.stop(t + dur);
   }
 
   thump(t, freq, gain) {

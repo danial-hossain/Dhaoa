@@ -274,7 +274,7 @@ function onMessage(m) {
     case 'start': startMatch(m, false); break;
     case 'spectate': startMatch(m, true); break;
     case 's': onSnap(m); break;
-    case 'corr': ctl.x = m.x; ctl.z = m.z; break;
+    case 'corr': ctl.applyCorrection(m.x, m.z); break;
     case 'ev': onEvent(m); break;
     case 'end': onEnd(m); break;
     case 'v-offer': case 'v-answer': case 'v-ice': voice.handleSignal(m); break;
