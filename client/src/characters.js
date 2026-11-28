@@ -1,6 +1,10 @@
 // Realistic rigged characters (glTF). One shared Mixamo animation set (idle / walk / run / crouch)
 // is retargeted onto every character with Babylon's AnimatorAvatar, so new Mixamo characters
 // only need a .glb file and a line in public/characters/characters.json.
+// Roster entries may also be *variants* of an existing model: same "file" with a
+// different "tint" (outfit colour) and "height", which reads as a different character
+// without a new model file. There is no character picker any more — the server
+// assigns one of the 12 roster entries at random at the start of every match.
 import {
   LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
@@ -28,17 +32,20 @@ export class CharacterLib {
     return this.ready;
   }
 
+  // Templates are cached by .glb file, not by character id: several roster
+  // entries can share one model file with a different tint / height (see
+  // the "tint" field in characters.json), and the file is only parsed once.
   async template(id) {
     await this.load();
-    if (!this.templates.has(id)) {
-      const def = this.manifest.characters.find(c => c.id === id) || this.manifest.characters[0];
-      this.templates.set(id, (async () => {
+    const def = this.manifest.characters.find(c => c.id === id) || this.manifest.characters[0];
+    if (!this.templates.has(def.file)) {
+      this.templates.set(def.file, (async () => {
         const c = await LoadAssetContainerAsync(BASE + def.file, this.scene);
         for (const g of c.animationGroups) g.stop();
-        return { def, c };
+        return c;
       })());
     }
-    return this.templates.get(id);
+    return { def, c: await this.templates.get(def.file) };
   }
 
   async create(id, name) {
@@ -67,6 +74,17 @@ export class CharacterLib {
     body.scaling.setAll(s);
     body.rotation.y = def.facing || 0;
     body.position.y = -min.y * s + 0.1;
+    // outfit variant: tint the instance's own (cloned) materials so the same
+    // rig reads as a different character. albedoColor is the glTF/PBR slot;
+    // diffuseColor is the StandardMaterial fallback.
+    if (def.tint) {
+      const tint = Color3.FromHexString(def.tint);
+      for (const m of meshes) {
+        const mat = m.material; if (!mat) continue;
+        if (mat.albedoColor !== undefined) mat.albedoColor = tint.clone();
+        else if (mat.diffuseColor !== undefined) mat.diffuseColor = tint.clone();
+      }
+    }
     // retarget the shared animation set
     const avatar = new AnimatorAvatar('av_' + name, inst.rootNodes[0], false, false);
     avatar.showWarnings = false;

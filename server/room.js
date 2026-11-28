@@ -5,6 +5,10 @@ import { World, RoadGraph, lonLatToXZ, OVERVIEW } from './world.js';
 import { BotBrain, botName } from './bots.js';
 import fs from 'node:fs';
 
+// Characters: nobody picks one any more. Every player (human or bot) joins
+// as 'random'; at match start resolveChar() assigns one of the 12 roster
+// characters at random, and matchInfo() sends that assignment to every
+// client so all players see the same character for each other.
 const CHAR_IDS = JSON.parse(fs.readFileSync(new URL('../client/public/characters/characters.json', import.meta.url), 'utf8')).characters.map(c => c.id);
 const pickChar = c => (CHAR_IDS.includes(c) ? c : 'random');
 const resolveChar = c => (c === 'random' || !CHAR_IDS.includes(c) ? CHAR_IDS[Math.floor(Math.random() * CHAR_IDS.length)] : c);
@@ -126,9 +130,9 @@ export class Room {
       case 'ready':
         if (this.state === 'lobby') { p.ready = !!m.v; this.broadcastLobby(); }
         break;
-      case 'char':
-        if (this.state === 'lobby' || !p.inMatch) { p.char = pickChar(m.char); this.broadcastLobby(); }
-        break;
+      // No 'char' message any more: nobody picks a character. The server
+      // assigns one of the 12 roster characters at random at match start
+      // (see resolveChar in startMatch), so every client agrees.
       case 'mode':
         if (this.state === 'lobby' && p.id === this.hostId && MODES[m.mode]) { this.mode = m.mode; this.broadcastLobby(); }
         break;

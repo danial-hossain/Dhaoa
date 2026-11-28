@@ -29,7 +29,6 @@ world.setQuality(store.get('dhaoa.q') || 'auto');
 $('gq').value = store.get('dhaoa.q') || 'auto';
 $('gq').onchange = () => { store.set('dhaoa.q', $('gq').value); world.setQuality($('gq').value); toast('গ্রাফিক্স: ' + $('gq').selectedOptions[0].textContent); };
 let CHARS = [];
-let myChar = store.get('dhaoa.char') || 'random';
 const mirpur = { x: (90.3687 - OV.origin[0]) * OV.kx, z: (23.8069 - OV.origin[1]) * OV.ky };
 
 const G = {
@@ -179,7 +178,7 @@ async function doJoin(join) {
   store.set('dhaoa.name', myName());
   $('jerr').textContent = '';
   for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = true;
-  try { await connect({ name: myName(), char: myChar, ...join }); }
+  try { await connect({ name: myName(), ...join }); }
   catch (e) { $('jerr').textContent = e.message; }
   finally { for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = false; }
 }
@@ -198,19 +197,15 @@ $('bcopy').onclick = async () => {
 };
 $('bback').onclick = () => { $('results').hidden = true; $('lobby').hidden = false; renderLobby(); };
 
-// ---- character picker
+// ---- characters are random now: there is no picker any more. The server
+// assigns one of the 12 roster characters at the start of every match, so
+// all clients agree. We only load the manifest here to show the assigned
+// character's name in the HUD.
 async function initChars() {
   try { CHARS = await chars.load(); } catch { CHARS = []; }
-  if (myChar !== 'random' && !CHARS.find(c => c.id === myChar)) myChar = 'random';
-  $('chars').innerHTML = `<button type="button" class="char rnd" data-id="random" aria-pressed="${myChar === 'random'}"><i aria-hidden="true">?</i><span>র‍্যান্ডম<small>প্রতি ম্যাচে নতুন</small></span></button>`
-    + CHARS.map(c => `<button type="button" class="char" data-id="${esc(c.id)}" aria-pressed="${c.id === myChar}"><img src="characters/thumb_${esc(c.id)}.png" alt=""><span>${esc(c.bn)}<small>${esc(c.name)}</small></span></button>`).join('');
-  for (const b of $('chars').querySelectorAll('.char')) b.onclick = () => {
-    myChar = b.dataset.id; store.set('dhaoa.char', myChar);
-    for (const o of $('chars').querySelectorAll('.char')) o.setAttribute('aria-pressed', String(o === b));
-    send({ t: 'char', char: myChar });
-  };
 }
 initChars();
+const charName = id => { const c = CHARS.find(x => x.id === id); return c ? `${c.bn} (${c.name})` : id; };
 
 function showRoom() { $('join').hidden = true; $('room').hidden = false; $('rcode').textContent = G.code; }
 function renderLobby() {
@@ -221,8 +216,7 @@ function renderLobby() {
   sel.value = L.mode;
   const host = L.host === G.id;
   sel.disabled = !host || L.state !== 'lobby';
-  const cname = id => { if (id === 'random') return 'র‍্যান্ডম'; const c = CHARS.find(x => x.id === id); return c ? c.bn : ''; };
-  $('plist').innerHTML = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''} <small class="muted">· ${esc(cname(p.char))}</small></span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">Ready</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`).join('');
+  $('plist').innerHTML = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''}</span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">Ready</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`).join('');
   const n = L.players.filter(p => p.connected).length;
   const total = L.public ? Math.max(n, L.publicFill || 6) : n + (L.bots || 0);
   $('pcount').textContent = `${n} জন খেলোয়াড়${L.public ? '' : (L.bots ? ` + ${L.bots} টা বট` : '')} · শিকারি সর্বোচ্চ ${Math.max(1, Math.floor(total * 0.25))} জন`;
@@ -264,7 +258,8 @@ function startMatch(m, spectate) {
   G.alive = !spectate && m.you.alive;
   for (const a of G.avatars.values()) a.dispose();
   G.avatars.clear();
-  G.me = new PlayerAvatar(world.scene, chars, G.id, '', m.you.char || myChar);
+  G.me = new PlayerAvatar(world.scene, chars, G.id, '', m.you.char || 'xbot');
+  G.myChar = m.you.char || 'xbot';
   G.me.setRole(G.role === 'hunter' ? 'hunter' : 'hider');
   ctl.place(m.you.x, m.you.z, m.you.yaw);
   ctl.stamina = ctl.cfg.stamina.max; ctl.pf = 1; ctl.crouch = false;
@@ -286,7 +281,7 @@ function startMatch(m, spectate) {
 function updateRoleBadge() {
   const m = G.match; if (!m) return;
   const label = G.role === 'hunter' ? 'HUNTER · শিকারি' : G.role === 'hider' ? 'HIDER · লুকানো' : G.role === 'eliminated' ? 'বাদ পড়েছেন' : 'দর্শক';
-  $('role').innerHTML = `${label}<small>${esc(m.area.bn)} · ${esc(m.modeName)}</small>`;
+  $('role').innerHTML = `${label}<small>${esc(m.area.bn)} · ${esc(m.modeName)} · ${esc(charName(G.myChar || ''))}</small>`;
   $('role').className = 'pill ' + (G.role === 'hunter' ? 'hunter' : G.role === 'hider' ? 'hider' : '');
 }
 

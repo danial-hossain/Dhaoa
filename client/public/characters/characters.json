@@ -1,40 +1,136 @@
 {
   "animSource": "xbot.glb",
   "anims": {
+    "crouch": "sneak_pose",
     "idle": "idle",
-    "walk": "walk",
     "run": "run",
-    "crouch": "sneak_pose"
+    "walk": "walk"
   },
   "characters": [
     {
-      "id": "michelle",
-      "name": "Michelle",
       "bn": "মিশেল",
+      "facing": 0,
       "file": "michelle.glb",
       "height": 1.68,
-      "facing": 0
+      "id": "michelle",
+      "name": "Michelle"
     },
     {
-      "id": "soldier",
-      "name": "Soldier",
+      "bn": "রিনা",
+      "facing": 0,
+      "file": "michelle.glb",
+      "height": 1.62,
+      "id": "rina",
+      "name": "Rina",
+      "tint": "#ffd9b3"
+    },
+    {
+      "bn": "নীলা",
+      "facing": 0,
+      "file": "michelle.glb",
+      "height": 1.7,
+      "id": "nila",
+      "name": "Nila",
+      "tint": "#d9e6ff"
+    },
+    {
+      "bn": "মিতু",
+      "facing": 0,
+      "file": "michelle.glb",
+      "height": 1.66,
+      "id": "mitu",
+      "name": "Mitu",
+      "tint": "#e8c39a"
+    },
+    {
       "bn": "সৈনিক",
+      "facing": 3.14159,
       "file": "soldier.glb",
       "height": 1.8,
+      "id": "soldier",
+      "name": "Soldier",
       "own": {
         "idle": "Idle",
-        "walk": "Walk",
-        "run": "Run"
-      },
-      "facing": 3.14159
+        "run": "Run",
+        "walk": "Walk"
+      }
     },
     {
-      "id": "xbot",
-      "name": "X Bot",
+      "bn": "রেঞ্জার",
+      "facing": 3.14159,
+      "file": "soldier.glb",
+      "height": 1.86,
+      "id": "ranger",
+      "name": "Ranger",
+      "own": {
+        "idle": "Idle",
+        "run": "Run",
+        "walk": "Walk"
+      },
+      "tint": "#a8d08a"
+    },
+    {
+      "bn": "বাজপাখি",
+      "facing": 3.14159,
+      "file": "soldier.glb",
+      "height": 1.78,
+      "id": "falcon",
+      "name": "Falcon",
+      "own": {
+        "idle": "Idle",
+        "run": "Run",
+        "walk": "Walk"
+      },
+      "tint": "#e6c88f"
+    },
+    {
+      "bn": "ছায়া",
+      "facing": 3.14159,
+      "file": "soldier.glb",
+      "height": 1.82,
+      "id": "shadow",
+      "name": "Shadow",
+      "own": {
+        "idle": "Idle",
+        "run": "Run",
+        "walk": "Walk"
+      },
+      "tint": "#8fa8d8"
+    },
+    {
       "bn": "ম্যানিকিন",
+      "facing": 0,
       "file": "xbot.glb",
       "height": 1.78,
-      "facing": 0
+      "id": "xbot",
+      "name": "X Bot"
+    },
+    {
+      "bn": "বোল্ট",
+      "facing": 0,
+      "file": "xbot.glb",
+      "height": 1.75,
+      "id": "bolt",
+      "name": "Bolt",
+      "tint": "#ff8a7a"
+    },
+    {
+      "bn": "ভোল্ট",
+      "facing": 0,
+      "file": "xbot.glb",
+      "height": 1.8,
+      "id": "volt",
+      "name": "Volt",
+      "tint": "#7ab8ff"
+    },
+    {
+      "bn": "সোনা",
+      "facing": 0,
+      "file": "xbot.glb",
+      "height": 1.72,
+      "id": "sona",
+      "name": "Sona",
+      "tint": "#ffd25e"
     }
   ]
 }

@@ -1,6 +1,7 @@
 <!DOCTYPE html><html><body style="margin:0;background:transparent"><canvas id="c" style="width:100vw;height:100vh;display:block"></canvas>
 <script type="module">
-// Dev tool: renders character thumbnails for the lobby picker (?id=michelle)
+// Dev tool: renders one roster character for inspection (?id=michelle).
+// The game itself assigns characters at random; there is no picker any more.
 import { Engine, Scene, ArcRotateCamera, HemisphericLight, DirectionalLight, Vector3, Color4, Color3 } from '@babylonjs/core';
 import { CharacterLib } from './src/characters.js';
 const engine = new Engine(document.getElementById('c'), true, { alpha: true, preserveDrawingBuffer: true });
