@@ -179,6 +179,7 @@ tr.me td { font-weight: 700; color: var(--gold); }
 .cr-prev { position: relative; min-height: 420px; }
 .cr-prev canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 #crload { top: 12px; left: 12px; position: absolute; font-size: 13px; }
+.cr-err { position: absolute; top: 56px; left: 12px; right: 12px; text-align: center; margin: 0; font-size: 14px; color: #ff8a7a; background: rgba(13,16,22,.78); border: 1px solid rgba(255,138,122,.4); border-radius: 10px; padding: 8px 12px; }
 .cr-hint { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; margin: 0; font-size: 13px; color: var(--dim); }
 .cr-opts { display: flex; flex-direction: column; max-height: calc(100vh - 48px); overflow-y: auto; }
 .cr-head { display: flex; justify-content: space-between; align-items: center; } .cr-head h2 { margin: 0; font-size: 26px; font-weight: 800; }

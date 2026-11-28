@@ -69,12 +69,18 @@ export class Creator {
     this.t = setTimeout(async () => {
       const gen = (this.gen = (this.gen || 0) + 1);
       document.getElementById('crload').hidden = false;
+      document.getElementById('crerr').hidden = true;
       try {
         const inst = await this.lib.create('xbot', 'preview' + gen, { ...this.look });
         if (gen !== this.gen) { inst.dispose(); return; }
         if (this.inst) this.inst.dispose();
         this.inst = inst;
-      } catch (e) { console.warn('preview failed', e); }
+      } catch (e) {
+        // never leave a blank disc with no explanation: show the error and
+        // keep any previous figure (if one was built before) on screen.
+        console.warn('preview failed', e);
+        document.getElementById('crerr').hidden = false;
+      }
       document.getElementById('crload').hidden = true;
     }, 90);
   }

@@ -70,6 +70,11 @@ export class CharacterLib {
   // Michelle for women, Jimmy for men (manifest "creator" mapping) — instead
   // of the old X Bot mannequin. The mannequin is only the animation source now.
   async create(id, name, look) {
+    // The creator preview calls create() as its very first use of the lib,
+    // so the manifest must be loaded BEFORE reading the creator mapping —
+    // this.manifest is undefined until load() runs, and reading .creator
+    // off undefined threw and left the preview as an empty disc.
+    await this.load();
     const baseId = look ? (look.g === 1 ? (this.manifest.creator?.f || 'michelle') : (this.manifest.creator?.m || 'jimmy')) : id;
     const t0 = await this.template(baseId);
     const c = t0.c;
