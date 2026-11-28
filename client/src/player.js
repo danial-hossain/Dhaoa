@@ -10,6 +10,7 @@ export class Controller {
     this.stamina = cfg.stamina.max; this.staminaAt = 0; this.sprinting = false;
     this.pf = 1; this.frozen = false; this.mode = 'play'; // play | spectate
     this.shake = 0; // panic camera shake, 0..1 (set every frame from the heartbeat level)
+    this.catchShake = 0; // catch-moment shake, 0..1 (one-shot, decays over ~0.5 s)
     this.speed = 0; this.enabled = false;
     addEventListener('keydown', e => this.#key(e, true));
     addEventListener('keyup', e => this.#key(e, false));
@@ -56,7 +57,14 @@ export class Controller {
 
   place(x, z, yaw) { this.x = x; this.z = z; this.y = 0; this.vy = 0; this.vx = this.vz = 0; this.camSnap = true; if (yaw != null) { this.yaw = yaw; this.face = yaw; } }
 
+  // catch moment (see main.js catchFeel): a short shake for the Hunter and
+  // the caught Hider only. It is a separate channel from the panic shake so
+  // the frame loop's per-frame panic assignment never overwrites it.
+  catchHit() { this.catchShake = 1; }
+
   update(dt) {
+    // catch shake decays on its own (~0.5 s), in play and spectate modes
+    if (this.catchShake > 0) this.catchShake = Math.max(0, this.catchShake - dt / 0.5);
     const K = this.keys, S = this.cfg.speed;
     const T = this.touch;
     const kf = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0);
@@ -106,6 +114,14 @@ export class Controller {
     this.y = Math.max(3, Math.min(600, this.y - sp2 * f * sp * dt + ((K.Space ? 1 : 0) - (K.KeyC ? 1 : 0)) * sp * dt));
     const cam = this.world.camera;
     cam.position.set(this.x, this.y, this.z); cam.rotation.set(this.pitch, this.yaw, 0);
+    // catch shake also applies to the spectator (bird's-eye) camera, so an
+    // eliminated victim still feels the catch moment briefly.
+    if (this.catchShake > 0.01) {
+      const t = performance.now() / 1000;
+      cam.position.x += Math.sin(t * 47.3) * this.catchShake * 0.6;
+      cam.position.y += Math.sin(t * 39.7 + 1.3) * this.catchShake * 0.4;
+      cam.rotation.z += Math.sin(t * 51.7) * this.catchShake * 0.008;
+    }
   }
 
   #camera(dt) {
@@ -127,12 +143,15 @@ export class Controller {
     cam.rotation.set(this.pitch, this.yaw, 0);
     // panic shake: small fast jitter on top of the smoothed camera. The
     // offset is added after the lerp, so it never accumulates or drifts.
-    if (this.shake > 0.01) {
-      const t = performance.now() / 1000, a = this.shake * 0.09;
+    // The catch shake (one-shot, only for the Hunter and the caught Hider)
+    // rides the same channel — whichever is stronger wins.
+    const sh = Math.max(this.shake, this.catchShake);
+    if (sh > 0.01) {
+      const t = performance.now() / 1000, a = sh * 0.09;
       cam.position.x += Math.sin(t * 47.3) * a;
       cam.position.y += Math.sin(t * 39.7 + 1.3) * a * 0.7;
       cam.position.z += Math.cos(t * 43.1 + 2.1) * a;
-      cam.rotation.z += Math.sin(t * 51.7) * this.shake * 0.008;
+      cam.rotation.z += Math.sin(t * 51.7) * sh * 0.008;
     }
   }
 }

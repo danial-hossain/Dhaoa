@@ -162,6 +162,11 @@ function bendWorld(node, axisWorld, angle) {
 }
 
 export class CharacterInstance {
+  // catch slow-mo (see main.js): while a catch the local player is involved
+  // in is fresh, character animations run at this fraction of real time.
+  // Visual only — movement, snapshots and the server tick are untouched.
+  static timeScale = 1;
+
   constructor(scene, holder, meshes, anims, def, body, bones) {
     this.scene = scene; this.root = holder; this.meshes = meshes; this.anims = anims; this.def = def;
     this.body = body; this.bones = bones || {}; this.baseY = body ? body.position.y : 0;
@@ -198,6 +203,7 @@ export class CharacterInstance {
 
   // state from movement: speed m/s, crouch bool
   animate(speed, crouch, dt) {
+    dt *= CharacterInstance.timeScale; // catch slow-mo stretches the blend
     let target = speed < 0.3 ? 'idle' : speed < 4.2 ? 'walk' : 'run';
     if (!this.anims[target]) target = 'idle';
     const k = Math.min(1, dt * 8);
@@ -244,7 +250,9 @@ export class CharacterInstance {
   #applyProcedural() {
     const w = this.crouchW, b = this.bones;
     if (!this.body) return;
-    const dt = Math.min(0.05, this.scene.getEngine().getDeltaTime() / 1000);
+    // catch slow-mo stretches the one-shot kick/stumble timers too, so the
+    // kick plays in slow motion for ~0.4 s after a catch.
+    const dt = Math.min(0.05, this.scene.getEngine().getDeltaTime() / 1000) * CharacterInstance.timeScale;
     if (this.kickT >= 0) { this.kickT += dt; if (this.kickT > 0.9) this.kickT = -1; }
     if (this.stumbleT >= 0) { this.stumbleT += dt; if (this.stumbleT > 0.9) this.stumbleT = -1; }
     const kEnv = this.kickT < 0 ? 0 : Math.sin(Math.PI * Math.min(1, this.kickT / 0.9));

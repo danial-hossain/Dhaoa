@@ -1,7 +1,7 @@
 import { World } from './world.js';
 import { Controller } from './player.js';
 import { PlayerAvatar, burst } from './avatars.js';
-import { CharacterLib } from './characters.js';
+import { CharacterLib, CharacterInstance } from './characters.js';
 import { TouchControls, isTouch } from './touch.js';
 import { Creator, describeLook } from './creator.js';
 import { randomLook, sanitizeLook } from './lookdata.js';
@@ -310,6 +310,26 @@ function feed(text, cls) {
   setTimeout(() => d.remove(), 7000);
 }
 
+// catch moment (Task C): hit sound + camera shake + a white-red flash +
+// ~0.4 s slow-motion, for the Hunter and the caught Hider only. The kick
+// animation (added earlier) keeps playing underneath — this complements it.
+// Everything here is visual/audio only: the server tick, roles, speeds and
+// rules never change, and the slow-mo only stretches character animations
+// on this client (see CharacterInstance.timeScale). On low quality, or with
+// prefers-reduced-motion, the visuals are skipped; the hit sound still
+// plays (it costs nothing and goes through the same master gain as the
+// other cues).
+function catchFeel(involved) {
+  sound.cue('hit');
+  if (!involved) return;
+  if (world.quality === 'low' || REDUCED_MOTION) return;
+  ctl.catchHit();
+  const f = $('catchflash');
+  f.style.transition = 'none'; f.style.opacity = '0.55';
+  requestAnimationFrame(() => { f.style.transition = 'opacity .45s ease-out'; f.style.opacity = '0'; });
+  G.slowmoUntil = performance.now() + 400;
+}
+
 function onSnap(s) {
   const t = Date.now();
   const off = s.st - t;
@@ -366,6 +386,7 @@ function onEvent(e) {
       // the catch kick: Hunter kicks, caught player stumbles (visual only, ~0.9s)
       const hunter = avatarOf(e.by); if (hunter) hunter.kick();
       const victim = avatarOf(e.id); if (victim) victim.stumble();
+      catchFeel(e.by === G.id || mine); // shake + flash + slow-mo for the two involved
       if (e.by === G.id) { center('ধরেছেন!', `${e.name} এখন আপনার দলে`, 1800); sound.cue('capture'); } else if (!mine) sound.cue('infect');
       break;
     }
@@ -379,6 +400,7 @@ function onEvent(e) {
           // caught by a Hunter: play the kick first, hide the victim after it
           const hunter = avatarOf(e.by); if (hunter) hunter.kick();
           a.stumble();
+          catchFeel(e.by === G.id || mine); // shake + flash + slow-mo for the two involved
           setTimeout(() => { const cur = avatarOf(e.id); if (cur === a) cur.setVisible(false); }, 900);
         } else {
           a.setVisible(false);
@@ -413,7 +435,8 @@ function onEnd(m) {
 
 function endMatchView() {
   G.match = null; G.snap = null; G.alive = false; G.role = null;
-  ctl.enabled = false; ctl.shake = 0; document.exitPointerLock && document.exitPointerLock();
+  G.slowmoUntil = 0; CharacterInstance.timeScale = 1; // never leave slow-mo stuck on
+  ctl.enabled = false; ctl.shake = 0; ctl.catchShake = 0; document.exitPointerLock && document.exitPointerLock();
   for (const a of G.avatars.values()) a.dispose(); G.avatars.clear();
   if (G.me) { G.me.dispose(); G.me = null; }
   zoneView.hide(); toggleBig(false);
@@ -460,6 +483,12 @@ sound.onBeat = lvl => {
 let lobbyAng = 0, tick = 0;
 world.scene.onBeforeRenderObservable.add(() => {
   const dt = Math.min(world.engine.getDeltaTime() / 1000, 0.1);
+  // catch slow-mo: character animations run at ~0.35x for ~0.4 s after a
+  // catch the local player is involved in (see catchFeel). Set here, before
+  // the lobby early return, so the window is checked every frame. Movement,
+  // snapshots and the server tick all run at real time — only the character
+  // animation timers/blends are stretched.
+  CharacterInstance.timeScale = (G.slowmoUntil && performance.now() < G.slowmoUntil) ? 0.35 : 1;
   tick++;
   if (!G.match) {
     lobbyAng += dt * 0.04;

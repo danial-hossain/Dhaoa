@@ -56,6 +56,12 @@ export class Sound {
       case 'win': return this.tone([523, 659, 784, 1046], 0.16, 'triangle', 0.25);
       case 'lose': return this.tone([392, 330, 262], 0.22, 'triangle', 0.22);
       case 'hurt': return this.tone([140], 0.08, 'square', 0.12);
+      case 'hit': { // catch impact: a low punch thump + a short click (synthesised, no file)
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime;
+        this.thump(t, 75, 0.9); this.thump(t + 0.06, 52, 0.6);
+        return this.tone([190], 0.06, 'square', 0.15);
+      }
     }
   }
 }
