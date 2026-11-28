@@ -1,5 +1,5 @@
 import earcut from 'earcut';
-import { genProps, propRing, DIMS, PROP } from './props.js';
+import { genProps, propRing, treeRing, DIMS, PROP } from './props.js';
 // Geometry worker: fetches map packs and builds one merged mesh per 500 m chunk.
 
 // ---------- geometry worker: pack fetch + chunk mesh building ----------
@@ -56,7 +56,7 @@ function ribbon(g,line,ox,oz,hw,y,col,cls,elev){const P=[];for(let i=0;i<line.le
   for(let j=0;j<8;j++)g.i.push(s2,s2+1+j,s2+2+j);}}}
 function pip(x,z,r){let ins=false;for(let i=0,j=r.length-2;i<r.length;j=i,i+=2){const xi=r[i],zi=r[i+1],xj=r[j],zj=r[j+1];
  if(((zi>z)!==(zj>z))&&(x<(xj-xi)*(z-zi)/(zj-zi)+xi))ins=!ins;}return ins;}
-// ---------- street props (vehicles, poles, wires) ----------
+// ---------- street props (vehicles, poles, wires, stalls, bins, banners, tanks) ----------
 // oriented box: centre (x,z) + yaw; local offset (lx along right, ly up, lz forward); size (sx,sy,sz)
 function obox(g,x,z,yaw,lx,ly,lz,sx,sy,sz,col,k){const s=Math.sin(yaw),c=Math.cos(yaw);
  const P=(a,b,e)=>[x+a*c+e*s,ly+b,z-a*s+e*c];const hx=sx/2,hz=sz/2,x0=lx-hx,x1=lx+hx,z0=lz-hz,z1=lz+hz;
@@ -71,7 +71,7 @@ const CARC=[[.92,.92,.9],[.75,.77,.8],[.12,.13,.15],[.62,.1,.1],[.16,.28,.52],[.
 const LIVERY=[[.75,.12,.1],[.1,.45,.25],[.12,.32,.62],[.85,.55,.1],[.9,.88,.8]];
 const VIVID=[[.95,.2,.25],[.15,.6,.85],[.98,.75,.1],[.2,.7,.35],[.85,.3,.75],[.98,.45,.1]];
 function wheel(g,x,z,yaw,lx,lz,d,w){obox(g,x,z,yaw,lx,0,lz,w,d,d,TYRE);obox(g,x,z,yaw,lx+(lx>0?.01:-.01),d*.3,lz,w*.9,d*.4,d*.4,CHROME);}
-function drawProp(g,p){const r=mulb(p.c);const x=p.x,z=p.z,y=p.yaw;const[L,W,H]=DIMS[p.t];
+function drawProp(g,p,decor){const r=mulb(p.c);const x=p.x,z=p.z,y=p.yaw;const[L,W,H]=DIMS[p.t];
  if(p.t===PROP.car){const col=CARC[Math.floor(r()*CARC.length)];
   obox(g,x,z,y,0,.32,0,W,.62,L,col);obox(g,x,z,y,0,.94,-.15,W*.9,.5,L*.5,GLASS,3);obox(g,x,z,y,0,1.42,-.15,W*.86,.06,L*.46,col);
   obox(g,x,z,y,0,.55,L/2+.01,W*.7,.12,.04,[.95,.95,.85]);obox(g,x,z,y,0,.55,-L/2-.01,W*.75,.12,.04,[.7,.08,.06]);
@@ -98,7 +98,18 @@ function drawProp(g,p){const r=mulb(p.c);const x=p.x,z=p.z,y=p.yaw;const[L,W,H]=
  else if(p.t===PROP.pole){const conc=[.62,.61,.58];obox(g,x,z,y,0,0,0,.28,9,.28,conc);obox(g,x,z,y,0,8.2,0,1.8,.14,.14,[.4,.4,.42]);
   obox(g,x,z,y,0,7.75,0,1.4,.12,.12,[.4,.4,.42]);for(const a of[-.8,0,.8])obox(g,x,z,y,a,8.34,0,.07,.14,.07,[.85,.85,.82]);
   if(r()<.25){obox(g,x,z,y,0,5.4,.32,.62,1.0,.55,[.3,.34,.3]);obox(g,x,z,y,0,6.4,.32,.66,.08,.6,[.25,.27,.25]);}
-  if(r()<.5)obox(g,x,z,y,0,3.2,.16,.5,.7,.03,VIVID[Math.floor(r()*VIVID.length)]);}}
+  if(r()<.5)obox(g,x,z,y,0,3.2,.16,.5,.7,.03,VIVID[Math.floor(r()*VIVID.length)]);
+  if(decor>0&&r()<.35){const bc=VIVID[Math.floor(r()*VIVID.length)];obox(g,x,z,y,0,6.7,0,.9,1.45,.06,bc);obox(g,x,z,y,0,6.7,0,.92,.2,.08,sh(bc,.6));}}
+ else if(p.t===PROP.stall){ // footpath tea stall / tong shop: counter faces the road (-X local)
+  const tarp=[[.9,.25,.15],[.1,.55,.75],[.95,.75,.1],[.15,.6,.3]][Math.floor(r()*4)];
+  obox(g,x,z,y,-.55,.55,0,.5,1.1,2.0,[.5,.38,.26]);obox(g,x,z,y,.55,.35,0,1.3,.7,2.2,[.42,.3,.2]);
+  for(const a of[-1,1])for(const b of[-1,1])obox(g,x,z,y,a*1.0,0,b*.95,.09,2.2,.09,[.3,.3,.32]);
+  obox(g,x,z,y,-.35,2.25,0,2.0,.08,2.3,tarp);obox(g,x,z,y,-1.3,1.95,0,.06,.35,2.3,sh(tarp,.7));
+  obox(g,x,z,y,-1.1,.3,0,.45,.6,1.6,[.45,.34,.22]);
+  obox(g,x,z,y,.9,1.15,.7,.5,.4,.5,[.85,.6,.2]);obox(g,x,z,y,.9,1.15,-.7,.5,.35,.4,[.2,.5,.3]);
+  obox(g,x,z,y,-.9,2.5,0,.08,.5,2.0,[.95,.85,.15]);}
+ else if(p.t===PROP.bin){const col=r()<.5?[.12,.4,.2]:[.15,.3,.55];
+  obox(g,x,z,y,0,.45,0,.62,.9,.62,col);obox(g,x,z,y,0,.92,0,.66,.08,.66,[.08,.08,.09]);}}
 function wire(g,a,b){const n=7,sag=.55,col=[.06,.06,.07];let prev=null;
  for(let i=0;i<=n;i++){const t=i/n,X=a[0]+(b[0]-a[0])*t,Z=a[2]+(b[2]-a[2])*t,Y=a[1]+(b[1]-a[1])*t-4*sag*t*(1-t);
   if(prev){const dx=X-prev[0],dz=Z-prev[2],L=Math.hypot(dx,dz)||1,px=-dz/L*.025,pz=dx/L*.025;const st=g.v;
@@ -106,17 +117,31 @@ function wire(g,a,b){const n=7,sag=.55,col=[.06,.06,.07];let prev=null;
    vert(g,prev[0],prev[1]+.025,prev[2],1,0,0,col,1,-1,0,0,0);vert(g,X,Y+.025,Z,1,0,0,col,1,-1,0,0,0);vert(g,X,Y-.025,Z,1,0,0,col,1,-1,0,0,0);vert(g,prev[0],prev[1]-.025,prev[2],1,0,0,col,1,-1,0,0,0);
    g.i.push(st,st+1,st+2,st,st+2,st+3,st+4,st+5,st+6,st+4,st+6,st+7);}
   prev=[X,Y,Z];}}
+// upright cylinder (roof water tank): side quads + top fan
+function cyl(g,x,y0,z,r,h,col,seg){seg=seg||10;
+ for(let i=0;i<seg;i++){const a0=i/seg*Math.PI*2,a1=(i+1)/seg*Math.PI*2;
+  const x0=x+Math.cos(a0)*r,z0=z+Math.sin(a0)*r,x1=x+Math.cos(a1)*r,z1=z+Math.sin(a1)*r;
+  const nx=Math.cos((a0+a1)/2),nz=Math.sin((a0+a1)/2);
+  quad(g,x0,y0,z0,x1,y0,z1,x1,y0+h,z1,x0,y0+h,z0,nx,0,nz,col,-1,0,-1,0,0,0);}
+ const s1=g.v;vert(g,x,y0+h,z,0,1,0,col,1,-1,0,0,0);
+ for(let i=0;i<seg;i++){const a=i/seg*Math.PI*2;vert(g,x+Math.cos(a)*r,y0+h,z+Math.sin(a)*r,0,1,0,col,1,-1,0,0,0);}
+ for(let i=0;i<seg;i++)g.i.push(s1,s1+1+i,s1+1+((i+1)%seg));}
+// cloth banner hanging from a cross-street cable (double-sided thin box + bottom stripe)
+function drawBanner(g,b){const r=mulb(b.c);
+ const cols=[[.85,.15,.15],[.1,.5,.2],[.1,.3,.7],[.95,.75,.1],[.85,.35,.7],[.1,.6,.6]];
+ const col=cols[Math.floor(r()*cols.length)];
+ obox(g,b.x,b.z,b.yaw,0,5.85,0,b.w,1.05,.07,col);
+ obox(g,b.x,b.z,b.yaw,0,5.85,0,b.w,.22,.09,sh(col,.55));}
 function mulb(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}
 
-function build(cx,cy,d,C){const g=G();const ox=cx*C,oz=cy*C;
+function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
+ // decoration density by quality: low skips banners, cross-cables and roof tanks;
+ // collision props and trees are never reduced (the server blocks the same spots).
+ const decor=q==='low'?0:q==='medium'?0.6:1;
  quad(g,ox,0,oz,ox+C,0,oz,ox+C,0,oz+C,ox,0,oz+C,0,1,0,[.76,.73,.66],-1,0,-1,0,0,0);
- const trees=[];const coll=[];const cb=[];
+ const rain=[];const palm=[];const coll=[];const cb=[];
  if(d){
- for(const r of d.g||[]){const k=r[0];flatPoly(g,r[1],r[2],ox,oz,GY[k],GCOL[k]);
-  if(k===1||k===3){const ring=r[1];let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;for(let i=0;i<ring.length;i+=2){x0=Math.min(x0,ring[i]);x1=Math.max(x1,ring[i]);z0=Math.min(z0,ring[i+1]);z1=Math.max(z1,ring[i+1]);}
-   const sp=(k===3?70:110);let sd=(cx*131+cy*977+ring.length)|0;
-   for(let x=x0;x<x1;x+=sp)for(let z=z0;z<z1;z+=sp){if(trees.length>4800)break;sd++;const jx=x+(rnd(sd)-.5)*sp,jz=z+(rnd(sd*3)-.5)*sp;
-    if(pip(jx,jz,ring))trees.push(ox+jx/10,oz+jz/10,.75+rnd(sd*7)*.6,rnd(sd*11)*6.28);}}}
+ for(const r of d.g||[]){const k=r[0];flatPoly(g,r[1],r[2],ox,oz,GY[k],GCOL[k]);}
  for(const r of d.r||[]){const cls=r[0];ribbon(g,r[3],ox,oz,r[1]/20,RY[cls],RCOL[cls],cls,r[2]/10);}
  for(const r of d.l||[]){const metro=r[0]===1,el=r[1]===1;ribbon(g,r[2],ox,oz,metro&&el?4.5:2,metro&&el?.5:.07,metro&&el?[.78,.77,.74]:[.45,.42,.38],9,el?11:0);}
  let bi=0;
@@ -128,21 +153,36 @@ function build(cx,cy,d,C){const g=G();const ox=cx*C,oz=cy*C;
   flatPoly(g,b[2],b[3],ox,oz,h,rf);
   if(t!==6&&h>9&&rnd(s*13)<.55){let mx=0,mz=0;const rg=b[2];for(let i=0;i<rg.length;i+=2){mx+=rg[i];mz+=rg[i+1];}mx/=rg.length/2;mz/=rg.length/2;
    if(pip(mx,mz,rg))box(g,ox+mx/10,oz+mz/10,2.2,h,h+1.8,rnd(s*17)<.6?[.2,.22,.25]:[.85,.85,.82]);}
+  if(t!==6&&h>9&&decor>0&&rnd(s*19)<0.45*decor){ // black/white plastic water tank on the roof
+   const rg=b[2];let mx=0,mz=0,x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
+   for(let i=0;i<rg.length;i+=2){mx+=rg[i];mz+=rg[i+1];x0=Math.min(x0,rg[i]);x1=Math.max(x1,rg[i]);z0=Math.min(z0,rg[i+1]);z1=Math.max(z1,rg[i+1]);}
+   mx/=rg.length/2;mz/=rg.length/2;
+   const nt=rnd(s*23)<0.3?2:1;
+   for(let k=0;k<nt;k++){
+    const tx=ox+(mx+(rnd(s*29+k*7)-.5)*Math.min(5,(x1-x0)*0.35))/10;
+    const tz=oz+(mz+(rnd(s*31+k*11)-.5)*Math.min(5,(z1-z0)*0.35))/10;
+    const tc=rnd(s*37+k*13)<0.5?[0.09,0.09,0.1]:[0.88,0.88,0.86];
+    cyl(g,tx,h,tz,0.95,1.35,tc);cyl(g,tx,h+1.35,tz,0.8,0.12,[0.05,0.05,0.06]);}}
   const ring=b[2];const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
   for(let i=0;i<ring.length;i+=2){const X=ox+ring[i]/10,Z=oz+ring[i+1]/10;coll.push(X,Z);x0=Math.min(x0,X);x1=Math.max(x1,X);z0=Math.min(z0,Z);z1=Math.max(z1,Z);}
   cb.push(st,coll.length,x0,z0,x1,z1);}
- const pr=genProps(d,cx,cy,C);
- for(const p of pr.props){drawProp(g,p);const ring=propRing(p);const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
+ const pr=genProps(d,cx,cy,C,decor);
+ for(const t of pr.trees){(t.k===1?palm:rain).push(t.x,t.z,t.s,t.yaw);
+  const ring=treeRing(t);const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
+  for(let i=0;i<ring.length;i+=2){coll.push(ring[i],ring[i+1]);x0=Math.min(x0,ring[i]);x1=Math.max(x1,ring[i]);z0=Math.min(z0,ring[i+1]);z1=Math.max(z1,ring[i+1]);}
+  cb.push(st,coll.length,x0,z0,x1,z1);}
+ for(const p of pr.props){drawProp(g,p,decor);const ring=propRing(p);const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
   for(let i=0;i<ring.length;i+=2){coll.push(ring[i],ring[i+1]);x0=Math.min(x0,ring[i]);x1=Math.max(x1,ring[i]);z0=Math.min(z0,ring[i+1]);z1=Math.max(z1,ring[i+1]);}
   cb.push(st,coll.length,x0,z0,x1,z1);}
  for(const w of pr.wires)wire(g,[w[0],w[1],w[2]],[w[3],w[4],w[5]]);
+ for(const b of pr.banners)drawBanner(g,b);
  }
  return{p:new Float32Array(g.p),n:new Float32Array(g.n),c:new Float32Array(g.c),u:new Float32Array(g.u),k:new Float32Array(g.k),i:new Uint32Array(g.i),
-  t:new Float32Array(trees),coll:new Float32Array(coll),cb:new Float32Array(cb),nb:(d&&d.b||[]).length};}
+  t:new Float32Array(rain),tp:new Float32Array(palm),coll:new Float32Array(coll),cb:new Float32Array(cb),nb:(d&&d.b||[]).length};}
 let busy=false;const q=[];
 onmessage=e=>{const m=e.data;if(m.type==='init'){BASE=m.base;return;}if(m.type==='build'){q.push(m);pump();}};
 async function pump(){if(busy)return;busy=true;while(q.length){const m=q.shift();
  const pk=await getPack(Math.floor(m.cx/m.P),Math.floor(m.cy/m.P));const d=pk[m.cx+'_'+m.cy];
- const r=build(m.cx,m.cy,d,m.C);
- postMessage({type:'chunk',cx:m.cx,cy:m.cy,r},[r.p.buffer,r.n.buffer,r.c.buffer,r.u.buffer,r.k.buffer,r.i.buffer,r.t.buffer,r.coll.buffer,r.cb.buffer]);}
+ const r=build(m.cx,m.cy,d,m.C,m.q);
+ postMessage({type:'chunk',cx:m.cx,cy:m.cy,r},[r.p.buffer,r.n.buffer,r.c.buffer,r.u.buffer,r.k.buffer,r.i.buffer,r.t.buffer,r.tp.buffer,r.coll.buffer,r.cb.buffer]);}
  busy=false;}

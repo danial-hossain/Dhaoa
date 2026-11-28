@@ -71,6 +71,16 @@ Buildings are solid: you cannot walk into them.
 
 Every road gets deterministic street props, generated from the same map data on the client and the server: parked cars, CNGs, rickshaws, buses and decorated trucks along the kerb, plus electric poles with transformers and sagging wires on bigger roads. They are real obstacles, so the server's collision blocks you exactly where you see them, and you can hide behind them.
 
+The streets are dressed further, all generated deterministically from the same map data:
+
+- **Trees** — rain-trees with broad canopies and tall coconut palms, in parks and along footpaths. They are thin-instanced (one rain-tree mesh, one palm mesh) so they cost almost no FPS, and their trunks block movement on both the client and the server.
+- **Tea stalls / tong shops** — a counter, bench, posts, a colourful awning and a sign board on wider roads. You can bump into them and hide behind them (collision on both sides).
+- **Dustbins** — green/blue bins along the kerb and next to stalls, also solid.
+- **Water tanks** — black or white plastic tanks on the roofs of taller buildings.
+- **Banners and cables** — cloth banners strung across streets on sagging cables, plus small banners hanging from electric poles.
+
+On the **low** graphics level the decoration is thinned out (no banners, cross-street cables or roof tanks) to save draw time — but trees, stalls and bins are never removed, because the server still blocks those spots and an invisible obstacle would be unfair. The quality setting applies to chunks streamed after it is changed.
+
 There is also a sky dome with a sun glow. The characters are lit by an outdoor environment map and have soft contact shadows.
 
 ## Characters

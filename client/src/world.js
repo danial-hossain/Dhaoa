@@ -146,7 +146,7 @@ export class World {
     // image-based lighting for the glTF characters (PBR)
     try { scene.environmentTexture = CubeTexture.CreateFromPrefilteredData('env/outdoor.env', scene); scene.environmentIntensity = 0.85; } catch {}
     this.fogR = new Vector2(200, 760); this.fogBase = [200, 760];
-    this.#makeTree();
+    this.#makeTree(); this.#makePalm();
     this.loaded = new Map(); this.inflight = new Set(); this.wanted = new Set();
     this.center = { x: 0, z: 0 }; this.radius = 1;
     this.worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
@@ -215,6 +215,31 @@ export class World {
     this.tree.material = tm; this.tree.isVisible = false; this.tree.isPickable = false;
   }
 
+  // coconut palm: tall thin trunk, drooping fronds, a few nuts at the crown
+  #makePalm() {
+    const s = this.scene;
+    const parts = [];
+    const paint = (m, c) => { const n = m.getTotalVertices(), a = []; for (let i = 0; i < n; i++) { const k = 0.85 + 0.3 * ((i * 37) % 11) / 11; a.push(c[0] * k, c[1] * k, c[2] * k, 1); } m.setVerticesData(VertexBuffer.ColorKind, a); };
+    const trunk = MeshBuilder.CreateCylinder('pt', { height: 9, diameterTop: 0.22, diameterBottom: 0.38, tessellation: 6 }, s);
+    trunk.position.y = 4.5; paint(trunk, [0.4, 0.32, 0.24]); parts.push(trunk);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + 0.3;
+      const f = MeshBuilder.CreateBox('pf', { width: 0.5, height: 0.05, depth: 3.6 }, s);
+      f.position.set(Math.cos(a) * 1.6, 8.7, Math.sin(a) * 1.6);
+      f.rotationQuaternion = Quaternion.RotationYawPitchRoll(Math.PI / 2 - a, 0.55, 0);
+      paint(f, [0.25, 0.5, 0.2]); parts.push(f);
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const nut = MeshBuilder.CreateIcoSphere('pn', { radius: 0.2, subdivisions: 0, flat: true }, s);
+      nut.position.set(Math.cos(a) * 0.45, 8.5, Math.sin(a) * 0.45);
+      paint(nut, [0.45, 0.32, 0.18]); parts.push(nut);
+    }
+    this.palm = Mesh.MergeMeshes(parts, true, true);
+    const pm = new StandardMaterial('pm', s); pm.specularColor = Color3.Black();
+    this.palm.material = pm; this.palm.isVisible = false; this.palm.isPickable = false;
+  }
+
   setFog(near, far) { this.scene.fogStart = near; this.scene.fogEnd = far; this.fogR.set(near, far); }
 
   // Load the chunks around a point; radius in chunks.
@@ -231,14 +256,14 @@ export class World {
     this.wanted = new Set(want.map(w => w[1] + '_' + w[2]));
     for (const [k, v] of this.loaded) {
       const [cx, cy] = k.split('_').map(Number);
-      if (Math.abs(cx - pcx) > R + 1 || Math.abs(cy - pcy) > R + 1) { v.mesh.dispose(); v.tm && v.tm.dispose(); this.loaded.delete(k); }
+      if (Math.abs(cx - pcx) > R + 1 || Math.abs(cy - pcy) > R + 1) { v.mesh.dispose(); v.tm && v.tm.dispose(); v.tm2 && v.tm2.dispose(); this.loaded.delete(k); }
     }
     for (const w of want) {
       const k = w[1] + '_' + w[2];
       if (this.loaded.has(k) || this.inflight.has(k)) continue;
       if (this.inflight.size >= 3) break;
       this.inflight.add(k);
-      this.worker.postMessage({ type: 'build', cx: w[1], cy: w[2], C, P: this.P });
+      this.worker.postMessage({ type: 'build', cx: w[1], cy: w[2], C, P: this.P, q: this.quality || 'high' });
     }
     return this.inflight.size;
   }
@@ -268,13 +293,25 @@ export class World {
       }
       tm.thinInstanceSetBuffer('matrix', buf, 16, true); tm.freezeWorldMatrix();
     }
+    let tm2 = null;
+    const ntp = r.tp.length / 4;
+    if (ntp) {
+      tm2 = this.palm.clone('p' + key); tm2.makeGeometryUnique(); tm2.isVisible = true;
+      const buf = new Float32Array(ntp * 16), M = Matrix.Identity();
+      for (let i = 0; i < ntp; i++) {
+        const s = r.tp[i * 4 + 2];
+        Matrix.ComposeToRef(new Vector3(s, s, s), Quaternion.RotationAxis(Axis.Y, r.tp[i * 4 + 3]), new Vector3(r.tp[i * 4], 0, r.tp[i * 4 + 1]), M);
+        M.copyToArray(buf, i * 16);
+      }
+      tm2.thinInstanceSetBuffer('matrix', buf, 16, true); tm2.freezeWorldMatrix();
+    }
     const grid = new Map(), cb = r.cb;
     for (let i = 0; i < cb.length; i += 6)
       for (let gx = Math.floor(cb[i + 2] / 25); gx <= Math.floor(cb[i + 4] / 25); gx++)
         for (let gz = Math.floor(cb[i + 3] / 25); gz <= Math.floor(cb[i + 5] / 25); gz++) {
           const gk = gx + ',' + gz; let a = grid.get(gk); if (!a) grid.set(gk, a = []); a.push(i);
         }
-    this.loaded.set(key, { mesh, tm, coll: r.coll, cb, grid });
+    this.loaded.set(key, { mesh, tm, tm2, coll: r.coll, cb, grid });
   }
 
   blocked(x, z) {
