@@ -29,7 +29,7 @@ uniform mat4 worldViewProjection;varying vec3 vN;varying vec4 vC;varying vec2 vU
 void main(){vW=position;vN=normal;vC=color;vUV=uv;vK=uv2;gl_Position=worldViewProjection*vec4(position,1.0);}`;
 Effect.ShadersStore.cityFragmentShader = `precision highp float;
 varying vec3 vN;varying vec4 vC;varying vec2 vUV;varying vec2 vK;varying vec3 vW;
-uniform vec3 cam;uniform vec3 sun;uniform vec3 fogCol;uniform vec2 fogR;uniform vec3 skyTop;uniform vec3 skyHor;
+uniform vec3 cam;uniform vec3 sun;uniform vec3 fogCol;uniform vec2 fogR;uniform vec3 skyTop;uniform vec3 skyHor;uniform float detail;
 float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
@@ -40,11 +40,21 @@ void main(){vec3 base=vC.rgb;vec3 n=normalize(vN);float k=vK.x;
   // weathering: streaks under slabs and per-wall tone variation
   float bld=hash(vec2(floor(u/37.0),floor(vW.x*0.013+vW.z*0.017)));
   base*=0.9+0.12*bld;
+  float seed=vC.a; // per-building seed (wall vertex alpha, set by the chunk worker)
+  base*=vec3(1.0+0.07*(seed-0.5),1.0,1.0-0.07*(seed-0.5)); // warm/cool facade tint per building
   if(bld>0.86&&h>4.0){ // unplastered brick building
    float row=floor(v/0.075);float bx=fract(u/0.24+0.5*mod(row,2.0));float by=fract(v/0.075);
    vec3 brick=vec3(0.62,0.3,0.2)*(0.85+0.3*hash(vec2(floor(u/0.24+0.5*mod(row,2.0)),row)));
    base=mix(vec3(0.7,0.68,0.62),brick,step(0.06,bx)*step(0.12,by));}
   base*=0.94+0.06*vnoise(vec2(u*0.6,v*0.15));
+  // ceramic tile facades on some buildings, vertical pilaster strips, darker plinth (medium/high detail)
+  float det=step(0.5,detail);
+  float tileB=step(0.62,hash(vec2(seed*3.1,8.0)));
+  float tile=clamp(step(0.93,fract(u/0.35))+step(0.93,fract(v/0.35)),0.0,1.0);
+  base*=1.0-0.05*tile*tileB*det;
+  float pil=step(0.9,fract(u/5.5+seed*2.0));
+  base*=1.0-0.06*pil*det;
+  base*=1.0-0.14*step(v,0.45);
   if(h>4.0&&v<h-0.9){float fy=fract(v/3.2);float fx=fract(u/2.7);
    base*=1.0+0.10*step(fy,0.07);
    base*=1.0-0.10*smoothstep(0.07,0.35,fy)*(1.0-smoothstep(0.35,0.6,fy))*vnoise(vec2(u*1.3,v));
@@ -73,17 +83,30 @@ void main(){vec3 base=vC.rgb;vec3 n=normalize(vN);float k=vK.x;
      base=mix(base,sc,edge);base=mix(base,ink,edge*clamp(line+stem+bowl,0.0,1.0));
      spec=edge*0.05;}
    }
-   else{float win=step(0.2,fx)*step(fx,0.8)*step(0.3,fy)*step(fy,0.82);
+   else{
+    // per-building window size: half-width 0.26–0.38 of the bay, sill height varies
+    float wHalf=0.26+0.12*hash(vec2(seed*13.7,1.0));
+    float y0=0.30+0.10*hash(vec2(seed*7.3,2.0));
+    float win=step(0.5-wHalf,fx)*step(fx,0.5+wHalf)*step(y0,fy)*step(fy,y0+0.52);
     float lit=hash(vec2(floor(u/2.7),floor(v/3.2)));
     vec3 glass=vec3(0.10,0.13,0.16)+0.08*lit;
+    // warm lit windows (late-afternoon Dhaka): a few flats glow amber (medium/high detail)
+    float litWin=step(0.74,lit)*step(0.5,detail);
+    glass=mix(glass,vec3(0.95,0.62,0.28),litWin*0.85);
     float grill=step(0.86,fract(fx*5.0))*win;
     vec3 R=reflect(V,n);vec3 sky=mix(skyHor,skyTop,clamp(R.y*1.4,0.0,1.0));
     float fres=0.25+0.6*pow(1.0-max(dot(-V,n),0.0),4.0);
-    glassAmt=win*0.9;glassRefl=mix(glass,sky,fres*0.8);
+    glassAmt=win*0.9;glassRefl=mix(glass,sky,fres*0.8*(1.0-litWin*0.7));
     spec=win*pow(max(dot(R,sun),0.0),60.0)*0.8;
     base=mix(base,glassRefl,glassAmt);base=mix(base,vec3(0.42),grill*0.45);
+    // window frame: dark border around the glass
+    float fr=win*(1.0-step(0.5-wHalf+0.03,fx)*step(fx,0.5+wHalf-0.03)*step(y0+0.03,fy)*step(fy,y0+0.49));
+    base=mix(base,vec3(0.16,0.16,0.17),fr*0.85);
     float bal=step(fract(v/3.2),0.16)*step(0.12,fx)*step(fx,0.88)*step(0.6,hash(vec2(floor(u/2.7),floor(v/3.2)+3.0)));
     base=mix(base,base*0.78,bal);
+    // balcony railing: thin vertical bars across the balcony band
+    float rail=bal*step(0.55,fract(fx*9.0));
+    base=mix(base,vec3(0.18,0.18,0.19),rail*0.7);
     // sunshade (chhajja) over each window: lit ledge with a shadow under it
     float ledge=step(0.84,fy)*step(fy,0.9)*step(0.12,fx)*step(fx,0.88);
     float under=step(0.78,fy)*step(fy,0.84)*step(0.2,fx)*step(fx,0.8);
@@ -94,8 +117,21 @@ void main(){vec3 base=vC.rgb;vec3 n=normalize(vN);float k=vK.x;
     // AC units under some windows
     float ac=step(0.82,hash(vec2(floor(u/2.7)+5.0,floor(v/3.2)+9.0)))*step(0.22,fx)*step(fx,0.42)*step(0.12,fy)*step(fy,0.27);
     base=mix(base,vec3(0.86,0.86,0.84)*(0.9+0.1*step(0.5,fract(fx*40.0))),ac);}}
-  // roof edge (parapet line)
+  else if(h<0.5){ // glass curtain-wall tower (types 6/9): full-height glass, mullions, floor lines
+   float fy=fract(v/3.2);
+   vec3 R=reflect(V,n);vec3 sky=mix(skyHor,skyTop,clamp(R.y*1.4,0.0,1.0));
+   float fres=0.3+0.6*pow(1.0-max(dot(-V,n),0.0),4.0);
+   float mull=step(0.9,fract(u/1.5));
+   float slab=step(fy,0.08);
+   float litG=step(0.8,hash(vec2(floor(u/1.5),floor(v/3.2))))*step(0.5,detail);
+   vec3 gcol=mix(vec3(0.14,0.19,0.24),sky,fres*0.85);
+   gcol=mix(gcol,vec3(0.95,0.66,0.3),litG*0.8);
+   spec=pow(max(dot(R,sun),0.0),70.0)*0.9;
+   base=mix(base,gcol,0.85);
+   base=mix(base,vec3(0.2,0.22,0.25),clamp(mull+slab,0.0,1.0)*0.8);}
+  // roof edge (parapet line) + light coping cap on top
   base*=1.0-0.18*smoothstep(h-0.35,h-0.05,v)*step(0.5,h);
+  base=mix(base,base*1.28+0.04,step(h-0.12,v)*step(0.5,h));
   base*=ao;}
  else if(k>2.5){ // vehicle glass: dark, reflects the sky
   vec3 R=reflect(V,n);vec3 sky=mix(skyHor,skyTop,clamp(R.y*1.4,0.0,1.0));
@@ -110,7 +146,11 @@ void main(){vec3 base=vC.rgb;vec3 n=normalize(vN);float k=vK.x;
    if(cls>8.5){float rail=step(abs(abs(acr)-0.72),0.05);float tie=step(fract(u/0.65),0.35)*step(abs(acr),1.25);
     base=mix(base,vec3(0.34,0.27,0.2),tie*0.9);base=mix(base,vec3(0.78,0.78,0.8),rail);}}
   base*=0.9+0.1*vnoise(vW.xz*3.0)+0.04*vnoise(vW.xz*0.2);}
- else{base*=0.9+0.08*vnoise(vW.xz*0.9)+0.06*vnoise(vW.xz*0.07);}
+ else{base*=0.9+0.08*vnoise(vW.xz*0.9)+0.06*vnoise(vW.xz*0.07);
+  if(vW.y>1.0){ // rooftop: stained concrete + expansion-joint grid
+   base*=0.92+0.10*vnoise(vW.xz*0.35);
+   float jx=step(0.965,fract(vW.x/4.0));float jz=step(0.965,fract(vW.z/4.0));
+   base*=1.0-0.09*clamp(jx+jz,0.0,1.0);}}
  float dif=max(dot(n,sun),0.0);float hemi=n.y*0.5+0.5;
  vec3 amb=mix(vec3(0.40,0.37,0.34),vec3(0.70,0.76,0.86),hemi);
  vec3 col=base*(amb*0.72+dif*vec3(1.0,0.90,0.74)*0.78)+vec3(1.0,0.92,0.8)*spec;
@@ -133,9 +173,9 @@ export class World {
     const hl = new HemisphericLight('h', new Vector3(0, 1, 0), scene); hl.intensity = 0.55; hl.groundColor = new Color3(0.42, 0.38, 0.34);
     const dl = new DirectionalLight('d', SUN.scale(-1), scene); dl.intensity = 1.6; dl.diffuse = new Color3(1, 0.92, 0.8);
     this.mat = new ShaderMaterial('city', scene, { vertex: 'city', fragment: 'city' },
-      { attributes: ['position', 'normal', 'color', 'uv', 'uv2'], uniforms: ['worldViewProjection', 'cam', 'sun', 'fogCol', 'fogR', 'skyTop', 'skyHor'] });
+      { attributes: ['position', 'normal', 'color', 'uv', 'uv2'], uniforms: ['worldViewProjection', 'cam', 'sun', 'fogCol', 'fogR', 'skyTop', 'skyHor', 'detail'] });
     this.mat.backFaceCulling = false; this.mat.setVector3('sun', SUN); this.mat.setColor3('fogCol', FOG);
-    this.mat.setColor3('skyTop', SKY_TOP); this.mat.setColor3('skyHor', SKY_HOR);
+    this.mat.setColor3('skyTop', SKY_TOP); this.mat.setColor3('skyHor', SKY_HOR); this.mat.setFloat('detail', 1);
     // sky dome
     const sky = MeshBuilder.CreateSphere('sky', { diameter: 7000, segments: 24, sideOrientation: Mesh.BACKSIDE }, scene);
     const skyMat = new ShaderMaterial('skym', scene, { vertex: 'sky', fragment: 'sky' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'top', 'hor', 'sun'] });
@@ -173,6 +213,8 @@ export class World {
   #apply(level) {
     if (level === this.quality) return;
     this.quality = level;
+    // facade detail for the city shader: 0 = plain (low), 0.6 = medium, 1 = full (high)
+    this.mat.setFloat('detail', level === 'low' ? 0 : level === 'medium' ? 0.6 : 1);
     for (const p of this.pipes) p.dispose();
     this.pipes = [];
     const dpr = window.devicePixelRatio || 1, scene = this.scene, cam = this.camera;

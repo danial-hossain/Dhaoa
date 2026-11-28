@@ -17,8 +17,8 @@ const RCOL=[[.27,.28,.3],[.28,.29,.31],[.3,.31,.33],[.32,.33,.35],[.34,.35,.37],
 const RY=[.13,.125,.12,.11,.10,.09,.08,.065,.10];
 function G(){return{p:[],n:[],c:[],u:[],k:[],i:[],v:0};}
 function vert(g,x,y,z,nx,ny,nz,c,a,u,v,k,kp){g.p.push(x,y,z);g.n.push(nx,ny,nz);g.c.push(c[0],c[1],c[2],a);g.u.push(u,v);g.k.push(k,kp);return g.v++;}
-function quad(g,ax,ay,az,bx,by,bz,cx,cy,cz,dx,dy,dz,nx,ny,nz,col,u0,v0,u1,v1,k,kp){
- const s=g.v;vert(g,ax,ay,az,nx,ny,nz,col,1,u0,v0,k,kp);vert(g,bx,by,bz,nx,ny,nz,col,1,u1,v0,k,kp);vert(g,cx,cy,cz,nx,ny,nz,col,1,u1,v1,k,kp);vert(g,dx,dy,dz,nx,ny,nz,col,1,u0,v1,k,kp);
+function quad(g,ax,ay,az,bx,by,bz,cx,cy,cz,dx,dy,dz,nx,ny,nz,col,u0,v0,u1,v1,k,kp,a){
+ const al=a===undefined?1:a;const s=g.v;vert(g,ax,ay,az,nx,ny,nz,col,al,u0,v0,k,kp);vert(g,bx,by,bz,nx,ny,nz,col,al,u1,v0,k,kp);vert(g,cx,cy,cz,nx,ny,nz,col,al,u1,v1,k,kp);vert(g,dx,dy,dz,nx,ny,nz,col,al,u0,v1,k,kp);
  g.i.push(s,s+1,s+2,s,s+2,s+3);}
 function flatPoly(g,outer,holes,ox,oz,y,col){
  const pts=[];const hi=[];for(let i=0;i<outer.length;i++)pts.push(outer[i]/10);
@@ -26,10 +26,10 @@ function flatPoly(g,outer,holes,ox,oz,y,col){
  const tri=earcut(pts,hi.length?hi:null,2);if(!tri.length)return;const s=g.v;
  for(let i=0;i<pts.length;i+=2)vert(g,ox+pts[i],y,oz+pts[i+1],0,1,0,col,1,-1,0,0,0);
  for(let i=0;i<tri.length;i++)g.i.push(s+tri[i]);}
-function walls(g,ring,ox,oz,h,col,kp){let u=0;const n=ring.length/2;
+function walls(g,ring,ox,oz,h,col,kp,seed){let u=0;const n=ring.length/2;
  for(let i=0;i<n;i++){const j=(i+1)%n;const ax=ox+ring[2*i]/10,az=oz+ring[2*i+1]/10,bx=ox+ring[2*j]/10,bz=oz+ring[2*j+1]/10;
   const dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz);if(L<.01)continue;const nx=dz/L,nz=-dx/L;
-  quad(g,ax,0,az,bx,0,bz,bx,h,bz,ax,h,az,nx,0,nz,col,u,0,u+L,h,1,kp);u+=L;}}
+  quad(g,ax,0,az,bx,0,bz,bx,h,bz,ax,h,az,nx,0,nz,col,u,0,u+L,h,1,kp,seed);u+=L;}}
 function box(g,x,z,w,y0,y1,col){const a=w/2;
  const s=[[x-a,z-a,x+a,z-a,0,-1],[x+a,z-a,x+a,z+a,1,0],[x+a,z+a,x-a,z+a,0,1],[x-a,z+a,x-a,z-a,-1,0]];
  for(const q of s)quad(g,q[0],y0,q[1],q[2],y0,q[3],q[2],y1,q[3],q[0],y1,q[1],q[4],0,q[5],col,-1,0,-1,0,0,0);}
@@ -148,7 +148,8 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
  for(const b of d.b||[]){bi++;const h=b[0]/10,t=b[1];const pal=PAL[t]||PAL[0];const s=(cx*7919+cy*104729+bi*2654435761)|0;
   const base=pal[Math.floor(rnd(s)*pal.length)];const sh=.9+rnd(s*5)*.14;const col=[base[0]*sh,base[1]*sh,base[2]*sh];
   const kp=(t===6||t===9)?0:h;
-  walls(g,b[2],ox,oz,h,col,kp);if(b[3])for(const hr of b[3])walls(g,hr,ox,oz,h,col,kp);
+  const bseed=rnd(s*101); // per-building seed, carried in wall vertex alpha for the city shader
+  walls(g,b[2],ox,oz,h,col,kp,bseed);if(b[3])for(const hr of b[3])walls(g,hr,ox,oz,h,col,kp,bseed);
   const rf=t===6?(rnd(s*9)<.5?[.52,.44,.38]:[.42,.52,.6]):[.64*sh,.62*sh,.58*sh];
   flatPoly(g,b[2],b[3],ox,oz,h,rf);
   if(t!==6&&h>9&&rnd(s*13)<.55){let mx=0,mz=0;const rg=b[2];for(let i=0;i<rg.length;i+=2){mx+=rg[i];mz+=rg[i+1];}mx/=rg.length/2;mz/=rg.length/2;
