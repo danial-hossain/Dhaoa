@@ -1,15 +1,19 @@
 // Realistic rigged characters (glTF). One shared Mixamo animation set (idle / walk / run / crouch)
 // is retargeted onto every character with Babylon's AnimatorAvatar, so new Mixamo characters
 // only need a .glb file and a line in public/characters/characters.json.
-// Roster entries may also be *variants* of an existing model: same "file" with a
-// different "tint" (outfit colour) and "height", which reads as a different character
-// without a new model file. There is no character picker any more — the server
-// assigns one of the 21 roster entries at random at the start of every match.
+// Roster entries may also be *variants* of an existing model: same "file" with
+// a different realistic skin tone and outfit colours ("skin" / "top" / "bot"
+// in characters.json, painted per body region) and a different height, which
+// reads as a different person without a new model file. The old whole-body
+// "tint" survives only for the armoured Soldier entries, where the whole
+// body really is one uniform. There is no character picker any more — the
+// server assigns one of the 21 roster entries at random at the start of
+// every match.
 import {
   LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { paintBody, buildHead, buildHips, BoneFollower } from './look.js';
+import { paintBody, paintVariant, buildHead, buildHips, BoneFollower } from './look.js';
 
 const BASE = 'characters/';
 
@@ -49,14 +53,19 @@ export class CharacterLib {
   // from its public host at runtime — the host must send CORS headers;
   // raw.githubusercontent.com sends Access-Control-Allow-Origin: *).
   // Anything else is a local file under characters/.
-  // If the file cannot be loaded (e.g. a model the user has not uploaded
-  // yet, or a host that is down), fall back to the animation-source body
-  // (the old X Bot mannequin) so the player still gets a visible character
-  // instead of nothing — the fallback only ever triggers for that file.
+  // A ".vrm" file is plain glTF 2.0 (VRM 0.x): the glTF plugin is forced
+  // for it with pluginExtension, and the VRM extension block is ignored —
+  // the file must NOT list VRM under "extensionsRequired" (Jimmy's does
+  // not). If the file cannot be loaded (e.g. a model the user has not
+  // uploaded yet, or a host that is down), fall back to the
+  // animation-source body (the old X Bot mannequin) so the player still
+  // gets a visible character instead of nothing — the fallback only ever
+  // triggers for that file.
   async #loadFile(file) {
     const url = /^https?:\/\//.test(file) ? file : BASE + file;
     try {
-      const c = await LoadAssetContainerAsync(url, this.scene);
+      const opts = /\.vrm($|\?)/i.test(url) ? { pluginExtension: '.glb' } : undefined;
+      const c = await LoadAssetContainerAsync(url, this.scene, opts);
       for (const g of c.animationGroups) g.stop();
       return c;
     } catch (e) {
@@ -103,11 +112,13 @@ export class CharacterLib {
     body.scaling.setAll(s);
     body.rotation.y = def.facing || 0;
     body.position.y = -min.y * s + 0.1;
-    // outfit variant: tint the instance's own (cloned) materials so the same
-    // rig reads as a different character. albedoColor is the glTF/PBR slot;
-    // diffuseColor is the StandardMaterial fallback.
+    // outfit variant: region-paint the instance's own (cloned) materials so
+    // the same rig reads as a different person — realistic skin tone on the
+    // skin regions, outfit colours on the clothes (see paintVariant). The
+    // old whole-body "tint" survives only for the armoured Soldier entries.
     if (look) paintBody(meshes, inst.skeletons[0], look);
-    if (def.tint) {
+    else if (def.skin || def.top || def.bot) paintVariant(meshes, inst.skeletons[0], def);
+    else if (def.tint) {
       const tint = Color3.FromHexString(def.tint);
       for (const m of meshes) {
         const mat = m.material; if (!mat) continue;

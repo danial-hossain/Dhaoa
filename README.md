@@ -98,9 +98,9 @@ Press **চরিত্র সাজান** in the lobby or the room to open th
 
 Your look is saved in the browser and sent to the server, which validates it. Every player sees your character. Bots get random looks.
 
-All looks are built on realistic rigged bodies instead of the old Mixamo X Bot mannequin: **Michelle** (Mixamo, already in the repo) for women and **Jimmy** (100 Avatars, CC-BY 4.0 — see below) for men. The body is vertex-painted by bone region, and the hair, beard, hats and cloth pieces are attached to the head and hip bones. The same Mixamo animations (idle, walk, run, crouch, kick) drive every look, retargeted onto each body. The X Bot file is still in the repo, but only as the shared animation source — it is no longer a visible body.
+All looks are built on realistic rigged bodies instead of the old Mixamo X Bot mannequin: **Michelle** (Mixamo, already in the repo) for women and **Jimmy** (100 Avatars, CC-BY 4.0 — see below) for men. The body is vertex-painted by bone region — realistic skin tones on the skin, outfit colours on the clothes — and the hair, beard, hats and cloth pieces are attached to the head and hip bones. The face is the base model's own textured face, not pasted-on doll eyes. The same Mixamo animations (idle, walk, run, crouch, kick) drive every look, retargeted onto each body. The X Bot file is still in the repo, but only as the shared animation source — it is no longer a visible body. The ready-made roster works the same way: every human variant gets a realistic skin tone and outfit colours instead of one flat colour over the whole body (the three armoured Soldier variants keep a single uniform colour, and the three Bangladeshi men who used to be soldiers are now built on Jimmy, so they read as men in panjabi).
 
-> **Jimmy needs one manual step:** the file `client/public/characters/jimmy.glb` (1.5 MB, converted from the 100 Avatars "Jimmy" VRM) could not be pushed by the tooling here (it only pushes text files), so it is **not in the repo yet**. Until it is uploaded (GitHub web UI → `client/public/characters/` → Add file → Upload files → `jimmy.glb`, then commit directly to main), male looks automatically fall back to the old mannequin body — the game never breaks, it just looks like before for men. Once the file is there, male looks become Jimmy with no code change.
+> **Jimmy loads from his public URL:** the male base (100 Avatars "Jimmy", CC-BY 4.0) is fetched at runtime from the Polygonal Mind repo, so there is no file to upload — the old manual `jimmy.glb` upload is no longer needed. If that host is ever down, male looks fall back to the old mannequin body. Jimmy is stylised flat colours rather than photoreal; a truly photoreal male would need a Mixamo character downloaded and uploaded by hand — see [`client/public/characters/CREDITS.md`](client/public/characters/CREDITS.md).
 
 Far-away players (> 40 m, or > 25 m on low quality) lose their creator accessories (hair, beard, hats, cloth pieces) until they come closer, which keeps mid-range Android phones smooth.
 
@@ -132,7 +132,7 @@ client/            Vite + Babylon.js browser client
   src/player.js      movement, stamina, proximity slowdown, third-person camera
   src/characters.js  glTF characters + Mixamo animation retargeting (AnimatorAvatar)
   src/avatars.js     player avatars, team name tags, capture bursts
-  public/characters/ character models, characters.json (12-character roster)
+  public/characters/ character models, characters.json (21-character roster)
   src/zone.js        blue zone wall, white next-zone ring
   src/audio.js       synthesised heartbeat and event sounds (WebAudio)
   src/main.js        lobby, HUD, minimap/big map, networking, results

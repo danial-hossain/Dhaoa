@@ -1,9 +1,11 @@
 // PUBG-style character looks: a realistic rigged base body — Michelle for
 // women, Jimmy for men — turned into a person by painting skin / clothes /
 // shoes per body part (vertex colours from the skin weights) and adding
-// hair, beard, face, hats, hijab, lungi, skirt and panjabi as separate meshes that follow the
-// head and hips bones every frame. The look is a small object of option indices, validated on
-// the server and sent to every player.
+// hair, beard, hats, hijab, lungi, skirt and panjabi as separate meshes that follow the
+// head and hips bones every frame. The face itself is the base model's own
+// textured face — no primitive doll-eyes are pasted on top of it any more.
+// The look is a small object of option indices, validated on the server
+// and sent to every player.
 import { MeshBuilder, StandardMaterial, Color3, TransformNode, Vector3, Matrix, Quaternion, VertexBuffer, Mesh } from '@babylonjs/core';
 
 import { OPTIONS } from './lookdata.js';
@@ -27,14 +29,12 @@ function region(name) {
   return 'torso';
 }
 
-export function paintBody(meshes, skeleton, look) {
-  const skin = C(OPTIONS.skin[look.skin]), top = C(OPTIONS.cloth[look.tc]), bot = C(OPTIONS.cloth[look.bc]), shoe = C(OPTIONS.shoe[look.shoe]);
-  const f = look.g === 1;
-  const sleeveLong = f ? look.top !== 1 && look.top !== 3 : look.top === 1 || look.top === 2;
-  const sleeveless = !f && look.top === 3;
-  const shorts = !f && look.bot === 1;
-  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe };
-  if (f && look.bot >= 2) bare.shin = skin; // skirts: bare legs under the skirt mesh
+// shared vertex-colour paint: each vertex takes the colour of the body
+// region its strongest skin-weight bone belongs to. Vertex colours
+// multiply the model's own texture, so the face and fabric detail stay
+// visible under the new colours; albedo is set to white so the paint is
+// not double-tinted. `colors` maps region names (see region()) to Color3.
+function paintRegions(meshes, skeleton, colors) {
   const names = skeleton.bones.map(b => region(b.name));
   for (const m of meshes) {
     m.makeGeometryUnique();
@@ -44,7 +44,7 @@ export function paintBody(meshes, skeleton, look) {
     for (let i = 0; i < n; i++) {
       let best = 0, bw = -1;
       for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
-      const c = bare[names[best]] || top;
+      const c = colors[names[best]] || colors.torso;
       // denim texture-ish variation for jeans
       const jitter = 0.94 + 0.06 * ((i * 2654435761) % 997) / 997;
       cols[i * 4] = c.r * jitter; cols[i * 4 + 1] = c.g * jitter; cols[i * 4 + 2] = c.b * jitter; cols[i * 4 + 3] = 1;
@@ -57,6 +57,28 @@ export function paintBody(meshes, skeleton, look) {
       else if (mat.diffuseColor !== undefined) mat.diffuseColor = Color3.White();
     }
   }
+}
+
+export function paintBody(meshes, skeleton, look) {
+  const skin = C(OPTIONS.skin[look.skin]), top = C(OPTIONS.cloth[look.tc]), bot = C(OPTIONS.cloth[look.bc]), shoe = C(OPTIONS.shoe[look.shoe]);
+  const f = look.g === 1;
+  const sleeveLong = f ? look.top !== 1 && look.top !== 3 : look.top === 1 || look.top === 2;
+  const sleeveless = !f && look.top === 3;
+  const shorts = !f && look.bot === 1;
+  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe };
+  if (f && look.bot >= 2) bare.shin = skin; // skirts: bare legs under the skirt mesh
+  paintRegions(meshes, skeleton, bare);
+}
+
+// Roster variants (no creator look): the same region paint, but the colours
+// come from the manifest entry (skin / top / bot / shoe) instead of a look.
+// Both bases wear short sleeves / bare arms, so arms stay skin — a variant
+// reads as a real person in different clothes, instead of one flat colour
+// over the whole body (the old whole-body "tint" turned faces red, blue,
+// gold… like a plastic doll).
+export function paintVariant(meshes, skeleton, def) {
+  const skin = C(def.skin || '#c98f63'), top = C(def.top || '#f4f2ec'), bot = C(def.bot || '#1b1d22'), shoe = C(def.shoe || '#141414');
+  paintRegions(meshes, skeleton, { head: skin, hand: skin, forearm: skin, upperarm: skin, torso: top, hips: bot, thigh: bot, shin: bot, foot: shoe });
 }
 
 // ---- accessories ----
@@ -88,15 +110,10 @@ export function buildHead(scene, frame, look, H) {
   const k = H / 0.21, P = (x, y, z) => V(x * k, y * k, z * k), S = (x, y, z) => V(x * k, y * k, z * k);
   const f = look.g === 1;
   const ball = (d, pos, scale, col, opts) => sphere(scene, frame, d * k, pos, scale, col, opts);
-  // face
-  for (const sx of [-1, 1]) {
-    ball(0.03, P(sx * 0.031, 0.084, 0.121), V(1, 0.72, 0.55), new Color3(0.96, 0.95, 0.92), { seg: 10 });
-    ball(0.016, P(sx * 0.031, 0.084, 0.129), null, new Color3(0.07, 0.05, 0.04), { seg: 8 });
-    box(scene, frame, S(0.034, 0.006, 0.01), P(sx * 0.032, 0.106, 0.127), mix(hair, new Color3(0, 0, 0), 0.25), V(0, 0, sx * -0.15));
-    ball(0.034, P(sx * 0.084, 0.062, 0.012), V(0.45, 1, 0.75), mix(skin, new Color3(0.3, 0.15, 0.1), 0.08), { seg: 8 });
-  }
-  ball(0.024, P(0, 0.055, 0.136), V(0.8, 1.25, 0.9), mix(skin, new Color3(0.4, 0.2, 0.15), 0.1), { seg: 8 });
-  box(scene, frame, S(0.034, 0.006, 0.008), P(0, 0.018, 0.124), f ? new Color3(0.66, 0.24, 0.27) : new Color3(0.46, 0.24, 0.21));
+  // No primitive eyes / brows / nose / lips are added any more: the base
+  // models have their own textured faces (Michelle's real eyes, Jimmy's
+  // painted face), and pasted-on spheres on top of that read as a doll.
+  // Hair, beard and hats below are still separate meshes, as before.
 
   // hair: a cap over the skull, tilted back so the forehead shows
   const cap = (scale = 1, slice = 0.55, tilt = -0.4) => ball(0.29 * scale, P(0, 0.086, -0.004), V(0.76, 0.9, 0.93), hair, { slice, rot: V(tilt, 0, 0), seg: 22 });
