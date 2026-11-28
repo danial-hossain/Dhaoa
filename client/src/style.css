@@ -75,7 +75,7 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 .foot { display: grid; grid-template-columns: auto 160px 1fr; align-items: center; gap: 10px; font-size: 13px; color: var(--dim); }
 .foot label { margin: 0; }
 .foot select { min-height: 36px; font-size: 14px; }
-.credit { text-align: right; }
+.credit { text-align: right; font-size: 10px; opacity: .45; }
 
 /* HUD */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
