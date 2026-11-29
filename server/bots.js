@@ -1,6 +1,23 @@
 // Server-side bot players. They move along the street graph at the same speeds and under the
 // same rules as humans (proximity slowdown, stamina, zone). Captures are handled by the room
 // exactly as for humans.
+//
+// The brains are tactical, not omniscient. A hunter only "sees" a hider it has line of sight
+// to (or that is very close), and a hider reads danger from its own heartbeat level plus line
+// of sight — the same signals a skilled human has. What makes them strong is what they DO
+// with those signals:
+//   - Hunters share sightings through team intel, claim different targets so the pack splits
+//     instead of piling onto one hider, predict where a fleeing hider is heading and aim at
+//     the intercept point, flank (one hunter cuts around the far side while the other chases),
+//     guard the shrinking zone rim, ambush the last-known spot when a trail goes cold, and
+//     sweep the zone in sectors when nobody is visible. They sprint only when close, so they
+//     still have stamina for the final chase.
+//   - Hiders score hiding spots by cover (buildings nearby), escape routes (street junctions,
+//     not dead ends), zone margin and distance from other hiders; they move on the heartbeat,
+//     break line of approach (a building between them and the hunter), crouch in cover when a
+//     hunter is near but unseen, and pre-move to the next zone instead of taking zone damage.
+//   - Both sides repath with A* when stuck and never walk straight through a building: a
+//     direct chase line is only used while the line of sight is clear.
 import { CFG } from './config.js';
 
 const NAMES = ['রাফি', 'তানিয়া', 'সাকিব', 'নুসরাত', 'ইমরান', 'মিম', 'রাকিব', 'সুমাইয়া', 'আরিফ', 'জান্নাত', 'ফাহিম', 'লামিয়া', 'শাওন', 'তাসনিম', 'রিফাত', 'নাদিয়া'];
@@ -12,6 +29,7 @@ export function botName(used) {
 }
 
 const rnd = Math.random;
+const D = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 
 export class BotBrain {
   constructor(p, room) {
@@ -19,38 +37,194 @@ export class BotBrain {
     this.path = []; this.goal = null; this.mode = 'idle';
     this.think = 0; this.waitUntil = 0; this.lastSeen = null;
     this.style = rnd(); // personality: 0 = cautious, 1 = bold
+    this.direct = false;   // path[0] is a straight-line chase point, not a graph node
+    this.preyId = null;    // hider id currently being chased
+    this.preyD = 1e9;
+    this.fleeAngle = null; // flee direction when the threat is heard, not seen
+    this.stuckX = 0; this.stuckZ = 0; this.stuckChecked = 0;
+    this.sweepSeen = [];   // recently visited sweep nodes (avoid immediate revisit)
+    this.hideSpot = null;
   }
 
   get g() { return this.room.match.graph; }
   get w() { return this.room.match.world; }
 
-  goTo(node) {
+  // Shared team intel, kept on the room so every bot brain can read/write it
+  // without touching room.js. Entries are timestamped and expire; sightings
+  // from a previous match are ignored.
+  intel() {
+    const r = this.room;
+    if (!r._botIntel) r._botIntel = { sight: new Map(), claim: new Map(), spot: new Map() };
+    return r._botIntel;
+  }
+
+  goTo(node, allowBlocked = false) {
+    if (node == null || node < 0) return false;
     const g = this.g, p = this.p;
-    const start = g.nearest(p.x, p.z);
-    const path = g.path(start, node);
-    this.path = path ? path.map(i => [g.x[i], g.z[i]]) : [[g.x[node], g.z[node]]];
+    // never target a spot inside a building — no human could stand there.
+    // But the nearest node to a target point can sit inside a footprint (a
+    // road through a building): slide to the nearest FREE node instead of
+    // giving up and freezing on the spot.
+    if (this.w.blocked(g.x[node], g.z[node])) {
+      node = this.nearestFree(g.x[node], g.z[node], 60);
+      if (node < 0) return false;
+    }
+    let start = g.nearest(p.x, p.z);
+    if (start >= 0 && this.w.blocked(g.x[start], g.z[start])) {
+      // standing on a blocked node (e.g. a road through a building): get out
+      // via the nearest FREE node instead of routing from inside the footprint
+      let free = -1, bd = 1e18;
+      for (const R of [30, 80]) {
+        for (let i = 0; i < 12; i++) {
+          const n = g.randomIn(p.x, p.z, R, rnd);
+          if (n < 0 || this.w.blocked(g.x[n], g.z[n])) continue;
+          const d = D(g.x[n], g.z[n], p.x, p.z);
+          if (d < bd) { bd = d; free = n; }
+        }
+        if (free >= 0) break;
+      }
+      if (free >= 0) start = free;
+    }
+    // route around road edges that cross a building footprint (a few OSM roads
+    // pass through buildings; humans cannot walk those, so neither should a bot).
+    // Only must-reach moves (zone escape, closing on prey, escaping a stuck
+    // spot) may fall back to the plain graph path.
+    let path = this.graphPath(start, node);
+    if (!path && allowBlocked) path = g.path(start, node);
+    if (!path) {
+      // No road route exists at all. First, try to escape a disconnected
+      // pocket of the road graph (a few short lanes have no connection to
+      // the main network in the map data): head for the nearest free node
+      // outside the bot's current graph component, but only along a line
+      // clear of buildings. Otherwise beeline to the goal — #move drops a
+      // direct line the moment it would cross a building, and the caller
+      // re-decides, so the bot feels its way out instead of freezing.
+      const hop = this.escapeHop(start);
+      const dest = hop >= 0 ? hop : node;
+      this.path = [[g.x[dest], g.z[dest]]];
+      this.goal = dest;
+      this.direct = true;
+      return true;
+    }
+    this.path = path.map(i => [g.x[i], g.z[i]]);
     // walk to the first graph node first if we are off the street
-    if (start >= 0 && Math.hypot(g.x[start] - p.x, g.z[start] - p.z) > 1) this.path.unshift([g.x[start], g.z[start]]);
+    if (start >= 0 && D(g.x[start], g.z[start], p.x, p.z) > 1) this.path.unshift([g.x[start], g.z[start]]);
     this.goal = node;
+    this.direct = false;
+    return true;
+  }
+
+  // Nearest free road node outside the bot's current graph component whose
+  // straight line from the bot is clear of buildings (or -1). Used to walk
+  // out of a disconnected pocket of the road graph.
+  escapeHop(start) {
+    const g = this.g, p = this.p;
+    if (start < 0) return -1;
+    const comp = new Set([start]); const q = [start];
+    while (q.length) { const c = q.pop(); for (const [n] of g.adj[c]) if (!comp.has(n)) { comp.add(n); q.push(n); } }
+    const cands = [];
+    for (let i = 0; i < g.x.length; i++) {
+      if (comp.has(i) || this.w.blocked(g.x[i], g.z[i])) continue;
+      cands.push([(g.x[i] - p.x) * (g.x[i] - p.x) + (g.z[i] - p.z) * (g.z[i] - p.z), i]);
+    }
+    cands.sort((a, b) => a[0] - b[0]);
+    for (let k = 0; k < Math.min(8, cands.length); k++) {
+      const i = cands[k][1];
+      if (!this.w.segmentBlocked(p.x, p.z, g.x[i], g.z[i])) return i;
+    }
+    return -1;
+  }
+
+  // nearest road-graph node to (x, z) that is not inside a building
+  // (or -1). A plain scan is cheap — the graph is ~1300 nodes.
+  nearestFree(x, z, maxR) {
+    const g = this.g;
+    let best = -1, bd = maxR * maxR;
+    for (let i = 0; i < g.x.length; i++) {
+      if (this.w.blocked(g.x[i], g.z[i])) continue;
+      const d = (g.x[i] - x) * (g.x[i] - x) + (g.z[i] - z) * (g.z[i] - z);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+
+  // Nodes inside buildings and road edges that cross a building footprint,
+  // computed once per match (the map is static) and shared by all brains.
+  blockedNodeSet() {
+    const intel = this.intel();
+    if (intel.graph !== this.g) {
+      intel.graph = this.g;
+      intel.blockedNodes = new Set();
+      intel.blockedEdges = new Set();
+      const g = this.g, w = this.w;
+      for (let i = 0; i < g.x.length; i++) if (w.blocked(g.x[i], g.z[i])) intel.blockedNodes.add(i);
+      for (let i = 0; i < g.x.length; i++) for (const [j] of g.adj[i]) {
+        if (j <= i) continue;
+        const mx = (g.x[i] + g.x[j]) / 2, mz = (g.z[i] + g.z[j]) / 2;
+        const q1x = g.x[i] + (g.x[j] - g.x[i]) * 0.25, q1z = g.z[i] + (g.z[j] - g.z[i]) * 0.25;
+        const q3x = g.x[i] + (g.x[j] - g.x[i]) * 0.75, q3z = g.z[i] + (g.z[j] - g.z[i]) * 0.75;
+        if (w.blocked(mx, mz) || w.blocked(q1x, q1z) || w.blocked(q3x, q3z)) {
+          intel.blockedEdges.add(i + '>' + j);
+          intel.blockedEdges.add(j + '>' + i);
+        }
+      }
+    }
+    return intel;
+  }
+
+  // A* over the road graph, skipping blocked nodes and building-crossing
+  // edges. Returns node indices (start excluded) or null.
+  graphPath(a, b) {
+    const g = this.g, intel = this.blockedNodeSet();
+    if (a < 0 || b < 0 || intel.blockedNodes.has(a) || intel.blockedNodes.has(b)) return null;
+    if (a === b) return [b];
+    const h = (i) => D(g.x[i], g.z[i], g.x[b], g.z[b]);
+    const score = new Map([[a, 0]]), from = new Map(), open = new Heap(), closed = new Set();
+    open.push(h(a), a);
+    while (open.size && closed.size < 6000) {
+      const cur = open.pop();
+      if (cur === b) {
+        const out = [b]; let c = b;
+        while (from.get(c) !== a) { c = from.get(c); out.push(c); }
+        return out.reverse();
+      }
+      if (closed.has(cur)) continue;
+      closed.add(cur);
+      for (const [n, d] of g.adj[cur]) {
+        if (intel.blockedNodes.has(n) || intel.blockedEdges.has(cur + '>' + n)) continue;
+        const ng = score.get(cur) + d;
+        if (ng < (score.get(n) ?? Infinity)) { score.set(n, ng); from.set(n, cur); open.push(ng + h(n), n); }
+      }
+    }
+    return null;
   }
 
   goalInside(safe) {
     if (this.goal == null || this.goal < 0 || !this.path.length) return false;
-    return Math.hypot(this.g.x[this.goal] - safe.x, this.g.z[this.goal] - safe.z) < safe.r * 0.8;
+    return D(this.g.x[this.goal], this.g.z[this.goal], safe.x, safe.z) < safe.r * 0.8;
   }
 
   toZone(safe) {
-    if (this.mode === 'zone' && this.goalInside(safe)) return;
     // pick the reachable street point inside the safe circle closest to us (shortest trip)
     const p = this.p, g = this.g;
+    // keep the current route while it still leads to a point inside safety —
+    // re-aiming every tick with fresh random samples flips the goal around
+    // and the bot ping-pongs in place instead of ever getting there
+    if (this.mode === 'zone' && this.goalInside(safe)) return;
     let best = -1, bd = 1e18;
     for (let i = 0; i < 16; i++) {
       const n = g.randomIn(safe.x, safe.z, safe.r * 0.6, rnd);
       if (n < 0) continue;
-      const d = Math.hypot(g.x[n] - p.x, g.z[n] - p.z);
+      if (this.w.blocked(g.x[n], g.z[n])) continue;
+      // randomIn returns the nearest node to the sampled point, which can
+      // sit well outside the circle — only accept points actually inside safety
+      if (D(g.x[n], g.z[n], safe.x, safe.z) > safe.r * 0.8) continue;
+      const d = D(g.x[n], g.z[n], p.x, p.z);
       if (d < bd) { bd = d; best = n; }
     }
-    if (best >= 0) this.goTo(best);
+    if (best < 0) best = g.nearest(safe.x, safe.z); // the centre is always inside
+    this.path = []; // drop any stale path — we are re-aiming at the zone now
+    if (best >= 0) this.goTo(best, true); // reaching safety beats a clean route
     this.mode = 'zone';
   }
 
@@ -60,9 +234,258 @@ export class BotBrain {
     return n ? n : z;
   }
 
+  // How much cover is there at (x, z)? Fraction of sampled points around it
+  // (3 m and 7 m out, 8 directions) that fall inside a building. A good
+  // hiding spot has buildings close by on several sides. A point inside a
+  // building scores 0 — that is not cover, it is a trap (and a spot no human
+  // could ever reach, so hiding there would be cheating).
+  coverAt(x, z) {
+    if (this.w.blocked(x, z)) return 0;
+    let blocked = 0, total = 0;
+    for (let a = 0; a < 8; a++) {
+      const dx = Math.cos(a * Math.PI / 4), dz = Math.sin(a * Math.PI / 4);
+      for (const r of [3, 7]) {
+        total++;
+        if (this.w.blocked(x + dx * r, z + dz * r)) blocked++;
+      }
+    }
+    return blocked / total;
+  }
+
+  // Escape routes from a graph node: street degree + nearby nodes within 25 m.
+  // A dead end (degree 1, nothing nearby) is a trap, not a hiding spot.
+  escapeAt(node) {
+    const g = this.g;
+    const deg = g.adj[node] ? g.adj[node].length : 0;
+    let near = 0;
+    const x = g.x[node], z = g.z[node];
+    const gx = Math.floor(x / 30), gz = Math.floor(z / 30);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      for (const i of g.grid.get((gx + dx) + ',' + (gz + dz)) || []) {
+        if (i !== node && D(g.x[i], g.z[i], x, z) < 25) near++;
+      }
+    }
+    return { deg, near };
+  }
+
+  // ---------- hunter senses ----------
+  // Hiders this hunter can actually see: inside the zone, and either very
+  // close or with a clear line of sight (no building in between).
+  visibleHiders(ctx, zone) {
+    const p = this.p, out = [];
+    for (const h of ctx.hiders) {
+      if (D(h.x, h.z, zone.x, zone.z) > zone.r - 3) continue;
+      const d = D(h.x, h.z, p.x, p.z);
+      if (d < 7 || (d < 55 && !this.w.segmentBlocked(p.x, p.z, h.x, h.z))) out.push({ h, d });
+    }
+    out.sort((a, b) => a.d - b.d);
+    return out;
+  }
+
+  // Hunters this hider can actually see (same rule, mirrored).
+  visibleHunters(ctx) {
+    const p = this.p, out = [];
+    for (const k of ctx.hunters) {
+      const d = D(k.x, k.z, p.x, p.z);
+      if (d < 40 && (d < 8 || !this.w.segmentBlocked(p.x, p.z, k.x, k.z))) out.push({ k, d });
+    }
+    out.sort((a, b) => a.d - b.d);
+    return out;
+  }
+
+  // Share a sighting with the team, with a velocity estimate from the previous
+  // sighting so others can predict where the hider is heading.
+  recordSight(h, t) {
+    const intel = this.intel();
+    const prev = intel.sight.get(h.id);
+    let vx = 0, vz = 0;
+    if (prev && t - prev.t > 0 && t - prev.t < 3000) {
+      const dt = (t - prev.t) / 1000;
+      vx = (h.x - prev.x) / dt; vz = (h.z - prev.z) / dt;
+      const sp = Math.hypot(vx, vz);
+      if (sp > CFG.speed.sprint) { vx *= CFG.speed.sprint / sp; vz *= CFG.speed.sprint / sp; }
+    } else if (prev) { vx = prev.vx || 0; vz = prev.vz || 0; }
+    intel.sight.set(h.id, { x: h.x, z: h.z, t, vx, vz });
+    this.lastSeen = { x: h.x, z: h.z, t };
+  }
+
+  // Where will a sighted hider be in a moment? Lead by up to ~2.5 s of travel.
+  predict(s, t) {
+    const age = Math.min(2.5, Math.max(0, (t - s.t) / 1000));
+    return { x: s.x + (s.vx || 0) * age, z: s.z + (s.vz || 0) * age };
+  }
+
+  claimOwner(hid, t) {
+    const c = this.intel().claim.get(hid);
+    return c && t - c.t < 6000 ? c.hunterId : null;
+  }
+
+  // ---------- hider tactics ----------
+  // Pick a genuinely good hiding spot: covered, escapable, inside the zone with
+  // margin, away from other hiders and from hunters' last-known positions.
+  // Claims the spot in shared intel so hiders spread out instead of clustering.
+  pickHideSpot(safe, ctx, t) {
+    let best = null, bs = -1e9;
+    for (let i = 0; i < 14; i++) {
+      const node = this.g.randomIn(safe.x, safe.z, safe.r * 0.55, rnd);
+      if (node < 0) continue;
+      const x = this.g.x[node], z = this.g.z[node];
+      if (D(x, z, safe.x, safe.z) > safe.r * 0.8) continue;
+      if (!this.w.clear(x, z, 1)) continue; // must be a free spot with room, not inside a wall
+      const key = Math.round(x / 10) + ',' + Math.round(z / 10);
+      const claimed = this.intel().spot.get(key);
+      if (claimed && claimed.hiderId !== this.p.id && t - claimed.t < 60000) continue;
+      const cover = this.coverAt(x, z);
+      if (cover < 0.12) continue; // open ground is a bad spot
+      const esc = this.escapeAt(node);
+      if (esc.deg < 2 && esc.near < 3) continue; // dead end: a trap
+      let s = cover * 100 + Math.min(esc.deg, 4) * 12 + Math.min(esc.near, 12) * 3;
+      for (const h of ctx.hiders) if (h.id !== this.p.id) s -= Math.max(0, 45 - D(x, z, h.x, h.z)) * 1.5;
+      for (const k of ctx.hunters) s -= Math.max(0, 60 - D(x, z, k.x, k.z)) * 1.2;
+      s += rnd() * 15;
+      if (s > bs) { bs = s; best = { node, x, z, key }; }
+    }
+    if (best) {
+      this.intel().spot.set(best.key, { hiderId: this.p.id, t });
+      this.hideSpot = best;
+      this.goTo(best.node);
+      return true;
+    }
+    return false;
+  }
+
+  // Flee to a street point away from the threat, still inside the safe area.
+  // Prefers destinations with cover, a building between the hider and the
+  // hunter (breaks their line of approach), and distance from other hiders.
+  // Two-pass scoring: the line-of-sight check is the expensive part, so it
+  // only runs on the three best cheap candidates.
+  pickFleeTarget(threat, safe, ctx, t) {
+    const p = this.p;
+    let angle = this.fleeAngle;
+    if (threat) {
+      const ax = p.x - threat.x, az = p.z - threat.z, L = Math.hypot(ax, az) || 1;
+      angle = Math.atan2(az, ax);
+      this.fleeAngle = angle;
+    } else if (angle == null) {
+      angle = rnd() * Math.PI * 2;
+      this.fleeAngle = angle;
+    }
+    const cands = [];
+    for (let i = 0; i < 12; i++) {
+      const jitter = (rnd() - 0.5) * 0.9; // fan out around the flee direction
+      const tx = p.x + Math.cos(angle + jitter) * 70, tz = p.z + Math.sin(angle + jitter) * 70;
+      const node = this.g.randomIn(tx, tz, 40, rnd);
+      if (node < 0) continue;
+      const x = this.g.x[node], z = this.g.z[node];
+      if (D(x, z, safe.x, safe.z) > safe.r * 0.9) continue;
+      if (this.w.blocked(x, z)) continue; // never flee into a building
+      let s = 0;
+      if (threat) s += D(x, z, threat.x, threat.z);
+      s += this.coverAt(x, z) * 40;
+      for (const h of ctx.hiders) if (h.id !== p.id) s -= Math.max(0, 40 - D(x, z, h.x, h.z));
+      s += rnd() * 10;
+      cands.push({ node, s });
+    }
+    if (!cands.length) return false;
+    cands.sort((a, b) => b.s - a.s);
+    if (threat) {
+      for (const c of cands.slice(0, 3)) {
+        if (this.w.segmentBlocked(threat.x, threat.z, this.g.x[c.node], this.g.z[c.node])) c.s += 25;
+      }
+      cands.sort((a, b) => b.s - a.s);
+    }
+    return this.goTo(cands[0].node);
+  }
+
+  // A covered street point very close by, for creeping to cover when a hunter
+  // is near but unseen (heartbeat only).
+  pickCreepCover(t) {
+    let best = -1, bs = -1;
+    for (let i = 0; i < 10; i++) {
+      const n = this.g.randomIn(this.p.x, this.p.z, 18, rnd);
+      if (n < 0) continue;
+      if (this.w.blocked(this.g.x[n], this.g.z[n])) continue;
+      const c = this.coverAt(this.g.x[n], this.g.z[n]);
+      if (c > bs) { bs = c; best = n; }
+    }
+    if (best >= 0 && bs > 0.1) return this.goTo(best);
+    this.path = []; // nowhere covered nearby: just stay still
+    return false;
+  }
+
+  // ---------- hunter tactics ----------
+  // Sweep our sector of the safe zone. The pack splits the zone by angle
+  // around its centre (one sector per bot hunter) and works its sector
+  // instead of everyone wandering the same streets. Two hunting instincts
+  // sharpen the sweep: a hunch (sometimes search where a hider probably is —
+  // something was heard over there) and a preference for covered ground,
+  // because that is where hiders hide.
+  sweepTarget(safe, ctx, t) {
+    if (ctx.hiders.length && rnd() < 0.4) {
+      const h = ctx.hiders[Math.floor(rnd() * ctx.hiders.length)];
+      let best = -1, bs = -1e9;
+      for (let i = 0; i < 8; i++) {
+        const node = this.g.randomIn(h.x, h.z, 50, rnd);
+        if (node < 0 || this.w.blocked(this.g.x[node], this.g.z[node])) continue;
+        const x = this.g.x[node], z = this.g.z[node];
+        if (D(x, z, safe.x, safe.z) > safe.r * 0.9) continue;
+        const s = this.coverAt(x, z) * 40 - D(x, z, this.p.x, this.p.z) * 0.1 + rnd() * 15;
+        if (s > bs) { bs = s; best = node; }
+      }
+      if (best >= 0) { this.goTo(best); return true; }
+      // the hunch found nothing usable: fall through to the sector sweep
+    }
+    const hunters = ctx.hunters.filter(k => k.brain).sort((a, b) => a.id - b.id);
+    const idx = Math.max(0, hunters.findIndex(k => k.id === this.p.id));
+    const n = Math.max(1, hunters.length);
+    const a0 = (idx / n) * Math.PI * 2, a1 = ((idx + 1) / n) * Math.PI * 2;
+    let best = -1, bs = -1e9;
+    for (let i = 0; i < 10; i++) {
+      const a = a0 + rnd() * (a1 - a0);
+      const rr = Math.sqrt(rnd()) * safe.r * 0.75;
+      const node = this.g.nearest(safe.x + Math.cos(a) * rr, safe.z + Math.sin(a) * rr);
+      if (node < 0 || this.sweepSeen.includes(node)) continue;
+      const x = this.g.x[node], z = this.g.z[node];
+      if (D(x, z, safe.x, safe.z) > safe.r * 0.85) continue;
+      if (this.w.blocked(x, z)) continue;
+      // cover the sector: a mild bonus for travelling (capped), never a
+      // preference for staying put — a hunter that only picks nearby nodes
+      // random-walks in one spot and never actually sweeps the zone
+      let s = rnd() * 30 + Math.min(D(x, z, this.p.x, this.p.z), 150) * 0.1 + this.coverAt(x, z) * 30;
+      for (const k of ctx.hunters) if (k.id !== this.p.id) s -= Math.max(0, 60 - D(x, z, k.x, k.z));
+      s += rnd() * 20;
+      if (s > bs) { bs = s; best = node; }
+    }
+    if (best >= 0) {
+      this.sweepSeen.push(best);
+      if (this.sweepSeen.length > 4) this.sweepSeen.shift();
+      this.goTo(best);
+      return true;
+    }
+    return false;
+  }
+
+  // Guard the shrinking rim: stand on the next zone's edge on the side the
+  // hiders were last seen, so nobody slips out as the circle closes. Only
+  // used when the team actually has a recent sighting to guard against.
+  guardTarget(safe, t) {
+    let sx = 0, sz = 0, n = 0;
+    const mStart = this.room.match.startedAt || 0;
+    for (const s of this.intel().sight.values()) {
+      if (s.t < mStart || t - s.t > 12000) continue;
+      sx += s.x; sz += s.z; n++;
+    }
+    if (!n) return false;
+    const cx = sx / n, cz = sz / n;
+    const dx = cx - safe.x, dz = cz - safe.z, L = Math.hypot(dx, dz) || 1;
+    const node = this.g.nearest(safe.x + dx / L * safe.r * 0.9, safe.z + dz / L * safe.r * 0.9);
+    if (node < 0) return false;
+    return this.goTo(node);
+  }
+
   update(dt, ctx) {
     const p = this.p, r = this.room, m = r.match;
-    if (!p.alive) return;
+    if (!p.alive || !m) return;
     const phase = ctx.phase;
     this.think -= dt;
     const t = ctx.now;
@@ -72,9 +495,16 @@ export class BotBrain {
     if (p.role === 'hunter' && phase.key === 'hide') { p.sprint = false; return; }
 
     const zone = ctx.zone, safe = this.safeTarget();
-    const insideSafe = Math.hypot(p.x - safe.x, p.z - safe.z) < safe.r * 0.85;
-    const outsideNow = Math.hypot(p.x - zone.x, p.z - zone.z) > zone.r - 2;
-    const inZone = q => Math.hypot(q.x - zone.x, q.z - zone.z) < zone.r - 3;
+    const insideSafe = D(p.x, p.z, safe.x, safe.z) < safe.r * 0.85;
+    const outsideNow = D(p.x, p.z, zone.x, zone.z) > zone.r - 2;
+    // the safe zone moved (new next zone announced / shrink started): drop a
+    // stale sweep/guard path so we re-target inside the new circle instead
+    // of walking to a point that is now outside it
+    const safeKey = Math.round(safe.x / 10) + ',' + Math.round(safe.z / 10) + ',' + Math.round(safe.r);
+    if (this.safeKey !== safeKey) {
+      this.safeKey = safeKey;
+      if (this.mode === 'search' || this.mode === 'guard' || this.mode === 'zone') { this.path = []; this.think = 0; }
+    }
     // getting hurt by the zone beats everything else
     if (outsideNow && p.hp < 80) {
       this.toZone(safe);
@@ -82,73 +512,192 @@ export class BotBrain {
     }
 
     if (p.role === 'hider') {
+      const hb = p.hb || 0;
       // nearest hunter that the hider can actually see
-      let threat = null, td = 1e9;
-      for (const k of ctx.hunters) {
-        const d = Math.hypot(k.x - p.x, k.z - p.z);
-        if (d < td && d < 40 && (d < 8 || !this.w.segmentBlocked(p.x, p.z, k.x, k.z))) { td = d; threat = k; }
-      }
-      if (threat) {
+      const seen = this.visibleHunters(ctx);
+      const threat = seen.length ? seen[0].k : null;
+      const td = seen.length ? seen[0].d : 1e9;
+      if (threat || hb > 0.35) {
+        // FLEE — re-aim about once a second so the escape adapts if cut off
         if (this.mode !== 'flee' || this.think <= 0) {
-          // run to a street point away from the hunter, still inside the safe area
-          const ax = p.x - threat.x, az = p.z - threat.z, L = Math.hypot(ax, az) || 1;
-          const tx = p.x + ax / L * 70, tz = p.z + az / L * 70;
-          let best = -1, bs = -1e9;
-          for (let i = 0; i < 12; i++) {
-            const n = this.g.randomIn(tx, tz, 45, rnd);
-            if (n < 0) continue;
-            const nx = this.g.x[n], nz = this.g.z[n];
-            const s = Math.hypot(nx - threat.x, nz - threat.z) - (Math.hypot(nx - safe.x, nz - safe.z) > safe.r * 0.9 ? 200 : 0);
-            if (s > bs) { bs = s; best = n; }
-          }
-          if (best >= 0) this.goTo(best);
-          this.mode = 'flee'; this.think = 1.2;
+          this.pickFleeTarget(threat, safe, ctx, t);
+          this.mode = 'flee'; this.think = 1.0;
         }
-        speed = CFG.speed.sprint; sprint = p.stamina > 5;
-        if (!sprint) speed = CFG.speed.run;
+        const close = (threat && td < 12) || hb > 0.65;
+        sprint = close && p.stamina > 20;
+        speed = sprint ? CFG.speed.sprint : CFG.speed.run;
+      } else if (hb > 0.2) {
+        // hunter close but unseen — the heartbeat is the warning: freeze in
+        // cover, or creep to nearby cover if standing in the open
+        if (this.coverAt(p.x, p.z) > 0.25) {
+          p.crouch = true; speed = 0; this.mode = 'hidden'; this.path = [];
+        } else {
+          if (this.mode !== 'creep' || this.think <= 0) {
+            this.pickCreepCover(t);
+            this.mode = 'creep'; this.think = 1.5;
+          }
+          p.crouch = true; speed = CFG.speed.crouch;
+        }
       } else if (!insideSafe) {
         this.toZone(safe);
         speed = p.stamina > 30 ? CFG.speed.sprint : CFG.speed.run; sprint = p.stamina > 30;
-      } else if (this.mode === 'idle' || this.mode === 'relocate') {
-        // walk to a new hiding spot inside the safe area
-        if (this.mode === 'idle') { this.goTo(this.g.randomIn(safe.x, safe.z, safe.r * 0.5, rnd)); this.mode = 'relocate'; }
-        else if (!this.path.length) { this.mode = 'hidden'; this.waitUntil = t + (20 + rnd() * 40) * 1000; }
+      } else if (this.mode === 'idle' || this.mode === 'flee' || this.mode === 'creep' ||
+                 (this.mode === 'hidden' && t > this.waitUntil)) {
+        // pick a genuinely good hiding spot (cover + escape routes, away from others)
+        this.fleeAngle = null;
+        if (!this.pickHideSpot(safe, ctx, t)) this.goTo(this.g.randomIn(safe.x, safe.z, safe.r * 0.5, rnd));
+        this.mode = 'relocate';
+        speed = phase.key === 'hide' ? CFG.speed.run : CFG.speed.walk + 1;
+      } else if (this.mode === 'relocate' || this.mode === 'zone') {
+        // keep walking to the chosen point instead of freezing mid-path:
+        // a bot that stops wherever it happens to be may be standing on a
+        // road that cuts through a building footprint (or in the open)
+        if (!this.path.length) {
+          if (this.mode === 'zone') this.mode = 'idle'; // arrived in the zone: pick a hiding spot next
+          else { this.mode = 'hidden'; this.waitUntil = t + (20 + rnd() * 30) * 1000; }
+        }
         speed = phase.key === 'hide' ? CFG.speed.run : CFG.speed.walk + 1;
       } else {
-        // hidden: stay crouched; move to a new spot after a while
+        // hidden: stay crouched and still
         if (this.mode !== 'hidden') { this.mode = 'hidden'; this.path = []; this.waitUntil = t + (15 + rnd() * 40) * 1000; }
-        p.crouch = true;
-        if (t > this.waitUntil) this.mode = 'idle';
+        p.crouch = true; speed = 0;
       }
     } else {
-      // hunter: chase a visible hider, otherwise search the safe area
-      let prey = null, pd = 1e9;
-      for (const h of ctx.hiders) {
-        const d = Math.hypot(h.x - p.x, h.z - p.z);
-        const sees = inZone(h) && (d < 7 || (d < 55 && !this.w.segmentBlocked(p.x, p.z, h.x, h.z)));
-        if (sees && d < pd) { pd = d; prey = h; }
+      // hunter: see what is actually visible, and share the sighting
+      const seen = this.visibleHiders(ctx, zone);
+      for (const { h } of seen) this.recordSight(h, t);
+      // a chased hider that got caught or converted is no longer prey
+      if (this.preyId != null && !ctx.hiders.some(h => h.id === this.preyId)) {
+        this.preyId = null; this.think = 0;
+        if (this.mode === 'chase' || this.mode === 'intercept') this.mode = 'search';
       }
-      if (prey) {
-        this.lastSeen = { x: prey.x, z: prey.z, t };
-        if (pd < 9 && !this.w.segmentBlocked(p.x, p.z, prey.x, prey.z)) { this.path = [[prey.x, prey.z]]; this.mode = 'chase'; }
-        else if (this.mode !== 'chase' || this.think <= 0 || !this.path.length) { this.goTo(this.g.nearest(prey.x, prey.z)); this.mode = 'chase'; this.think = 0.8; }
-        speed = p.stamina > 5 ? CFG.speed.sprint : CFG.speed.run; sprint = p.stamina > 5;
-      } else if (!insideSafe) {
+      // staying inside the next zone beats hunting: a hunter outside the safe
+      // circle is a dead hunter. Chase only prey that is itself inside safe;
+      // otherwise get inside first, then hunt.
+      const preyInSafe = seen.find(({ h }) => D(h.x, h.z, safe.x, safe.z) < safe.r * 0.85);
+      if (!insideSafe && !preyInSafe) {
+        this.preyId = null;
         this.toZone(safe);
         speed = p.stamina > 30 ? CFG.speed.sprint : CFG.speed.run; sprint = p.stamina > 30;
-      } else {
-        if (this.mode !== 'search' || !this.path.length || this.think <= 0) {
-          let target;
-          if (this.lastSeen && t - this.lastSeen.t < 8000) target = this.g.nearest(this.lastSeen.x, this.lastSeen.z);
-          else if (ctx.hiders.length && rnd() < 0.35 + 0.3 * this.style) {
-            // a rough hunch about where someone is (60 m uncertainty), like hearing footsteps
-            const pool = ctx.hiders.filter(inZone), h = pool.length ? pool[Math.floor(rnd() * pool.length)] : ctx.hiders[0];
-            target = this.g.randomIn(h.x, h.z, 60, rnd, i => Math.hypot(this.g.x[i] - safe.x, this.g.z[i] - safe.z) < safe.r);
-          } else target = this.g.randomIn(safe.x, safe.z, safe.r * 0.8, rnd);
-          this.goTo(target); this.mode = 'search'; this.think = 12 + rnd() * 8;
+      } else if (seen.length) {
+        // chase — claim a target so the pack splits instead of piling on one hider
+        let best = null;
+        for (const { h, d } of seen) {
+          const owner = this.claimOwner(h.id, t);
+          const byMe = owner === p.id;
+          const byOther = owner !== null && !byMe;
+          // prey outside the safe circle is dying anyway — not worth leaving it
+          const outSafe = D(h.x, h.z, safe.x, safe.z) > safe.r * 0.85 ? 80 : 0;
+          const s = -d + (byMe ? 30 : 0) - (byOther ? (d < 12 ? 5 : 60) : 0) - outSafe;
+          if (!best || s > best.s) best = { h, d, s };
+        }
+        const prey = best.h;
+        this.preyId = prey.id; this.preyD = best.d;
+        this.intel().claim.set(prey.id, { hunterId: p.id, t });
+        if (this.mode !== 'chase') { this.mode = 'chase'; this.think = 0; }
+        // intercept: aim where the hider is heading, not where they were
+        const sight = this.intel().sight.get(prey.id);
+        const lead = Math.min(best.d / CFG.speed.sprint, 1.5);
+        const px = prey.x + (sight?.vx || 0) * lead, pz = prey.z + (sight?.vz || 0) * lead;
+        // pincer: a packmate is already chasing this hider and is closer —
+        // cut around the far side instead of following the same trail
+        const partner = ctx.hunters.find(k => k.id !== p.id && k.brain &&
+          k.brain.mode === 'chase' && k.brain.preyId === prey.id &&
+          D(k.x, k.z, prey.x, prey.z) < best.d);
+        if (partner) {
+          const od = D(prey.x, prey.z, partner.x, partner.z) || 1;
+          const fx = prey.x + (prey.x - partner.x) / od * 16;
+          const fz = prey.z + (prey.z - partner.z) / od * 16;
+          const fn = this.g.nearest(fx, fz);
+          if (fn >= 0) this.goTo(fn, true);
+          else this.goTo(this.g.nearest(px, pz), true);
+        } else if (best.d < 12 && !this.w.segmentBlocked(p.x, p.z, px, pz)) {
+          // close with a clear line: run straight at the predicted point
+          this.path = [[px, pz]]; this.direct = true; this.goal = null;
+        } else if (this.think <= 0 || !this.path.length) {
+          this.goTo(this.g.nearest(px, pz), true);
+          this.think = 0.7;
+        }
+        // sprint when the chase is on — a visible chase is the moment to
+        // spend stamina, not save it
+        sprint = best.d < 45 && p.stamina > 20;
+        speed = sprint ? CFG.speed.sprint : CFG.speed.run;
+      } else if (this.mode === 'ambush' && t < this.waitUntil) {
+        // waiting at the last-known spot for the hider to reappear
+        speed = 0;
+      } else if (this.think <= 0 || !this.path.length) {
+        // no eyes on anyone: work from shared intel, guard the rim, or sweep
+        const mStart = m.startedAt || 0;
+        // fresh sighting (<9 s): the closest bot hunter takes the intercept
+        let fresh = null;
+        for (const [id, s] of this.intel().sight) {
+          if (s.t < mStart || t - s.t > 9000) continue;
+          if (!ctx.hiders.some(q => q.id === id)) continue;
+          if (!fresh || s.t > fresh.s.t) fresh = { id, s };
+        }
+        let acted = false;
+        if (fresh) {
+          const pred = this.predict(fresh.s, t);
+          const myD = D(pred.x, pred.z, p.x, p.z);
+          let closest = true;
+          for (const k of ctx.hunters) {
+            if (k.id === p.id || !k.brain) continue;
+            if (D(pred.x, pred.z, k.x, k.z) < myD - 5) { closest = false; break; }
+          }
+          if (closest) {
+            this.preyId = fresh.id;
+            this.mode = 'intercept';
+            this.interceptD = myD;
+            this.goTo(this.g.nearest(pred.x, pred.z), true);
+            this.think = 1.5;
+            acted = true;
+          }
+        }
+        if (!acted) {
+          if (this.mode === 'intercept' && !this.path.length) {
+            // arrived at the intercept point and nobody is here: wait in ambush
+            this.mode = 'ambush'; this.waitUntil = t + 5000; this.think = 0.3;
+          } else if (phase.key === 'shrink') {
+            // one hunter guards the rim while the others sweep
+            const idle = ctx.hunters.filter(k => k.brain && k.brain.mode !== 'chase' && k.brain.mode !== 'intercept')
+              .sort((a, b) => a.id - b.id);
+            if (idle.length && idle[0].id === p.id && this.guardTarget(safe, t)) {
+              this.mode = 'guard'; this.think = 5;
+            } else {
+              this.sweepTarget(safe, ctx, t);
+              this.mode = 'search'; this.think = 12 + rnd() * 6;
+            }
+          } else {
+            this.sweepTarget(safe, ctx, t);
+            this.mode = 'search'; this.think = 12 + rnd() * 6;
+          }
         }
         speed = CFG.speed.run;
+        // closing on a far intercept point is worth sprinting for
+        sprint = this.mode === 'intercept' && (this.interceptD || 0) > 60 && p.stamina > 40;
+        if (sprint) speed = CFG.speed.sprint;
+      } else {
+        // mid-plan: keep following the current path
+        speed = CFG.speed.run;
+        sprint = this.mode === 'chase' && this.preyD < 45 && p.stamina > 20;
+        if (sprint) speed = CFG.speed.sprint;
       }
+    }
+
+    // stuck detection: moving with a path but making no progress -> repath
+    // (walls and corners no longer trap a bot for the rest of the match)
+    if (speed > 0 && this.path.length && this.mode !== 'ambush' && this.mode !== 'hidden') {
+      if (t - this.stuckChecked > 2500) {
+        if (D(p.x, p.z, this.stuckX, this.stuckZ) < 1) {
+          this.path = [];
+          const n = this.g.randomIn(p.x, p.z, 20, rnd);
+          if (n >= 0) this.goTo(n, true); // escaping a stuck spot beats a clean route
+          this.think = 0;
+        }
+        this.stuckX = p.x; this.stuckZ = p.z; this.stuckChecked = t;
+      }
+    } else if (t - this.stuckChecked > 2500) {
+      this.stuckX = p.x; this.stuckZ = p.z; this.stuckChecked = t;
     }
 
     this.#move(dt, speed, sprint, t);
@@ -161,9 +710,18 @@ export class BotBrain {
     if (!sprint) speed = Math.min(speed, CFG.speed.run);
     if (p.crouch) speed = Math.min(speed, CFG.speed.crouch);
     if (p.role === 'hider') speed *= sprint ? 1 - (1 - p.pf) * CFG.sprintPenaltyScale : p.pf;
+    // a direct chase line is only safe while the line of sight stays clear:
+    // if the prey slipped behind a building, drop it and repath via streets
+    if (this.direct && this.path.length) {
+      const [tx, tz] = this.path[0];
+      if (!Number.isFinite(tx) || !Number.isFinite(tz) || this.w.segmentBlocked(p.x, p.z, tx, tz)) {
+        this.path = []; this.direct = false; this.think = 0;
+      }
+    }
     let budget = speed * dt, moved = 0;
     while (budget > 0 && this.path.length) {
       const [tx, tz] = this.path[0];
+      if (!Number.isFinite(tx) || !Number.isFinite(tz)) { this.path.shift(); continue; }
       const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
       if (d <= budget) { p.x = tx; p.z = tz; budget -= d; moved += d; this.path.shift(); }
       else { p.x += dx / d * budget; p.z += dz / d * budget; moved += budget; p.yaw = Math.atan2(dx, dz); budget = 0; }
@@ -172,5 +730,25 @@ export class BotBrain {
     p.sprint = sprint && moved > 0;
     if (p.sprint) { p.stamina = Math.max(0, p.stamina - CFG.stamina.drain * dt); p.staminaAt = t; }
     p.y = 0;
+  }
+}
+
+// Minimal binary heap for the bot A* (keys = f-score, values = node ids).
+class Heap {
+  constructor() { this.k = []; this.v = []; }
+  get size() { return this.k.length; }
+  push(key, val) {
+    const k = this.k, v = this.v; let i = k.length; k.push(key); v.push(val);
+    while (i > 0) { const p = (i - 1) >> 1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; }
+    k[i] = key; v[i] = val;
+  }
+  pop() {
+    const k = this.k, v = this.v, top = v[0], lk = k.pop(), lv = v.pop(), n = k.length;
+    if (n) {
+      let i = 0;
+      for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && k[c + 1] < k[c]) c++; if (k[c] >= lk) break; k[i] = k[c]; v[i] = v[c]; i = c; }
+      k[i] = lk; v[i] = lv;
+    }
+    return top;
   }
 }
