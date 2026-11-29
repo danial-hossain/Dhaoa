@@ -13,7 +13,7 @@ import {
   LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { paintBody, paintVariant, buildHead, buildHips, BoneFollower, TEXAVG } from './look.js';
+import { paintBody, paintVariant, buildHead, buildHips, buildTorso, BoneFollower, TEXAVG } from './look.js';
 
 // Per-vertex albedo texel tables (see look.js paintRegions): the baked
 // textures carry strong colours that plain vertex paint cannot override,
@@ -150,9 +150,24 @@ function mirrorFlippedKeys(srcSk, tgtSk, groups, facing = 0) {
   }
 }
 
+// The retargeted animation groups carry scaling keys for EVERY bone
+// (AnimatorAvatar writes them at ~1.0 even though the Mixamo clips have
+// no scale keys at all). A playing group writes those keys every frame,
+// so any node scale set after the retarget — the face-shape Head scale
+// and the female chest scale — was reset to 1 on the first rendered
+// frame, and মুখের গড়ন did nothing live (it only survived in headless
+// checks that never rendered). The keys are all identity, so removing
+// them changes nothing except letting the node scales survive.
+function stripScaleKeys(groups) {
+  for (const g of groups) {
+    if (!g) continue;
+    const scaled = g.targetedAnimations.filter(ta => ta.animation && ta.animation.targetProperty === 'scaling');
+    for (const ta of scaled) g.removeTargetedAnimation(ta.animation);
+  }
+}
+
 export class CharacterLib {
   constructor(scene) { this.scene = scene; this.templates = new Map(); this.ready = null; }
-
   load() {
     if (this.ready) return this.ready;
     this.ready = (async () => {
@@ -211,7 +226,10 @@ export class CharacterLib {
   // look: a PUBG-style custom look (see look.js); built on a realistic body —
   // Michelle for women, Jimmy for men (manifest "creator" mapping) — instead
   // of the old X Bot mannequin. The mannequin is only the animation source now.
-  async create(id, name, look) {
+  // opts.preview: the creator preview only needs the idle clip (it
+  // auto-rotates the camera; walk/run are never played there), so skip
+  // retargeting them — a preview rebuild drops from ~90 ms to ~30 ms.
+  async create(id, name, look, opts = {}) {
     // The creator preview calls create() as its very first use of the lib,
     // so the manifest must be loaded BEFORE reading the creator mapping —
     // this.manifest is undefined until load() runs, and reading .creator
@@ -278,7 +296,12 @@ export class CharacterLib {
     const retargeted = [];
     for (const [k, g] of Object.entries(this.srcGroups)) {
       if (!g || anims[k] || def.own || k === 'crouch') continue;
+      if (opts.preview && k !== 'idle') continue;
       const a = avatar.retargetAnimationGroup(g, { animationGroupName: `${k}_${name}`, fixRootPosition: false, fixGroundReference: false });
+      // strip the identity scaling keys BEFORE play (see stripScaleKeys):
+      // a playing group has already built its animatables, so stripping
+      // after play would leave the scale keys running.
+      stripScaleKeys([a]);
       a.loopAnimation = true; a.weight = 0; a.play(true);
       anims[k] = a; retargeted.push(a);
     }
@@ -299,12 +322,17 @@ export class CharacterLib {
     if (look) {
       const head = find('Head'), headTop = find('HeadTop_End'), hips = find('Hips');
       // face shape (look.face): the base models have one baked face each, so
-      // the choice is the head's proportions — a small Head-bone scale reads
-      // as a different face (PUBG's face grid). Applied before the followers
-      // are built, so the hair follows the new head shape. Mixamo clips carry
-      // no scale keys, so the animation never overwrites it.
+      // the choice is the head's proportions — a Head-bone scale reads as a
+      // different face (PUBG's face grid), and each option also gets its own
+      // brow shape (see buildHead). Applied before the followers are built,
+      // so the hair follows the new head shape. The retargeted groups'
+      // scaling keys are stripped (see stripScaleKeys), so the animation
+      // never overwrites the scale.
       if (head) {
-        const FACE_SCALE = [[1, 1, 1], [1.08, 0.96, 1.04], [0.94, 1.08, 0.96], [1.10, 1.00, 1.08]][look.face || 0] || [1, 1, 1];
+        // Deltas are large on purpose (14–24%): the old 8–10% was invisible
+        // at a glance. A head ~0.17 m wide changes by ~3–4 cm per option —
+        // obvious, but still within a human range, not deformed.
+        const FACE_SCALE = [[1, 1, 1], [1.18, 0.90, 1.10], [0.86, 1.18, 0.92], [1.24, 0.96, 1.14]][look.face || 0] || [1, 1, 1];
         head.scaling.set(FACE_SCALE[0], FACE_SCALE[1], FACE_SCALE[2]);
       }
       if (look.g === 1) { const chest = find('Spine2'); if (chest) chest.scaling.x *= 0.9; }
@@ -322,9 +350,15 @@ export class CharacterLib {
       const legLen = (dist(bones.lUp, bones.lLeg) + dist(bones.lLeg, bones.lFoot)) || 0.85;
       const hipW = dist(bones.lUp, bones.rUp) || 0.18;
       const fh = new BoneFollower(this.scene, head, holder), fp = new BoneFollower(this.scene, hips, holder);
+      const spine1 = find('Spine1') || find('Spine');
+      const fs = new BoneFollower(this.scene, spine1, holder);
       buildHead(this.scene, fh.node, look, H);
       buildHips(this.scene, fp.node, look, legLen, hipW);
-      ci.attachFollowers([fh, fp], body);
+      // the upper garment is a fitted shell on the spine (see buildTorso):
+      // it covers the torso, so a panjabi / kameez reads as one garment
+      // instead of bare skin above a tube.
+      buildTorso(this.scene, fs.node, look, hipW, def.height / 1.74);
+      ci.attachFollowers([fh, fp, fs], body);
     }
     return ci;
   }

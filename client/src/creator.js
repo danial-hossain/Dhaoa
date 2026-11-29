@@ -68,14 +68,14 @@ export class Creator {
     engine.setHardwareScalingLevel(1 / Math.min(devicePixelRatio || 1, 2));
     const scene = this.scene = new Scene(engine);
     scene.clearColor = new Color4(0, 0, 0, 0);
-    try { scene.environmentTexture = CubeTexture.CreateFromPrefilteredData('env/outdoor.env', scene); scene.environmentIntensity = 0.9; } catch {}
+    try { scene.environmentTexture = CubeTexture.CreateFromPrefilteredData('env/outdoor.env', scene); scene.environmentIntensity = 0.6; } catch {}
     const cam = new ArcRotateCamera("cc", Math.PI / 2, 1.47, 3.3, new Vector3(0, 0.98, 0), scene);
     cam.lowerRadiusLimit = 1.4; cam.upperRadiusLimit = 4.5; cam.lowerBetaLimit = 0.9; cam.upperBetaLimit = 1.65;
     cam.wheelPrecision = 60; cam.pinchPrecision = 120; cam.panningSensibility = 0;
     cam.attachControl(this.canvas, true);
     cam.useAutoRotationBehavior = true; cam.autoRotationBehavior.idleRotationSpeed = 0.35; cam.autoRotationBehavior.idleRotationWaitTime = 2500;
     const h = new HemisphericLight('h', new Vector3(0, 1, 0), scene); h.intensity = 0.55; h.groundColor = new Color3(0.3, 0.28, 0.26);
-    const d = new DirectionalLight('d', new Vector3(-0.4, -0.7, -0.6), scene); d.intensity = 1.5; d.diffuse = new Color3(1, 0.93, 0.82);
+    const d = new DirectionalLight('d', new Vector3(-0.4, -0.7, -0.6), scene); d.intensity = 1.1; d.diffuse = new Color3(1, 0.93, 0.82);
     // fill from the camera side: without it the side facing away from the key
     // light falls into shadow and the picked colours read grey/olive as the
     // preview auto-rotates (that is how the beige kameez photographed grey).
@@ -95,7 +95,9 @@ export class Creator {
       document.getElementById('crload').hidden = false;
       document.getElementById('crerr').hidden = true;
       try {
-        const inst = await this.lib.create('xbot', 'preview' + gen, { ...this.look });
+        // preview mode: only the idle clip is retargeted (see characters.js
+        // create) — a rebuild is ~30 ms instead of ~90 ms, so clicks feel instant.
+        const inst = await this.lib.create('xbot', 'preview' + gen, { ...this.look }, { preview: true });
         if (gen !== this.gen) { inst.dispose(); return; }
         if (this.inst) this.inst.dispose();
         this.inst = inst;
