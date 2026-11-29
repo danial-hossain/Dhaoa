@@ -7,14 +7,16 @@
 // of sight — the same signals a skilled human has. What makes them strong is what they DO
 // with those signals:
 //   - Hunters share sightings through team intel, claim different targets so the pack splits
-//     instead of piling onto one hider, predict where a fleeing hider is heading and aim at
-//     the intercept point, flank (one hunter cuts around the far side while the other chases),
-//     guard the shrinking zone rim, ambush the last-known spot when a trail goes cold, and
-//     sweep the zone in sectors when nobody is visible. They sprint only when close, so they
-//     still have stamina for the final chase.
+//     instead of piling onto one hider, predict where a fleeing hider is heading (smoothed
+//     velocity, up to ~2 s lead) and re-aim twice as often while chasing, flank (one hunter
+//     cuts around the far side while the other chases), guard the shrinking zone rim, ambush
+//     the last-known spot when a trail goes cold, and sweep the zone in sectors — pulled
+//     toward where hiders were last seen instead of wandering cold ground. They sprint only
+//     when close, so they still have stamina for the final chase.
 //   - Hiders score hiding spots by cover (buildings nearby), escape routes (street junctions,
-//     not dead ends), zone margin and distance from other hiders; they move on the heartbeat,
-//     break line of approach (a building between them and the hunter), crouch in cover when a
+//     not dead ends — escape routes now count double), zone margin and distance from other
+//     hiders; they flee earlier on the heartbeat, break line of sight deliberately (a
+//     building between them and every hunter they can see), crouch in cover when a
 //     hunter is near but unseen, and pre-move to the next zone instead of taking zone damage.
 //   - Both sides repath with A* when stuck and never walk straight through a building: a
 //     direct chase line is only used while the line of sight is clear.
@@ -461,9 +463,14 @@ export class BotBrain {
     let vx = 0, vz = 0;
     if (prev && t - prev.t > 0 && t - prev.t < 3000) {
       const dt = (t - prev.t) / 1000;
-      vx = (h.x - prev.x) / dt; vz = (h.z - prev.z) / dt;
-      const sp = Math.hypot(vx, vz);
-      if (sp > CFG.speed.sprint) { vx *= CFG.speed.sprint / sp; vz *= CFG.speed.sprint / sp; }
+      let nx = (h.x - prev.x) / dt, nz = (h.z - prev.z) / dt;
+      const sp = Math.hypot(nx, nz);
+      if (sp > CFG.speed.sprint) { nx *= CFG.speed.sprint / sp; nz *= CFG.speed.sprint / sp; }
+      // smooth: positions update 20x/s, so one raw sample is jittery — blend
+      // it with the previous estimate instead of letting a single noisy tick
+      // swing the intercept point
+      vx = (prev.vx || 0) * 0.5 + nx * 0.5;
+      vz = (prev.vz || 0) * 0.5 + nz * 0.5;
     } else if (prev) { vx = prev.vx || 0; vz = prev.vz || 0; }
     intel.sight.set(h.id, { x: h.x, z: h.z, t, vx, vz });
     this.lastSeen = { x: h.x, z: h.z, t };
@@ -501,8 +508,8 @@ export class BotBrain {
       const cover = this.coverAt(x, z);
       if (cover < 0.12) continue; // open ground is a bad spot
       const esc = this.escapeAt(node);
-      if (esc.deg < 2 && esc.near < 3) continue; // dead end: a trap
-      let s = cover * 100 + Math.min(esc.deg, 4) * 12 + Math.min(esc.near, 12) * 3;
+      if (esc.deg < 2 && esc.near < 4) continue; // dead end: a trap
+      let s = cover * 100 + Math.min(esc.deg, 4) * 16 + Math.min(esc.near, 12) * 4;
       for (const h of ctx.hiders) if (h.id !== this.p.id) s -= Math.max(0, 45 - D(x, z, h.x, h.z)) * 1.5;
       for (const k of ctx.hunters) s -= Math.max(0, 60 - D(x, z, k.x, k.z)) * 1.2;
       // mild pull toward the centre: a spot on the rim maximises the trip
@@ -552,7 +559,7 @@ export class BotBrain {
       if (this.w.blocked(x, z)) continue; // never flee into a building
       let s = 0;
       if (threat) s += D(x, z, threat.x, threat.z);
-      s += this.coverAt(x, z) * 40;
+      s += this.coverAt(x, z) * 55;
       for (const h of ctx.hiders) if (h.id !== p.id) s -= Math.max(0, 40 - D(x, z, h.x, h.z));
       s += rnd() * 10;
       cands.push({ node, s });
@@ -566,12 +573,16 @@ export class BotBrain {
       return true;
     }
     cands.sort((a, b) => b.s - a.s);
-    if (threat) {
-      for (const c of cands.slice(0, 3)) {
-        if (this.w.segmentBlocked(threat.x, threat.z, this.g.x[c.node], this.g.z[c.node])) c.s += 25;
+    // break line of sight deliberately: a destination the hunters cannot
+    // see into from where they stand is worth a lot, and it counts per
+    // hunter — a building between the hider and each of them
+    const seenHunters = this.visibleHunters(ctx);
+    for (const c of cands.slice(0, 3)) {
+      for (const { k } of seenHunters) {
+        if (this.w.segmentBlocked(k.x, k.z, this.g.x[c.node], this.g.z[c.node])) c.s += 15;
       }
-      cands.sort((a, b) => b.s - a.s);
     }
+    cands.sort((a, b) => b.s - a.s);
     return this.goTo(cands[0].node);
   }
 
@@ -599,11 +610,22 @@ export class BotBrain {
   // something was heard over there) and a preference for covered ground,
   // because that is where hiders hide.
   sweepTarget(safe, ctx, t) {
-    if (ctx.hiders.length && rnd() < 0.4) {
-      const h = ctx.hiders[Math.floor(rnd() * ctx.hiders.length)];
+    // hunch: search near where a hider was LAST SEEN (shared team intel),
+    // not where one happens to be right now — the brain only knows what
+    // the pack has actually seen, so a cold trail is a guess, not
+    // omniscience. No recent sighting, no hunch: fall through to the
+    // sector sweep.
+    const mStart = this.room.match.startedAt || 0;
+    let sx = 0, sz = 0, ns = 0;
+    for (const s of this.intel().sight.values()) {
+      if (s.t < mStart || t - s.t > 30000) continue;
+      sx += s.x; sz += s.z; ns++;
+    }
+    const hx = ns ? sx / ns : 0, hz = ns ? sz / ns : 0;
+    if (ns && rnd() < 0.5) {
       let best = -1, bs = -1e9;
       for (let i = 0; i < 8; i++) {
-        const node = this.g.randomIn(h.x, h.z, 50, rnd);
+        const node = this.g.randomIn(hx, hz, 50, rnd);
         if (node < 0 || this.w.blocked(this.g.x[node], this.g.z[node])) continue;
         const x = this.g.x[node], z = this.g.z[node];
         if (D(x, z, safe.x, safe.z) > safe.r * 0.6) continue;
@@ -632,6 +654,9 @@ export class BotBrain {
       // preference for staying put — a hunter that only picks nearby nodes
       // random-walks in one spot and never actually sweeps the zone
       let s = rnd() * 30 + Math.min(D(x, z, this.p.x, this.p.z), 150) * 0.1 + this.coverAt(x, z) * 30;
+      // ...and a pull toward where hiders were last seen: sweeping cold
+      // ground while the trail is warm is wasted time
+      if (ns && D(x, z, hx, hz) < 80) s += 25;
       for (const k of ctx.hunters) if (k.id !== this.p.id) s -= Math.max(0, 60 - D(x, z, k.x, k.z));
       s += rnd() * 20;
       if (s > bs) { bs = s; best = node; }
@@ -710,16 +735,18 @@ export class BotBrain {
       const seen = this.visibleHunters(ctx);
       const threat = seen.length ? seen[0].k : null;
       const td = seen.length ? seen[0].d : 1e9;
-      if (threat || hb > 0.35) {
-        // FLEE — re-aim about once a second so the escape adapts if cut off
+      if (threat || hb > 0.25) {
+        // FLEE — re-aim about twice a second so the escape adapts if cut off.
+        // The heartbeat is the early warning: run before the hunter is seen,
+        // not after.
         if (this.mode !== 'flee' || this.think <= 0) {
           this.pickFleeTarget(threat, safe, ctx, t);
-          this.mode = 'flee'; this.think = 1.0;
+          this.mode = 'flee'; this.think = 0.7;
         }
-        const close = (threat && td < 12) || hb > 0.65;
+        const close = (threat && td < 12) || hb > 0.55;
         sprint = close && p.stamina > 20;
         speed = sprint ? CFG.speed.sprint : CFG.speed.run;
-      } else if (hb > 0.2) {
+      } else if (hb > 0.15) {
         // hunter close but unseen — the heartbeat is the warning: freeze in
         // cover, or creep to nearby cover if standing in the open
         if (this.coverAt(p.x, p.z) > 0.25) {
@@ -789,12 +816,15 @@ export class BotBrain {
           if (!best || s > best.s) best = { h, d, s };
         }
         const prey = best.h;
+        if (this.preyId !== prey.id) this.think = 0; // new target: react at once, don't wait out the old repath timer
         this.preyId = prey.id; this.preyD = best.d;
         this.intel().claim.set(prey.id, { hunterId: p.id, t });
         if (this.mode !== 'chase') { this.mode = 'chase'; this.think = 0; }
-        // intercept: aim where the hider is heading, not where they were
+        // intercept: aim where the hider is heading, not where they were.
+        // Lead by up to ~2 s of travel at the smoothed velocity — the
+        // faster repath below corrects the prediction as it ages.
         const sight = this.intel().sight.get(prey.id);
-        const lead = Math.min(best.d / CFG.speed.sprint, 1.5);
+        const lead = Math.min(best.d / CFG.speed.sprint, 2.0);
         // never chase out of the zone: clamp the predicted point inside
         // safety (the prey out there is dying anyway)
         const cl = this.clampSafe(prey.x + (sight?.vx || 0) * lead, prey.z + (sight?.vz || 0) * lead, safe);
@@ -806,7 +836,7 @@ export class BotBrain {
           D(k.x, k.z, prey.x, prey.z) < best.d);
         if (partner) {
           const od = D(prey.x, prey.z, partner.x, partner.z) || 1;
-          const fc = this.clampSafe(prey.x + (prey.x - partner.x) / od * 16, prey.z + (prey.z - partner.z) / od * 16, safe);
+          const fc = this.clampSafe(prey.x + (prey.x - partner.x) / od * 20, prey.z + (prey.z - partner.z) / od * 20, safe);
           const fn = this.g.nearest(fc.x, fc.z);
           if (fn >= 0) this.goTo(fn, true);
           else this.goTo(this.g.nearest(px, pz), true);
@@ -815,7 +845,7 @@ export class BotBrain {
           this.path = [[px, pz]]; this.direct = true; this.goal = null;
         } else if (this.think <= 0 || !this.path.length) {
           this.goTo(this.g.nearest(px, pz), true);
-          this.think = 0.7;
+          this.think = 0.4; // repath twice as often while chasing: a fleeing hider turns, and a stale route is a lost hider
         }
         // sprint when the chase is on — a visible chase is the moment to
         // spend stamina, not save it
@@ -827,10 +857,12 @@ export class BotBrain {
       } else if (this.think <= 0 || !this.path.length) {
         // no eyes on anyone: work from shared intel, guard the rim, or sweep
         const mStart = m.startedAt || 0;
-        // fresh sighting (<9 s): the closest bot hunter takes the intercept
+        // fresh sighting (<12 s): the closest bot hunter takes the intercept.
+        // 12 s is old intel — the predicted point has drifted by then — so
+        // this is still a guess from what the pack actually saw, not a radar.
         let fresh = null;
         for (const [id, s] of this.intel().sight) {
-          if (s.t < mStart || t - s.t > 9000) continue;
+          if (s.t < mStart || t - s.t > 12000) continue;
           if (!ctx.hiders.some(q => q.id === id)) continue;
           if (!fresh || s.t > fresh.s.t) fresh = { id, s };
         }
@@ -855,8 +887,9 @@ export class BotBrain {
         }
         if (!acted) {
           if (this.mode === 'intercept' && !this.path.length) {
-            // arrived at the intercept point and nobody is here: wait in ambush (game time)
-            this.mode = 'ambush'; this.waitUntil = m.elapsed + 5; this.think = 0.3;
+            // arrived at the intercept point and nobody is here: wait in
+            // ambush (game time) — bolder hunters hold the spot longer
+            this.mode = 'ambush'; this.waitUntil = m.elapsed + 6 + this.style * 3; this.think = 0.3;
           } else if (phase.key === 'shrink') {
             // one hunter guards the rim while the others sweep
             const idle = ctx.hunters.filter(k => k.brain && k.brain.mode !== 'chase' && k.brain.mode !== 'intercept')
@@ -865,11 +898,11 @@ export class BotBrain {
               this.mode = 'guard'; this.think = 5;
             } else {
               this.sweepTarget(safe, ctx, t);
-              this.mode = 'search'; this.think = 12 + rnd() * 6;
+              this.mode = 'search'; this.think = 7 + rnd() * 4; // re-evaluate the sweep sooner: an empty sector is wasted time
             }
           } else {
             this.sweepTarget(safe, ctx, t);
-            this.mode = 'search'; this.think = 12 + rnd() * 6;
+            this.mode = 'search'; this.think = 7 + rnd() * 4;
           }
         }
         speed = CFG.speed.run;

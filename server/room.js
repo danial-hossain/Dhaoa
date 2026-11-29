@@ -1,7 +1,7 @@
 // One lobby + match. Everything that decides the game happens here, on the server.
 import crypto from 'node:crypto';
-import { MODES, DEFAULT_MODE, CFG, AREAS, TEST, maxHunters, proximityFactor } from './config.js';
-import { World, RoadGraph, lonLatToXZ, OVERVIEW } from './world.js';
+import { MODES, DEFAULT_MODE, CFG, AREAS, TEST, maxHunters, proximityFactor, rollZoneRadii, jitterPhases } from './config.js';
+import { World, RoadGraph, lonLatToXZ, xzToLonLat, OVERVIEW } from './world.js';
 import { BotBrain, botName } from './bots.js';
 import { randomLook, sanitizeLook } from '../client/src/lookdata.js';
 import { RateLimiter, ViolationTracker, validateMove, validatePing, validateVoiceSignal, ANTICHEAT } from './anticheat.js';
@@ -19,6 +19,48 @@ const TIME_SCALE = Number(process.env.GAME_TIME_SCALE || 1); // tests only: >1 s
 const now = () => Date.now();
 const rnd = Math.random;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+// Pick a match centre anywhere on the big map: sample a random point inside
+// the overview bounds (with margin so the whole first zone fits on the
+// map), and accept it only when the streets there can actually host a
+// match — enough street spawn points for every player. A few bad draws
+// (river, fields, a sparse corner) are retried; after that we fall back to
+// a random named area so a match always starts. Returns the label, the
+// centre, and the World built for validation (reused by the match).
+function pickRandomCentre(nPlayers, r0) {
+  const margin = r0 + 150;
+  for (let tries = 0; tries < 8; tries++) {
+    const x = margin + rnd() * (OVERVIEW.w - margin * 2);
+    const z = margin + rnd() * (OVERVIEW.h - margin * 2);
+    const world = new World(x, z, r0 + 50);
+    const pts = world.spawnPoints(x, z, r0 * 0.8, rnd);
+    if (pts.length >= Math.max(80, nPlayers * 3)) return { area: labelFor(x, z), c: { x, z }, world };
+  }
+  const area = AREAS[Math.floor(rnd() * AREAS.length)];
+  return { area, c: lonLatToXZ(area.lon, area.lat), world: null };
+}
+
+// Label a random spot by the nearest named place on the map (the overview
+// carries 661 of them), falling back to the nearest named area. The
+// "এলোমেলো" marker tells players this was not one of the fixed areas.
+function labelFor(x, z) {
+  let best = null, bd = 1500 * 1500;
+  for (const pl of OVERVIEW.places || []) {
+    const d = (pl[3] - x) * (pl[3] - x) + (pl[4] - z) * (pl[4] - z);
+    if (d < bd) { bd = d; best = pl; }
+  }
+  if (best) {
+    const { lon, lat } = xzToLonLat(x, z);
+    return { name: `${best[1]} · এলোমেলো`, bn: `${best[2]} এলোমেলো`, lat, lon };
+  }
+  let ba = AREAS[0], bad = Infinity;
+  const { lon, lat } = xzToLonLat(x, z);
+  for (const a of AREAS) {
+    const ac = lonLatToXZ(a.lon, a.lat), d = (ac.x - x) ** 2 + (ac.z - z) ** 2;
+    if (d < bad) { bad = d; ba = a; }
+  }
+  return { name: `${ba.name} · এলোমেলো`, bn: `${ba.bn} এলোমেলো`, lat, lon };
+}
 
 export class Room {
   constructor(code, isPublic, onEmpty, log) {
@@ -244,17 +286,30 @@ export class Room {
     const parts = [...this.players.values()].filter(p => p.connected && !p.removed);
     const N = parts.length;
     const cap = maxHunters(N);
-    const area = AREAS[TEST.area != null ? TEST.area : Math.floor(rnd() * AREAS.length)];
-    const c = lonLatToXZ(area.lon, area.lat);
-    const world = new World(c.x, c.z, CFG.zoneRadius[0] + 50);
+    // Per-match zone: fresh radii and fresh phase lengths every match, so
+    // no two matches play the same. Tests that set zoneRadius keep the
+    // fixed values (and the fixed phase list) for determinism.
+    const zoneRadius = TEST.zoneRadius ? CFG.zoneRadius : rollZoneRadii(rnd);
+    const def = { ...mode, phases: TEST.zoneRadius ? mode.phases : jitterPhases(mode.phases, mode.total, rnd) };
+    // Match centre: any playable spot on the big Dhaka map, not just the
+    // 10 named areas. Tests keep the fixed area override.
+    const picked = TEST.area != null
+      ? { area: AREAS[TEST.area], c: lonLatToXZ(AREAS[TEST.area].lon, AREAS[TEST.area].lat), world: null }
+      : pickRandomCentre(N, zoneRadius[0]);
+    const area = picked.area;
+    const c = picked.c;
+    const world = picked.world || new World(c.x, c.z, zoneRadius[0] + 50);
 
-    // Zones: each next circle lies fully inside the previous one.
-    const zones = [{ x: c.x + (TEST.zoneOffset || 0), z: c.z, r: CFG.zoneRadius[0] }];
-    for (let i = 1; i < CFG.zoneRadius.length; i++) {
-      const prev = zones[i - 1], r = CFG.zoneRadius[i];
+    // Zones: each next circle lies fully inside the previous one. The
+    // centre offset uses the full allowed range — sometimes pushing right
+    // up to the rim — so the next circle is never where players expect it.
+    const zones = [{ x: c.x + (TEST.zoneOffset || 0), z: c.z, r: zoneRadius[0] }];
+    for (let i = 1; i < zoneRadius.length; i++) {
+      const prev = zones[i - 1], r = zoneRadius[i];
+      const reach = (0.7 + rnd() * 0.3) * (prev.r - r); // 0.7..1.0 of the max offset
       let best = null;
       for (let tries = 0; tries < 30; tries++) {
-        const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * (prev.r - r) * 0.85;
+        const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * reach;
         const cand = { x: prev.x + Math.cos(a) * d, z: prev.z + Math.sin(a) * d, r };
         if (!world.blocked(cand.x, cand.z)) { best = cand; break; }
         best = cand;
@@ -264,6 +319,7 @@ export class Room {
 
     // Spawn points on streets inside the first zone.
     let pts = world.spawnPoints(c.x, c.z, zones[0].r * 0.8, rnd);
+    const streetPts = pts.length;
     while (pts.length < N * 3) {
       const a = rnd() * 6.28, d = Math.sqrt(rnd()) * zones[0].r * 0.8;
       const x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d;
@@ -318,13 +374,13 @@ export class Room {
       });
     }
     this.match = {
-      mode: this.mode, def: mode, startedAt: t, elapsed: 0, lastTick: t, phaseIdx: -1,
-      area, zones, world, startPlayers: N, cap, initialHunter: hunter.id, captured: 0, ended: false,
+      mode: this.mode, def, startedAt: t, elapsed: 0, lastTick: t, phaseIdx: -1,
+      area, zones, zoneRadius, world, startPlayers: N, cap, initialHunter: hunter.id, captured: 0, ended: false,
       graph: new RoadGraph(world, c.x, c.z, zones[0].r + 60),
     };
     for (const p of parts) { if (p.isBot) p.brain = new BotBrain(p, this); p.mchar = resolveChar(p.char); }
     this.state = 'playing';
-    this.log(`room ${this.code}: match start mode=${this.mode} players=${N} cap=${cap} area=${area.name} hunter=${hunter.name}`);
+    this.log(`room ${this.code}: match start mode=${this.mode} players=${N} cap=${cap} area=${area.name} hunter=${hunter.name} radii=[${zoneRadius.join(',')}] street=${streetPts} phases=[${def.phases.map(p => p.dur).join(',')}]`);
     for (const p of this.players.values()) this.send(p, { t: p.inMatch ? 'start' : 'spectate', ...this.matchInfo(p) });
     this.broadcastLobby();
     this.updatePhase();

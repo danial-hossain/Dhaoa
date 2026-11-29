@@ -26,8 +26,8 @@ A match needs at least 2 players, humans and bots together, and allows up to 24.
 
 Bots run on the server and follow exactly the same rules as people: the same speeds, stamina, heartbeat slowdown, zone damage and touch capture. They move along the real street network using A* pathfinding over the OpenStreetMap roads.
 
-- **Hider bots** pick hiding spots inside the safe zone, crouch, run away from any hunter they can see, and move when the zone shrinks.
-- **Hunter bots** chase hiders they can see (line of sight, up to 55 m) and otherwise search the zone.
+- **Hider bots** pick hiding spots inside the safe zone (cover plus real escape routes), crouch, flee earlier on the heartbeat and break line of sight behind buildings, and move when the zone shrinks.
+- **Hunter bots** chase hiders they can see (line of sight, up to 55 m), predict where a fleeing hider is heading and re-aim twice as often while chasing, flank and ambush, and otherwise search the zone — pulled toward where hiders were last seen instead of wandering cold ground.
 - **Getting out of the zone** always comes first for both.
 
 **On a phone or tablet**, hold it sideways (landscape). Pressing play switches to fullscreen where the browser allows it.
@@ -138,10 +138,14 @@ All three modes have the same eight phases: hide, hunt 1, shrink 1, hunt 2, shri
 | Classic (default) | 10 min | 30 · 120 · 30 · 120 · 30 · 120 · 30 · 120 |
 | Extended | 15 min | 45 · 180 · 45 · 195 · 45 · 180 · 45 · 165 |
 
+The table shows the base lengths: **every match rolls its own** — each phase varies by up to ±25% (the total never changes), so the shrink never comes exactly when you expect it.
+
 The next zone is shown (white ring) 20/30/45 s before each shrink.
 
-- **Zone radii:** 450 → 280 → 160 → 70 m.
-- **Damage outside the zone:** 2 / 4 / 6 / 10 HP per second, out of 100 HP. Both teams take the same damage.
+- **Zone radii:** rolled fresh every match — 380–500 → 220–320 → 120–200 → 50–90 m (classic base: 450 → 280 → 160 → 70 m). Each next circle still lies fully inside the previous one, and the centre offset sometimes pushes right up to the rim.
+- **Damage outside the zone:** 2 / 4 / 6 / 10 HP per second, out of 100 HP. Both teams take the same damage. Damage is never randomised.
+
+**Every match starts somewhere new:** the match centre is picked at random from anywhere on the big Dhaka map — not just the 10 fixed areas — as long as the streets there can host a match (enough street spawn points; a river or empty field is skipped and re-rolled). The spot is labelled by the nearest named place, e.g. `ধানমন্ডি এলোমেলো`.
 
 All balance values are in [`server/config.js`](server/config.js).
 

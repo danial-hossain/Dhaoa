@@ -12,6 +12,10 @@ export function lonLatToXZ(lon, lat) {
   return { x: (lon - OVERVIEW.origin[0]) * OVERVIEW.kx, z: (lat - OVERVIEW.origin[1]) * OVERVIEW.ky };
 }
 
+export function xzToLonLat(x, z) {
+  return { lon: OVERVIEW.origin[0] + x / OVERVIEW.kx, lat: OVERVIEW.origin[1] + z / OVERVIEW.ky };
+}
+
 const packCache = new Map();
 function loadPack(px, py) {
   const k = `${px}_${py}`;

@@ -32,7 +32,9 @@ export const CFG = {
   minPlayers: 2,
   maxPlayers: 24,
   hunterShare: 0.25,          // max hunters = floor(starting players * 0.25), at least 1
-  // safe zone radii (metres) for zone stages 0..3, and damage per second outside each stage
+  // safe zone radii (metres) for zone stages 0..3, and damage per second outside each stage.
+  // These are the defaults / test values: a real match rolls its own radii
+  // from ZONE_RADIUS_RANGE (see rollZoneRadii) so no two matches play the same.
   zoneRadius: [450, 280, 160, 70],
   zoneDps: [2, 4, 6, 10],
   maxHp: 100,
@@ -76,6 +78,31 @@ export const AREAS = [
 ];
 
 export const maxHunters = (startPlayers) => Math.max(1, Math.floor(startPlayers * CFG.hunterShare));
+
+// Per-match zone unpredictability. Every match rolls its own radii inside
+// these ranges (around the classic 450/280/160/70) and its own phase
+// lengths, so players cannot memorise where the zone goes or when it
+// shrinks. The fairness contract never changes: every next zone lies fully
+// inside the previous one, the next zone is always announced before it
+// shrinks, and zone damage is never randomised.
+export const ZONE_RADIUS_RANGE = [[380, 500], [220, 320], [120, 200], [50, 90]];
+
+export function rollZoneRadii(rnd = Math.random) {
+  return ZONE_RADIUS_RANGE.map(([lo, hi]) => Math.round(lo + rnd() * (hi - lo)));
+}
+
+// Vary each phase length by up to ±25%, then rescale so the phases still
+// add up exactly to the mode's total length. Returns a new phase list.
+export function jitterPhases(phases, total, rnd = Math.random) {
+  const js = phases.map(p => ({ ...p, dur: Math.max(5, Math.round(p.dur * (0.75 + rnd() * 0.5))) }));
+  const sum = js.reduce((a, p) => a + p.dur, 0);
+  let acc = 0;
+  for (let i = 0; i < js.length; i++) {
+    js[i].dur = i === js.length - 1 ? total - acc : Math.max(5, Math.round(js[i].dur * total / sum));
+    acc += js[i].dur;
+  }
+  return js;
+}
 
 export function proximityFactor(dist) {
   for (const [d, f] of CFG.proximity) if (dist < d) return f;
