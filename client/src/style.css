@@ -79,6 +79,10 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 
 /* HUD */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+/* top-bar wrapper: display: contents on desktop, so the role/clock/teams
+   pills keep their exact absolute layout; on phones it becomes the flex row
+   (see the coarse media query) that keeps the pills from overlapping. */
+#topbar { display: contents; }
 .pill { position: fixed; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); border-radius: 14px; padding: 8px 14px; }
 #role { top: 14px; left: 14px; font-weight: 800; font-size: 20px; letter-spacing: .03em; padding: 8px 16px 9px; }
 #role small { display: block; font-size: 13px; font-weight: 500; color: var(--dim); letter-spacing: 0; }
@@ -207,42 +211,61 @@ tr.me td { font-weight: 700; color: var(--gold); }
 #tjoy.on { opacity: 1; }
 #tjoy i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .thint { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); margin: 0; font-size: 12px; color: rgba(255,255,255,.75); text-shadow: 0 1px 4px #000; white-space: nowrap; }
-.tbtns { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 64px 64px 64px; grid-template-areas: "map crouch mic" "sprint jump mic"; gap: 10px; pointer-events: auto; }
+.tbtns { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 64px 64px; grid-template-areas: "map crouch" "sprint jump"; gap: 10px; pointer-events: auto; }
 .tbtns button { width: 64px; height: 64px; min-height: 0; padding: 0; border-radius: 50%; font-size: 14px; font-weight: 700; background: rgba(13,16,22,.62); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(6px); touch-action: none; -webkit-user-select: none; user-select: none; }
 #tjump { grid-area: jump; width: 76px; height: 76px; margin: -6px 0 0 -6px; background: rgba(229,57,47,.75); border-color: rgba(255,160,150,.6); }
 #tsprint { grid-area: sprint; } #tcrouch { grid-area: crouch; } #tmap { grid-area: map; }
 .tbtns button.on { background: rgba(255,197,61,.85); color: #1a1205; border-color: #ffe39a; }
-/* push-to-talk: hold to speak (voice chat). Lives in the action cluster as
-   a tall right-column button, so the right thumb holds it without reaching
-   up towards the minimap; same 64px width as the other action buttons. */
-#tmic { grid-area: mic; width: 64px; height: auto; min-height: 0; padding: 0; border-radius: 50%; font-size: 28px; background: rgba(13,16,22,.62); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(6px); touch-action: none; -webkit-user-select: none; user-select: none; pointer-events: auto; }
+/* push-to-talk: hold to speak (voice chat). A round button at the top, left
+   of the minimap, so the right thumb holds it without reaching down to the
+   action cluster; id and handlers are unchanged, only the placement. The
+   exact spot per orientation is set in the coarse media queries below. */
+#tmic { position: fixed; z-index: 6; width: 60px; height: 60px; min-height: 0; padding: 0; border-radius: 50%; font-size: 28px; background: rgba(13,16,22,.62); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(6px); touch-action: none; -webkit-user-select: none; user-select: none; pointer-events: auto; }
 #tmic.on { background: rgba(255,197,61,.9); border-color: #ffe39a; }
 #bmapclose { position: fixed; top: 12px; right: 12px; z-index: 16; background: rgba(13,16,22,.8); }
 #rotate { position: fixed; inset: 0; z-index: 35; display: grid; place-items: center; background: rgba(8,10,14,.92); text-align: center; padding: 24px; }
 #rotate b { display: block; font-size: 24px; margin-bottom: 6px; } #rotate p { color: var(--dim); margin: 0 0 16px; }
 
-/* phones and tablets: compact HUD that leaves the thumbs free */
+/* phones and tablets: compact HUD that leaves the thumbs free.
+   Top bar is one flex row (role · clock · teams) so the pills can never
+   overlap each other or the minimap; on narrow portrait screens the teams
+   pill wraps to a second row. The mic PTT button sits round at the top,
+   left of the minimap. */
 @media (pointer: coarse) {
   #hud .pill, #clock, #bars, #mini { backdrop-filter: none; }
-  #role { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); font-size: 15px; padding: 5px 11px; border-radius: 12px; }
+  #topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 6; display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left)); pointer-events: none; }
+  #topbar > .pill, #topbar > #clock { position: static; transform: none; }
+  #role { font-size: 15px; padding: 5px 11px; border-radius: 12px; flex: 0 0 auto; }
   #role small { font-size: 11px; }
-  #clock { top: calc(6px + env(safe-area-inset-top)); min-width: 0; padding: 4px 14px 6px; border-radius: 12px; }
+  #clock { min-width: 0; padding: 4px 14px 6px; border-radius: 12px; flex: 1 1 140px; }
   #clock b { font-size: 22px; } #clock span { font-size: 12px; } #clock .prog { margin: 3px 0; }
-  #teams { top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); bottom: auto; flex-direction: row; gap: 10px; font-size: 12px; padding: 5px 10px; }
-  #teams b { font-size: 17px; }
-  #mini { top: calc(50px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); bottom: auto; width: 116px; height: 116px; border-width: 2px; }
-  #bars { top: calc(66px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); bottom: auto; width: 168px; padding: 7px 10px; gap: 5px; border-radius: 12px; }
+  /* teams pill, compact: the "/ N সর্বোচ্চ" cap is hidden on phones (it is
+     shown in the lobby and in catch messages), gaps and buttons shrink so
+     the pill clears the clock with room to spare. The z-index on #topbar
+     also lifts the মাইক/সাউন্ড buttons above the drag-to-look layer, which
+     used to swallow their taps. */
+  #teams { bottom: auto; flex-direction: row; gap: 6px; font-size: 11px; padding: 4px 8px; margin-left: auto; }
+  #teams b { font-size: 15px; }
+  #teams button { min-height: 30px; font-size: 12px; padding: 0 8px; }
+  #teams #cap { display: none; }
+  #speaking { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+  #mini { top: calc(58px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); bottom: auto; width: 96px; height: 96px; border-width: 2px; }
+  #bars { top: calc(105px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); bottom: auto; width: 168px; padding: 7px 10px; gap: 5px; border-radius: 12px; }
   .bar { grid-template-columns: 28px 1fr; font-size: 11px; } .bar i { height: 7px; }
   .hb { font-size: 12px; } .heart { font-size: 17px; }
   #stance { display: none; }
-  #feed { top: auto; bottom: 150px; right: 50%; transform: translateX(50%); justify-items: center; max-width: 70vw; }
+  #feed { top: auto; bottom: 150px; right: 50%; transform: translateX(50%); justify-items: center; max-width: 70vw; max-height: 132px; overflow: hidden; }
   #feed div { font-size: 12px; padding: 4px 10px; }
   #center { font-size: 28px; top: 34%; } #center small { font-size: 15px; }
   #blind b { font-size: 34px; } #blind strong { font-size: 56px; }
-  #spec { bottom: auto; top: calc(56px + env(safe-area-inset-top)); font-size: 12px; }
-  #loading { bottom: 170px; right: 12px; }
+  #spec { bottom: auto; right: calc(8px + env(safe-area-inset-right)); left: auto; top: calc(162px + env(safe-area-inset-top)); transform: none; font-size: 12px; }
+  /* loading pill: bottom-centre, clear of the action cluster and the feed. */
+  #loading { bottom: 190px; right: auto; left: 50%; transform: translateX(-50%); }
+  /* mic PTT: round, top-right, left of the minimap. */
+  #tmic { top: calc(76px + env(safe-area-inset-top)); right: calc(112px + env(safe-area-inset-right)); }
   #lockhint { display: none !important; }
   .screen { touch-action: pan-y; }
+  .thint { font-size: 11px; bottom: calc(10px + env(safe-area-inset-bottom)); }
 }
 @media (pointer: coarse) and (max-height: 430px) {
   .lob { padding-top: 14px; gap: 10px; }
@@ -250,9 +273,19 @@ tr.me td { font-weight: 700; color: var(--gold); }
 }
 
 @media (pointer: coarse) and (max-width: 500px) {
-  /* portrait phones: the wider 3-column action cluster reaches further left,
-     so pull the joystick ring left so it never tucks under the mic button. */
+  /* portrait phones: the top bar wraps to two rows (role + clock, then the
+     teams pill), so the minimap, status bars and mic sit below it; the
+     bottom hint is hidden here because it would sit under the action
+     cluster. The joystick ring stays left of the 2-column cluster. */
   #tjoy { left: 94px; }
+  #mini { top: calc(155px + env(safe-area-inset-top)); width: 116px; height: 116px; }
+  #bars { top: calc(155px + env(safe-area-inset-top)); }
+  #tmic { top: calc(183px + env(safe-area-inset-top)); right: calc(132px + env(safe-area-inset-right)); }
+  #spec { left: calc(8px + env(safe-area-inset-left)); top: calc(236px + env(safe-area-inset-top)); transform: none; }
+  #center { top: 44%; }
+  #feed { bottom: 244px; }
+  #loading { bottom: 196px; }
+  .thint { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) { #feed div { animation: none; } #vignette, #outside { transition: none; } }
