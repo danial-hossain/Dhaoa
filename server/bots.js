@@ -44,6 +44,12 @@ export class BotBrain {
     this.stuckX = 0; this.stuckZ = 0; this.stuckChecked = 0;
     this.sweepSeen = [];   // recently visited sweep nodes (avoid immediate revisit)
     this.hideSpot = null;
+    // direct steering (see toZone/#move): a point to walk straight at with
+    // wall sliding, used when no road route reaches safety in time. Null
+    // when following a road path instead.
+    this.steer = null;
+    this.steerStuckX = 0; this.steerStuckZ = 0; this.steerStuckAtEl = 0;
+    this.steerCooldownUntilEl = 0; // game time until steering may be tried again after a stall
   }
 
   get g() { return this.room.match.graph; }
@@ -58,17 +64,25 @@ export class BotBrain {
     return r._botIntel;
   }
 
-  goTo(node, allowBlocked = false) {
-    if (node == null || node < 0) return false;
+  // Route from the bot to a node: a straight beeline when the line is
+  // clear (humans walk straight across open ground — there is no reason
+  // to follow streets around a park or a field), else A* avoiding
+  // blocked streets, falling back to plain A* when asked. Returns an
+  // array of [x, z] waypoints, or null when no route exists at all.
+  routeTo(node, allowBlocked = false) {
     const g = this.g, p = this.p;
+    if (node == null || node < 0) return null;
     // never target a spot inside a building — no human could stand there.
     // But the nearest node to a target point can sit inside a footprint (a
     // road through a building): slide to the nearest FREE node instead of
     // giving up and freezing on the spot.
     if (this.w.blocked(g.x[node], g.z[node])) {
       node = this.nearestFree(g.x[node], g.z[node], 60);
-      if (node < 0) return false;
+      if (node < 0) return null;
     }
+    // beeline across open ground when the straight line is clear of
+    // buildings and props (the same test the server applies to humans)
+    if (!this.w.segmentBlocked(p.x, p.z, g.x[node], g.z[node])) return [[g.x[node], g.z[node]]];
     let start = g.nearest(p.x, p.z);
     if (start >= 0 && this.w.blocked(g.x[start], g.z[start])) {
       // standing on a blocked node (e.g. a road through a building): get out
@@ -91,26 +105,38 @@ export class BotBrain {
     // spot) may fall back to the plain graph path.
     let path = this.graphPath(start, node);
     if (!path && allowBlocked) path = g.path(start, node);
-    if (!path) {
-      // No road route exists at all. First, try to escape a disconnected
-      // pocket of the road graph (a few short lanes have no connection to
-      // the main network in the map data): head for the nearest free node
-      // outside the bot's current graph component, but only along a line
-      // clear of buildings. Otherwise beeline to the goal — #move drops a
-      // direct line the moment it would cross a building, and the caller
-      // re-decides, so the bot feels its way out instead of freezing.
-      const hop = this.escapeHop(start);
-      const dest = hop >= 0 ? hop : node;
-      this.path = [[g.x[dest], g.z[dest]]];
-      this.goal = dest;
-      this.direct = true;
+    if (!path) return null;
+    const out = path.map(i => [g.x[i], g.z[i]]);
+    // walk to the first graph node first if we are off the street
+    if (start >= 0 && D(g.x[start], g.z[start], p.x, p.z) > 1) out.unshift([g.x[start], g.z[start]]);
+    return out;
+  }
+
+  goTo(node, allowBlocked = false) {
+    const g = this.g, p = this.p;
+    const pts = this.routeTo(node, allowBlocked);
+    if (pts) {
+      this.path = pts;
+      this.goal = node;
+      // a one-point path is either a verified-clear beeline or a single
+      // nearby node: either way #move may drop it if the line turns out
+      // to cross a building, and the caller re-decides next tick
+      this.direct = pts.length === 1;
       return true;
     }
-    this.path = path.map(i => [g.x[i], g.z[i]]);
-    // walk to the first graph node first if we are off the street
-    if (start >= 0 && D(g.x[start], g.z[start], p.x, p.z) > 1) this.path.unshift([g.x[start], g.z[start]]);
-    this.goal = node;
-    this.direct = false;
+    // No road route exists at all. First, try to escape a disconnected
+    // pocket of the road graph (a few short lanes have no connection to
+    // the main network in the map data): head for the nearest free node
+    // outside the bot's current graph component, but only along a line
+    // clear of buildings. Otherwise beeline to the goal — #move drops a
+    // direct line the moment it would cross a building, and the caller
+    // re-decides, so the bot feels its way out instead of freezing.
+    const start = g.nearest(p.x, p.z);
+    const hop = this.escapeHop(start);
+    const dest = hop >= 0 ? hop : node;
+    this.path = [[g.x[dest], g.z[dest]]];
+    this.goal = dest;
+    this.direct = true;
     return true;
   }
 
@@ -200,31 +226,165 @@ export class BotBrain {
   }
 
   goalInside(safe) {
-    if (this.goal == null || this.goal < 0 || !this.path.length) return false;
-    return D(this.g.x[this.goal], this.g.z[this.goal], safe.x, safe.z) < safe.r * 0.8;
+    // the route still leads somewhere inside safety: check where the
+    // path ENDS, not a stored goal node — a beeline or a re-routed path
+    // has no goal node, and re-aiming every tick with fresh random
+    // samples flips the goal around so the bot ping-pongs in place
+    // instead of ever getting there. Any endpoint inside the circle
+    // counts: an emergency edge route ends at the rim (0.9r) on purpose,
+    // and once the bot arrives there the next toZone call routes it
+    // deeper, so the rim is a doorway, not a destination.
+    if (!this.path.length) return false;
+    const last = this.path[this.path.length - 1];
+    return D(last[0], last[1], safe.x, safe.z) < safe.r;
   }
 
-  toZone(safe) {
-    // pick the reachable street point inside the safe circle closest to us (shortest trip)
-    const p = this.p, g = this.g;
-    // keep the current route while it still leads to a point inside safety —
-    // re-aiming every tick with fresh random samples flips the goal around
-    // and the bot ping-pongs in place instead of ever getting there
-    if (this.mode === 'zone' && this.goalInside(safe)) return;
-    let best = -1, bd = 1e18;
-    for (let i = 0; i < 16; i++) {
-      const n = g.randomIn(safe.x, safe.z, safe.r * 0.6, rnd);
-      if (n < 0) continue;
-      if (this.w.blocked(g.x[n], g.z[n])) continue;
-      // randomIn returns the nearest node to the sampled point, which can
-      // sit well outside the circle — only accept points actually inside safety
-      if (D(g.x[n], g.z[n], safe.x, safe.z) > safe.r * 0.8) continue;
-      const d = D(g.x[n], g.z[n], p.x, p.z);
-      if (d < bd) { bd = d; best = n; }
+  // Road distance along a waypoint list until it first enters the safe
+  // circle (when the bot stops taking damage), or the whole trip if it
+  // never enters.
+  roadToSafe(pts, safe) {
+    const p = this.p;
+    let road = 0, px = p.x, pz = p.z;
+    for (const [tx, tz] of pts) {
+      const seg = D(px, pz, tx, tz);
+      const d0 = D(px, pz, safe.x, safe.z), d1 = D(tx, tz, safe.x, safe.z);
+      if (d1 <= safe.r) return road + seg * (d0 > d1 ? Math.min(1, Math.max(0, (d0 - safe.r) / (d0 - d1))) : 0);
+      road += seg; px = tx; pz = tz;
     }
-    if (best < 0) best = g.nearest(safe.x, safe.z); // the centre is always inside
-    this.path = []; // drop any stale path — we are re-aiming at the zone now
-    if (best >= 0) this.goTo(best, true); // reaching safety beats a clean route
+    return road;
+  }
+
+  // The nearest point inside the safe circle (with margin) from the bot:
+  // the point on the 0.85r circle along the bot->centre line. The target
+  // for direct steering when no road reaches safety in time.
+  steerPoint(safe) {
+    const p = this.p;
+    const dx = p.x - safe.x, dz = p.z - safe.z, d = Math.hypot(dx, dz) || 1;
+    const r = safe.r * 0.85;
+    if (d <= r) return { x: safe.x, z: safe.z };
+    return { x: safe.x + dx / d * r, z: safe.z + dz / d * r };
+  }
+
+  // Shortest road into the safe circle: try the nearest point on the rim
+  // on the bot's side, fanned along the near arc, and keep the route that
+  // first crosses into the circle soonest. Returns waypoints or null when
+  // no rim point is reachable by road (disconnected pocket / blocked rim).
+  edgeRoute(safe) {
+    const p = this.p, g = this.g;
+    const ang = Math.atan2(p.z - safe.z, p.x - safe.x);
+    let bestPts = null, bestSafe = Infinity;
+    for (let k = -2; k <= 2; k++) {
+      const a = ang + k * 0.35;
+      const node = g.nearest(safe.x + Math.cos(a) * safe.r * 0.9, safe.z + Math.sin(a) * safe.r * 0.9);
+      if (node < 0) continue;
+      const pts = this.routeTo(node, true);
+      if (!pts) continue;
+      const rs = this.roadToSafe(pts, safe);
+      if (rs < bestSafe) { bestSafe = rs; bestPts = pts; }
+    }
+    return bestPts;
+  }
+
+  // Clamp a point inside the safe circle (with margin): a chase or
+  // intercept target outside the zone is a trap — the bot would run out
+  // of safety after prey that is dying there anyway. The margin is 0.6r,
+  // not the rim: a chase to 0.85r leaves the hunter a 200 m trip when
+  // the next zone is announced, and the next circle can be a whole
+  // radius away from the rim.
+  clampSafe(x, z, safe, frac = 0.6) {
+    const dx = x - safe.x, dz = z - safe.z, d = Math.hypot(dx, dz), lim = safe.r * frac;
+    if (d <= lim) return { x, z };
+    const k = lim / (d || 1);
+    return { x: safe.x + dx * k, z: safe.z + dz * k };
+  }
+
+  // Head for the next (or current) safe zone. The goal is chosen by ROAD
+  // time-to-safety, not by straight-line distance: the nearest goal on the
+  // map can sit behind a maze of blocked streets and take 5x longer to
+  // reach than a slightly further goal on an open street, and that detour
+  // is what kills bots. Several candidates are routed and the one whose
+  // path first crosses into the safe circle soonest wins. Never returns
+  // with an empty path — a bot with nowhere to walk is a bot standing in
+  // the zone taking damage.
+  toZone(safe) {
+    const p = this.p, g = this.g;
+    // keep the current route — or the current steering — while it still
+    // leads to a point inside safety. Re-aiming every tick with fresh
+    // random samples flips the goal around so the bot ping-pongs in place
+    // instead of ever getting there.
+    if (this.mode === 'zone' && (this.goalInside(safe) || this.steer)) return;
+    const dBot = D(p.x, p.z, safe.x, safe.z);
+    const straight = Math.max(0, dBot - safe.r);
+    // best ROAD route: the rim first when outside (shortest trip in), a
+    // deep goal once inside (pulls the bot away from the rim)
+    let bestPts = null, bestSafe = Infinity;
+    if (dBot > safe.r) {
+      const edge = this.edgeRoute(safe);
+      if (edge) { bestPts = edge; bestSafe = this.roadToSafe(edge, safe); }
+    }
+    if (!bestPts) {
+      const cands = [];
+      for (let i = 0; i < 16; i++) {
+        const n = g.randomIn(safe.x, safe.z, safe.r * 0.6, rnd);
+        if (n < 0) continue;
+        if (this.w.blocked(g.x[n], g.z[n])) continue;
+        // randomIn returns the nearest node to the sampled point, which can
+        // sit well outside the circle — only accept points actually inside safety
+        if (D(g.x[n], g.z[n], safe.x, safe.z) > safe.r * 0.8) continue;
+        cands.push(n);
+      }
+      // nearest candidates first — most of the time the nearest goal is
+      // also the quickest, so we stop as soon as one is near-straight
+      cands.sort((a, b) => D(g.x[a], g.z[a], p.x, p.z) - D(g.x[b], g.z[b], p.x, p.z));
+      for (const n of cands.slice(0, 4)) {
+        const pts = this.routeTo(n, true);
+        if (!pts) continue;
+        const rs = this.roadToSafe(pts, safe);
+        if (rs < bestSafe) { bestSafe = rs; bestPts = pts; }
+        // a near-straight route is good enough — no need to price the rest
+        if (bestSafe < D(g.x[n], g.z[n], p.x, p.z) * 1.3) break;
+      }
+    }
+    if (!bestPts) {
+      // no road route at all: fall back to the plain goTo (which may
+      // escapeHop out of a disconnected pocket), and price what it gives
+      this.path = [];
+      const fallback = g.nearest(safe.x, safe.z);
+      if (fallback >= 0) this.goTo(fallback, true);
+      if (this.path.length) { bestPts = this.path; bestSafe = this.roadToSafe(bestPts, safe); }
+    }
+    // ROAD OR STEER? A road route that winds 4-20x the straight line — a
+    // maze of lanes, or two street networks that never meet — kills the
+    // bot just as surely as no route: it walks away from safety for a
+    // minute while the zone closes (measured in Badda: 470-775 m of road
+    // for 23-173 m straight). Steer straight at safety instead, sliding
+    // along buildings like a human would: same speed, same stamina, never
+    // inside a footprint. If steering stalled recently (a concave trap),
+    // take the road for a while instead.
+    if ((!bestPts || bestSafe > straight * 1.6 + 40) && this.room.match.elapsed >= this.steerCooldownUntilEl) {
+      this.steer = this.steerPoint(safe);
+      this.steerStuckX = p.x; this.steerStuckZ = p.z; this.steerStuckAtEl = this.room.match.elapsed;
+      this.path = [];
+      this.goal = null;
+      this.direct = false;
+      this.mode = 'zone';
+      return;
+    }
+    if (bestPts) {
+      this.path = bestPts;
+      this.goal = null;
+      this.direct = bestPts.length === 1;
+      this.steer = null;
+      this.mode = 'zone';
+      return;
+    }
+    // no road and steering on cooldown: beeline at the centre. #move drops
+    // a blocked line and we re-decide, so the bot feels its way out
+    // instead of freezing.
+    this.path = [[safe.x, safe.z]];
+    this.goal = null;
+    this.direct = true;
+    this.steer = null;
     this.mode = 'zone';
   }
 
@@ -330,7 +490,10 @@ export class BotBrain {
       const node = this.g.randomIn(safe.x, safe.z, safe.r * 0.55, rnd);
       if (node < 0) continue;
       const x = this.g.x[node], z = this.g.z[node];
-      if (D(x, z, safe.x, safe.z) > safe.r * 0.8) continue;
+      // stay well inside the zone, not on the rim: a spot at 0.8r can be
+      // 200+ m from the next zone's edge when it is announced, and no
+      // route — however short — covers that in the 40 s window
+      if (D(x, z, safe.x, safe.z) > safe.r * 0.6) continue;
       if (!this.w.clear(x, z, 1)) continue; // must be a free spot with room, not inside a wall
       const key = Math.round(x / 10) + ',' + Math.round(z / 10);
       const claimed = this.intel().spot.get(key);
@@ -342,6 +505,10 @@ export class BotBrain {
       let s = cover * 100 + Math.min(esc.deg, 4) * 12 + Math.min(esc.near, 12) * 3;
       for (const h of ctx.hiders) if (h.id !== this.p.id) s -= Math.max(0, 45 - D(x, z, h.x, h.z)) * 1.5;
       for (const k of ctx.hunters) s -= Math.max(0, 60 - D(x, z, k.x, k.z)) * 1.2;
+      // mild pull toward the centre: a spot on the rim maximises the trip
+      // to the next zone when it is announced, and the next circle can be
+      // up to a whole radius away from the rim
+      s -= D(x, z, safe.x, safe.z) * 0.05;
       s += rnd() * 15;
       if (s > bs) { bs = s; best = { node, x, z, key }; }
     }
@@ -377,7 +544,11 @@ export class BotBrain {
       const node = this.g.randomIn(tx, tz, 40, rnd);
       if (node < 0) continue;
       const x = this.g.x[node], z = this.g.z[node];
-      if (D(x, z, safe.x, safe.z) > safe.r * 0.9) continue;
+      // keep flee targets well inside the zone (0.6r): fleeing to the rim
+      // leaves the bot a 200 m trip when the next zone is announced, and
+      // a target past the zone-supremacy margin (0.85r) would yo-yo the
+      // bot between fleeing and running for the zone
+      if (D(x, z, safe.x, safe.z) > safe.r * 0.6) continue;
       if (this.w.blocked(x, z)) continue; // never flee into a building
       let s = 0;
       if (threat) s += D(x, z, threat.x, threat.z);
@@ -386,7 +557,14 @@ export class BotBrain {
       s += rnd() * 10;
       cands.push({ node, s });
     }
-    if (!cands.length) return false;
+    if (!cands.length) {
+      // nowhere to flee to inside safety: run for the zone instead of
+      // standing still in flee mode while the zone closes (a death loop
+      // the old code fell into — flee re-aimed every second, found
+      // nothing, and never moved)
+      this.toZone(safe);
+      return true;
+    }
     cands.sort((a, b) => b.s - a.s);
     if (threat) {
       for (const c of cands.slice(0, 3)) {
@@ -428,7 +606,7 @@ export class BotBrain {
         const node = this.g.randomIn(h.x, h.z, 50, rnd);
         if (node < 0 || this.w.blocked(this.g.x[node], this.g.z[node])) continue;
         const x = this.g.x[node], z = this.g.z[node];
-        if (D(x, z, safe.x, safe.z) > safe.r * 0.9) continue;
+        if (D(x, z, safe.x, safe.z) > safe.r * 0.6) continue;
         const s = this.coverAt(x, z) * 40 - D(x, z, this.p.x, this.p.z) * 0.1 + rnd() * 15;
         if (s > bs) { bs = s; best = node; }
       }
@@ -442,11 +620,13 @@ export class BotBrain {
     let best = -1, bs = -1e9;
     for (let i = 0; i < 10; i++) {
       const a = a0 + rnd() * (a1 - a0);
-      const rr = Math.sqrt(rnd()) * safe.r * 0.75;
+      const rr = Math.sqrt(rnd()) * safe.r * 0.6;
       const node = this.g.nearest(safe.x + Math.cos(a) * rr, safe.z + Math.sin(a) * rr);
       if (node < 0 || this.sweepSeen.includes(node)) continue;
       const x = this.g.x[node], z = this.g.z[node];
-      if (D(x, z, safe.x, safe.z) > safe.r * 0.85) continue;
+      // sweep the inner zone, not the rim: a hunter at 0.8r is a 200 m
+      // trip from the next zone's edge when it is announced
+      if (D(x, z, safe.x, safe.z) > safe.r * 0.6) continue;
       if (this.w.blocked(x, z)) continue;
       // cover the sector: a mild bonus for travelling (capped), never a
       // preference for staying put — a hunter that only picks nearby nodes
@@ -478,7 +658,10 @@ export class BotBrain {
     if (!n) return false;
     const cx = sx / n, cz = sz / n;
     const dx = cx - safe.x, dz = cz - safe.z, L = Math.hypot(dx, dz) || 1;
-    const node = this.g.nearest(safe.x + dx / L * safe.r * 0.9, safe.z + dz / L * safe.r * 0.9);
+    // guard from well inside the rim, not on it: a guard standing at 0.75r
+    // is one bad step from the zone edge when the circle moves, and a long
+    // trip from the next zone when it is announced
+    const node = this.g.nearest(safe.x + dx / L * safe.r * 0.6, safe.z + dz / L * safe.r * 0.6);
     if (node < 0) return false;
     return this.goTo(node);
   }
@@ -496,20 +679,30 @@ export class BotBrain {
 
     const zone = ctx.zone, safe = this.safeTarget();
     const insideSafe = D(p.x, p.z, safe.x, safe.z) < safe.r * 0.85;
-    const outsideNow = D(p.x, p.z, zone.x, zone.z) > zone.r - 2;
     // the safe zone moved (new next zone announced / shrink started): drop a
     // stale sweep/guard path so we re-target inside the new circle instead
     // of walking to a point that is now outside it
     const safeKey = Math.round(safe.x / 10) + ',' + Math.round(safe.z / 10) + ',' + Math.round(safe.r);
     if (this.safeKey !== safeKey) {
       this.safeKey = safeKey;
-      if (this.mode === 'search' || this.mode === 'guard' || this.mode === 'zone') { this.path = []; this.think = 0; }
+      if (this.mode === 'search' || this.mode === 'guard' || this.mode === 'zone') { this.path = []; this.steer = null; this.think = 0; }
     }
-    // getting hurt by the zone beats everything else
-    if (outsideNow && p.hp < 80) {
+    // ZONE FIRST, ALWAYS. A bot outside the safe circle — the next zone
+    // once announced, else the current one — is a dead bot, whatever else
+    // is going on. Chasing, fleeing, hiding and ambushing all wait; the
+    // zone does not. This replaces the old hp<80 emergency gate: a bot at
+    // full hp outside the zone was allowed to keep hunting/hiding for
+    // 5-10 s while taking damage, and the announce (20 s) + shrink (20 s)
+    // window is already barely long enough for the worst-case road trip
+    // to the next circle — any delay there is a zone death.
+    const dSafe = D(p.x, p.z, safe.x, safe.z);
+    const dNow = D(p.x, p.z, zone.x, zone.z);
+    if (dSafe > safe.r * 0.85 || dNow > zone.r - 2) {
       this.toZone(safe);
       return this.#move(dt, CFG.speed.sprint, p.stamina > 5, t);
     }
+    // safely inside: any steering is done, the role branches use road paths
+    this.steer = null;
 
     if (p.role === 'hider') {
       const hb = p.hb || 0;
@@ -540,9 +733,10 @@ export class BotBrain {
         }
       } else if (!insideSafe) {
         this.toZone(safe);
-        speed = p.stamina > 30 ? CFG.speed.sprint : CFG.speed.run; sprint = p.stamina > 30;
+        // zone travel is long: spend stamina on it, not on the next chase
+        speed = p.stamina > 5 ? CFG.speed.sprint : CFG.speed.run; sprint = p.stamina > 5;
       } else if (this.mode === 'idle' || this.mode === 'flee' || this.mode === 'creep' ||
-                 (this.mode === 'hidden' && t > this.waitUntil)) {
+                 (this.mode === 'hidden' && m.elapsed > this.waitUntil)) {
         // pick a genuinely good hiding spot (cover + escape routes, away from others)
         this.fleeAngle = null;
         if (!this.pickHideSpot(safe, ctx, t)) this.goTo(this.g.randomIn(safe.x, safe.z, safe.r * 0.5, rnd));
@@ -554,12 +748,15 @@ export class BotBrain {
         // road that cuts through a building footprint (or in the open)
         if (!this.path.length) {
           if (this.mode === 'zone') this.mode = 'idle'; // arrived in the zone: pick a hiding spot next
-          else { this.mode = 'hidden'; this.waitUntil = t + (20 + rnd() * 30) * 1000; }
+          // waits are GAME time, not wall time: at 20x harness speed a
+          // 20 s wall wait is 400 game-s and the bot never wakes, while
+          // at 1x live play the two are identical
+          else { this.mode = 'hidden'; this.waitUntil = m.elapsed + (20 + rnd() * 30); }
         }
         speed = phase.key === 'hide' ? CFG.speed.run : CFG.speed.walk + 1;
       } else {
-        // hidden: stay crouched and still
-        if (this.mode !== 'hidden') { this.mode = 'hidden'; this.path = []; this.waitUntil = t + (15 + rnd() * 40) * 1000; }
+        // hidden: stay crouched and still (game-time wait — see above)
+        if (this.mode !== 'hidden') { this.mode = 'hidden'; this.path = []; this.waitUntil = m.elapsed + (15 + rnd() * 40); }
         p.crouch = true; speed = 0;
       }
     } else {
@@ -574,11 +771,11 @@ export class BotBrain {
       // staying inside the next zone beats hunting: a hunter outside the safe
       // circle is a dead hunter. Chase only prey that is itself inside safe;
       // otherwise get inside first, then hunt.
-      const preyInSafe = seen.find(({ h }) => D(h.x, h.z, safe.x, safe.z) < safe.r * 0.85);
+      const preyInSafe = seen.find(({ h }) => D(h.x, h.z, safe.x, safe.z) < safe.r * 0.6);
       if (!insideSafe && !preyInSafe) {
         this.preyId = null;
         this.toZone(safe);
-        speed = p.stamina > 30 ? CFG.speed.sprint : CFG.speed.run; sprint = p.stamina > 30;
+        speed = p.stamina > 5 ? CFG.speed.sprint : CFG.speed.run; sprint = p.stamina > 5;
       } else if (seen.length) {
         // chase — claim a target so the pack splits instead of piling on one hider
         let best = null;
@@ -587,7 +784,7 @@ export class BotBrain {
           const byMe = owner === p.id;
           const byOther = owner !== null && !byMe;
           // prey outside the safe circle is dying anyway — not worth leaving it
-          const outSafe = D(h.x, h.z, safe.x, safe.z) > safe.r * 0.85 ? 80 : 0;
+          const outSafe = D(h.x, h.z, safe.x, safe.z) > safe.r * 0.6 ? 80 : 0;
           const s = -d + (byMe ? 30 : 0) - (byOther ? (d < 12 ? 5 : 60) : 0) - outSafe;
           if (!best || s > best.s) best = { h, d, s };
         }
@@ -598,7 +795,10 @@ export class BotBrain {
         // intercept: aim where the hider is heading, not where they were
         const sight = this.intel().sight.get(prey.id);
         const lead = Math.min(best.d / CFG.speed.sprint, 1.5);
-        const px = prey.x + (sight?.vx || 0) * lead, pz = prey.z + (sight?.vz || 0) * lead;
+        // never chase out of the zone: clamp the predicted point inside
+        // safety (the prey out there is dying anyway)
+        const cl = this.clampSafe(prey.x + (sight?.vx || 0) * lead, prey.z + (sight?.vz || 0) * lead, safe);
+        const px = cl.x, pz = cl.z;
         // pincer: a packmate is already chasing this hider and is closer —
         // cut around the far side instead of following the same trail
         const partner = ctx.hunters.find(k => k.id !== p.id && k.brain &&
@@ -606,9 +806,8 @@ export class BotBrain {
           D(k.x, k.z, prey.x, prey.z) < best.d);
         if (partner) {
           const od = D(prey.x, prey.z, partner.x, partner.z) || 1;
-          const fx = prey.x + (prey.x - partner.x) / od * 16;
-          const fz = prey.z + (prey.z - partner.z) / od * 16;
-          const fn = this.g.nearest(fx, fz);
+          const fc = this.clampSafe(prey.x + (prey.x - partner.x) / od * 16, prey.z + (prey.z - partner.z) / od * 16, safe);
+          const fn = this.g.nearest(fc.x, fc.z);
           if (fn >= 0) this.goTo(fn, true);
           else this.goTo(this.g.nearest(px, pz), true);
         } else if (best.d < 12 && !this.w.segmentBlocked(p.x, p.z, px, pz)) {
@@ -622,7 +821,7 @@ export class BotBrain {
         // spend stamina, not save it
         sprint = best.d < 45 && p.stamina > 20;
         speed = sprint ? CFG.speed.sprint : CFG.speed.run;
-      } else if (this.mode === 'ambush' && t < this.waitUntil) {
+      } else if (this.mode === 'ambush' && m.elapsed < this.waitUntil) {
         // waiting at the last-known spot for the hider to reappear
         speed = 0;
       } else if (this.think <= 0 || !this.path.length) {
@@ -648,15 +847,16 @@ export class BotBrain {
             this.preyId = fresh.id;
             this.mode = 'intercept';
             this.interceptD = myD;
-            this.goTo(this.g.nearest(pred.x, pred.z), true);
+            const cp = this.clampSafe(pred.x, pred.z, safe);
+            this.goTo(this.g.nearest(cp.x, cp.z), true);
             this.think = 1.5;
             acted = true;
           }
         }
         if (!acted) {
           if (this.mode === 'intercept' && !this.path.length) {
-            // arrived at the intercept point and nobody is here: wait in ambush
-            this.mode = 'ambush'; this.waitUntil = t + 5000; this.think = 0.3;
+            // arrived at the intercept point and nobody is here: wait in ambush (game time)
+            this.mode = 'ambush'; this.waitUntil = m.elapsed + 5; this.think = 0.3;
           } else if (phase.key === 'shrink') {
             // one hunter guards the rim while the others sweep
             const idle = ctx.hunters.filter(k => k.brain && k.brain.mode !== 'chase' && k.brain.mode !== 'intercept')
@@ -685,19 +885,21 @@ export class BotBrain {
     }
 
     // stuck detection: moving with a path but making no progress -> repath
-    // (walls and corners no longer trap a bot for the rest of the match)
+    // (walls and corners no longer trap a bot for the rest of the match).
+    // Game time, like the waits above: a 2.5 s wall check is 50 game-s
+    // at 20x, during which a stuck bot takes fatal zone damage.
     if (speed > 0 && this.path.length && this.mode !== 'ambush' && this.mode !== 'hidden') {
-      if (t - this.stuckChecked > 2500) {
+      if (m.elapsed - this.stuckChecked > 2.5) {
         if (D(p.x, p.z, this.stuckX, this.stuckZ) < 1) {
           this.path = [];
           const n = this.g.randomIn(p.x, p.z, 20, rnd);
           if (n >= 0) this.goTo(n, true); // escaping a stuck spot beats a clean route
           this.think = 0;
         }
-        this.stuckX = p.x; this.stuckZ = p.z; this.stuckChecked = t;
+        this.stuckX = p.x; this.stuckZ = p.z; this.stuckChecked = m.elapsed;
       }
-    } else if (t - this.stuckChecked > 2500) {
-      this.stuckX = p.x; this.stuckZ = p.z; this.stuckChecked = t;
+    } else if (m.elapsed - this.stuckChecked > 2.5) {
+      this.stuckX = p.x; this.stuckZ = p.z; this.stuckChecked = m.elapsed;
     }
 
     this.#move(dt, speed, sprint, t);
@@ -710,6 +912,9 @@ export class BotBrain {
     if (!sprint) speed = Math.min(speed, CFG.speed.run);
     if (p.crouch) speed = Math.min(speed, CFG.speed.crouch);
     if (p.role === 'hider') speed *= sprint ? 1 - (1 - p.pf) * CFG.sprintPenaltyScale : p.pf;
+    // direct steering (zone escape when the road is useless): walk
+    // straight at the steer point, sliding along buildings — see toZone
+    if (this.steer) { this.#steerMove(dt, speed, sprint, t); return; }
     // a direct chase line is only safe while the line of sight stays clear:
     // if the prey slipped behind a building, drop it and repath via streets
     if (this.direct && this.path.length) {
@@ -723,13 +928,70 @@ export class BotBrain {
       const [tx, tz] = this.path[0];
       if (!Number.isFinite(tx) || !Number.isFinite(tz)) { this.path.shift(); continue; }
       const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
-      if (d <= budget) { p.x = tx; p.z = tz; budget -= d; moved += d; this.path.shift(); }
+      if (d <= budget) {
+        p.x = tx; p.z = tz; budget -= d; moved += d; this.path.shift();
+        // shortcut: the street route winds around block corners, but a
+        // human would cut across the corner when the line is clear — skip
+        // the next waypoint whenever the straight line past it is open
+        while (this.path.length > 1 && !this.w.segmentBlocked(p.x, p.z, this.path[1][0], this.path[1][1])) this.path.shift();
+      }
       else { p.x += dx / d * budget; p.z += dz / d * budget; moved += budget; p.yaw = Math.atan2(dx, dz); budget = 0; }
     }
     if (moved > 0.01 && this.path.length) { const [tx, tz] = this.path[0]; p.yaw = Math.atan2(tx - p.x, tz - p.z); }
     p.sprint = sprint && moved > 0;
     if (p.sprint) { p.stamina = Math.max(0, p.stamina - CFG.stamina.drain * dt); p.staminaAt = t; }
     p.y = 0;
+  }
+
+  // Walk straight at the steer point in small steps, trying the direct
+  // heading first and sidestepping up to +-90 deg when a building is in
+  // the way — the same wall sliding a human player gets from the client
+  // collision ring, at the same speed and stamina. The bot's centre never
+  // enters a building footprint, so this is not wall-clipping: it is the
+  // route a human would walk across open ground instead of following
+  // streets around the block. If no direction is open the bot stalls this
+  // tick; a sustained stall means a concave trap, so steering is dropped
+  // and the road is used for a while instead.
+  #steerMove(dt, speed, sprint, t) {
+    const p = this.p;
+    const tx = this.steer.x, tz = this.steer.z;
+    let budget = speed * dt, moved = 0;
+    const STEP = 0.4;
+    while (budget > 0.01) {
+      const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
+      if (d < 0.05) { this.steer = null; break; } // arrived inside safety
+      const base = Math.atan2(dx, dz);
+      let stepped = false;
+      // forward first, then sidesteps, then backing out: a dead-end alley
+      // only opens behind the bot, and without a backward step it would
+      // stand in the corner until the stall fallback fires
+      for (const off of [0, 0.5, -0.5, 1.0, -1.0, 1.57, -1.57, 2.5, -2.5, 3.14]) {
+        const a = base + off;
+        const s = Math.min(budget, STEP, d);
+        const nx = p.x + Math.sin(a) * s, nz = p.z + Math.cos(a) * s;
+        if (this.w.blocked(nx, nz)) continue;
+        p.x = nx; p.z = nz; p.yaw = a; moved += s; budget -= s; stepped = true;
+        break;
+      }
+      if (!stepped) break; // boxed in on every side this tick
+    }
+    p.sprint = sprint && moved > 0;
+    if (p.sprint) { p.stamina = Math.max(0, p.stamina - CFG.stamina.drain * dt); p.staminaAt = t; }
+    p.y = 0;
+    if (D(p.x, p.z, this.steerStuckX, this.steerStuckZ) > 2) {
+      // making real progress: reset the stall anchor (a bot shuffling
+      // back and forth in a corner moves every tick but goes nowhere —
+      // per-tick movement must not reset this, net displacement must)
+      this.steerStuckX = p.x; this.steerStuckZ = p.z; this.steerStuckAtEl = this.room.match.elapsed;
+    } else if (this.room.match.elapsed - this.steerStuckAtEl > 2.5) {
+      // net displacement under 2 m in 2.5 game-s: a concave trap — stop
+      // steering and take the road for a while instead. Game time, not
+      // wall time: at 20x harness speed a wall-clock stall would be 50
+      // game-s, half the match, and the bot would die on the road.
+      this.steer = null;
+      this.steerCooldownUntilEl = this.room.match.elapsed + 5;
+      this.think = 0;
+    }
   }
 }
 
