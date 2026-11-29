@@ -114,7 +114,15 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
    row stays short; state is shown by colour, not text. z-index 7 lifts it
    above the drag-to-look layer, which covers the right 55% of the screen. */
 #sidecol { position: fixed; top: 76px; right: calc(14px + 210px + 8px); bottom: auto; z-index: 7; display: flex; gap: 6px; pointer-events: auto; }
-#sidecol button.icon { width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 50%; font-size: 17px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); }
+#sidecol button.icon { width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 50%; font-size: 17px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); display: grid; place-items: center; color: #fff; }
+/* inline SVG icons (currentColor) — no emoji font dependency: the 🗺 glyph
+   rendered as a blank white box on Windows Chrome, and #tmap was also
+   missing the .icon class, so it showed as a big white square. */
+#sidecol button.icon svg.ic { width: 18px; height: 18px; display: block; }
+#bmute2 .ic-off { display: none; }
+#bmute2.muted .ic-off { display: block; }
+#bmute2.muted .ic-on { display: none; }
+#speaking svg.ic { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; }
 /* volume pop-up: the two sliders (others' voices + music) live here. It
    opens downward from the icon row on both desktop and phones (the row is
    at the top now). Each slider carries its own pill background, so when
@@ -128,10 +136,11 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #bmic.speaking { background: rgba(255,197,61,.92); color: #1a1205; border-color: #ffe39a; animation: micpulse 1s ease-in-out infinite alternate; }
 #bvoice.off { opacity: .5; }
 @keyframes micpulse { from { box-shadow: 0 0 0 0 rgba(255,197,61,.5); } to { box-shadow: 0 0 0 6px rgba(255,197,61,0); } }
-/* zone timer pill (reference style: dark pill, ⚠, white mm:ss): directly
-   under the minimap on both desktop and phones (top 294 = minimap top 76 +
-   210 tall + 8 gap), right-aligned with it. Display only. */
-#zonepill { position: fixed; top: 294px; left: auto; right: 14px; transform: none; z-index: 6; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(10,12,16,.82); border: 1px solid rgba(255,255,255,.16); font-variant-numeric: tabular-nums; pointer-events: none; }
+/* zone timer pill (reference style: dark pill, ⚠, white mm:ss): centred
+   directly under the minimap on both desktop and phones — right-aligned
+   left it stuck to the far screen edge, reading as misplaced. Desktop:
+   right 119px (= 14 + 105, the minimap's centre) + translateX(50%). */
+#zonepill { position: fixed; top: 294px; left: auto; right: calc(14px + 105px); transform: translateX(50%); z-index: 6; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(10,12,16,.82); border: 1px solid rgba(255,255,255,.16); font-variant-numeric: tabular-nums; pointer-events: none; }
 #zonepill[hidden] { display: none; }
 #zonepill .ztri { color: var(--gold); font-size: 16px; }
 #zonepill b { font-size: 18px; font-weight: 800; color: #fff; }
@@ -152,10 +161,10 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #leaveconfirm .panel-g { width: min(360px, 100%); text-align: center; }
 #leaveconfirm b { font-size: 20px; }
 #leaveconfirm p { color: var(--dim); margin: 6px 0 14px; }
-/* feed (kill/catch messages): right-aligned below the zone pill (top 332
-   clears the pill, which ends ~324, by 8px) now that the minimap is
+/* feed (kill/catch messages): right-aligned below the zone pill (top 334
+   clears the pill, which ends ~326, by 8px) now that the minimap is
    top-right — it used to sit at top 76, exactly where the minimap is now. */
-#feed { position: fixed; top: 332px; right: 14px; display: grid; gap: 6px; justify-items: end; max-width: 44vw; }
+#feed { position: fixed; top: 334px; right: 14px; display: grid; gap: 6px; justify-items: end; max-width: 44vw; }
 #feed div { background: var(--glass); border: 1px solid var(--line); padding: 6px 12px; border-radius: 10px; font-size: 14px; animation: fin .25s ease-out; }
 #feed div.red { border-left: 4px solid var(--red); } #feed div.blue { border-left: 4px solid var(--blue); } #feed div.yel { border-left: 4px solid var(--gold); }
 @keyframes fin { from { opacity: 0; transform: translateX(16px); } }
@@ -316,15 +325,17 @@ tr.me td { font-weight: 700; color: var(--gold); }
   #feed div { font-size: 12px; padding: 4px 10px; }
   #center { font-size: 28px; top: 34%; } #center small { font-size: 15px; }
   #blind b { font-size: 34px; } #blind strong { font-size: 56px; }
-  /* spectator pill: under the zone pill on the right (top 220 clears the
-     volume pop-up, which ends around y=212, by 8px). */
-  #spec { bottom: auto; right: calc(8px + env(safe-area-inset-right)); left: auto; top: calc(220px + env(safe-area-inset-top)); transform: none; font-size: 12px; }
+  /* spectator pill: under the status bars on the LEFT on phones (top 184
+     clears the bars, which end ~176, by 8px) — it used to sit top-right
+     under the zone pill, where a full feed could cross it while spectating. */
+  #spec { bottom: auto; left: calc(8px + env(safe-area-inset-left)); right: auto; top: calc(184px + env(safe-area-inset-top)); transform: none; font-size: 12px; }
   /* loading pill: bottom-centre, clear of the action cluster and the feed. */
   #loading { bottom: 190px; right: auto; left: 50%; transform: translateX(-50%); }
-  /* zone timer pill: directly under the minimap (top 58 + 96 tall),
-     right-aligned with it. Compact type so the pill stays right of the
-     volume pop-up (see #volpop). */
-  #zonepill { top: calc(162px + env(safe-area-inset-top)); left: auto; right: calc(8px + env(safe-area-inset-right)); transform: none; padding: 5px 10px; gap: 6px; }
+  /* zone timer pill: centred under the minimap (top 58 + 96 tall) —
+     right 56px is the minimap's centre (8 + 48) + translateX(50%).
+     Compact type and tight padding so the ~100px pill fits centred under
+     the 96px minimap without clipping the screen edge. */
+  #zonepill { top: calc(162px + env(safe-area-inset-top)); left: auto; right: calc(56px + env(safe-area-inset-right)); transform: translateX(50%); padding: 5px 8px; gap: 5px; }
   #zonepill b { font-size: 16px; } #zonepill #zdist { font-size: 13px; } #zonepill .ztri { font-size: 15px; }
   /* side icon column: one horizontal row of small icons left of the
      minimap, just below the top bar (top 94 clears the ~77px clock panel
@@ -354,9 +365,9 @@ tr.me td { font-weight: 700; color: var(--gold); }
      cluster. The joystick ring stays left of the 3-button cluster row. */
   #topbar { flex-wrap: wrap; }
   #tjoy { left: 94px; }
-  /* zone timer pill: directly under the minimap (top 155 + 116 tall),
-     right-aligned with it. */
-  #zonepill { top: calc(279px + env(safe-area-inset-top)); }
+  /* zone timer pill: centred under the minimap (top 155 + 116 tall) —
+     right 66px is the minimap's centre (8 + 58) + translateX(50%). */
+  #zonepill { top: calc(279px + env(safe-area-inset-top)); right: calc(66px + env(safe-area-inset-right)); transform: translateX(50%); }
   /* side icon row: below the zone pill, right-aligned under the minimap —
      there is no room left of the minimap in portrait (bars on the left,
      minimap on the right). The volume pop-up opens below the row. */

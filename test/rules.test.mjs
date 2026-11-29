@@ -126,6 +126,58 @@ await test('8 players: one hunter, cap 2, infection then elimination at capacity
   bots.forEach(b => b.close());
 });
 
+await test('infection: caught hider becomes a hunter at once and can hunt after the grace', async () => {
+  const bots = await makeRoom(S1.url, 8);
+  bots[0].send({ t: 'start' });
+  assert.ok(await waitFor(() => bots.every(b => b.start), 2000), 'all got start');
+  const hunter = bots.find(b => b.start.you.role === 'hunter');
+  assert.ok(await waitFor(() => bots[0].events.some(e => e.k === 'phase' && e.key === 'hunt'), 5000), 'hunt phase starts');
+  const nearestHider = k => {
+    if (!k.snap) return null;
+    let best = null, bd = 1e9;
+    for (const r of k.snap.pl) {
+      if (r[0] === k.id || r[5] === 1) continue;
+      const d = Math.hypot(r[1] - k.x, r[3] - k.z);
+      if (d < bd) { bd = d; best = [r[1], r[3]]; }
+    }
+    return best;
+  };
+  const chase1 = setInterval(() => { const t = nearestHider(hunter); if (t) chaseStep(hunter, t); }, 50);
+  assert.ok(await waitFor(() => bots[0].events.some(e => e.k === 'convert'), 15000), 'convert event after first catch');
+  clearInterval(chase1);
+  const conv = bots[0].events.find(e => e.k === 'convert');
+  const victim = bots.find(b => b.id === conv.id);
+  assert.ok(await waitFor(() => victim.snap && victim.snap.me.role === 'hunter', 2000), 'victim snapshot role flips to hunter promptly');
+  // the converted hunter hunts too (after the 1 s convert grace)
+  const chase2 = setInterval(() => { const t = nearestHider(victim); if (t) chaseStep(victim, t); }, 50);
+  assert.ok(await waitFor(() => bots[0].events.some(e => (e.k === 'convert' || (e.k === 'elim' && e.cause === 'captured')) && e.by === victim.id), 20000), 'converted hunter captures another hider');
+  clearInterval(chase2);
+  bots.forEach(b => b.close());
+});
+
+await test('separation: players spawning on one point are pushed apart and never stand merged', async () => {
+  const bots = await makeRoom(S1.url, 4);
+  bots[0].send({ t: 'start' });
+  assert.ok(await waitFor(() => bots.every(b => b.start), 2000), 'all got start');
+  assert.ok(await waitFor(() => bots[0].events.some(e => e.k === 'phase' && e.key === 'hunt'), 5000), 'hunt phase starts');
+  // cluster spawn puts everyone on the same street point; the server's
+  // gentle separation (2 m/s each) clears any merge in under a game-second,
+  // so no pair may still be merged 10 game-s later
+  const positions = s => new Map((s?.pl || []).map(r => [r[0], [r[1], r[3]]]));
+  await waitFor(() => bots[0].snap, 2000);
+  const a = positions(bots[0].snap);
+  await sleep(1000); // 10 game-s at 10x
+  const b = positions(bots[0].snap);
+  const ids = [...a.keys()].filter(id => b.has(id));
+  assert.ok(ids.length >= 3, 'most players still in snapshots');
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+    const dA = Math.hypot(a.get(ids[i])[0] - a.get(ids[j])[0], a.get(ids[i])[1] - a.get(ids[j])[1]);
+    const dB = Math.hypot(b.get(ids[i])[0] - b.get(ids[j])[0], b.get(ids[i])[1] - b.get(ids[j])[1]);
+    assert.ok(!(dA < 0.5 && dB < 0.5), `players ${ids[i]} and ${ids[j]} stayed merged (${dA.toFixed(2)}m then ${dB.toFixed(2)}m)`);
+  }
+  bots.forEach(b => b.close());
+});
+
 await test('proximity: nearby hider gets slowed and receives heartbeat; hunter never gets heartbeat', async () => {
   const S = await startServer({ GAME_TIME_SCALE: '1', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, captureDistance: -1 }) });
   const bots = await makeRoom(S.url, 3);

@@ -187,7 +187,7 @@ export class World {
     try { scene.environmentTexture = CubeTexture.CreateFromPrefilteredData('env/outdoor.env', scene); scene.environmentIntensity = 0.85; } catch {}
     this.fogR = new Vector2(200, 760); this.fogBase = [200, 760];
     this.#makeTree(); this.#makePalm();
-    this.loaded = new Map(); this.inflight = new Set(); this.wanted = new Set();
+    this.loaded = new Map(); this.inflight = new Set(); this.wanted = new Set(); this.pendingChunks = new Map();
     this.center = { x: 0, z: 0 }; this.radius = 1;
     this.worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
     this.worker.postMessage({ type: 'init', base: new URL('map/', location.href).href });
@@ -324,7 +324,7 @@ export class World {
       this.inflight.add(k);
       this.worker.postMessage({ type: 'build', cx: w[1], cy: w[2], C, P: this.P, q: this.quality || 'high' });
     }
-    return this.inflight.size;
+    return this.inflight.size + this.pendingChunks.size;
   }
 
   isLoaded(x, z) { return this.loaded.has(Math.floor(x / this.C) + '_' + Math.floor(z / this.C)); }
@@ -334,7 +334,24 @@ export class World {
     const key = m.cx + '_' + m.cy;
     this.inflight.delete(key);
     if (!this.wanted.has(key)) return;
-    const r = m.r;
+    // Mesh creation (applyToMesh + thin-instance buffers for a ~60k-vert
+    // chunk) runs on the main thread and can freeze a frame, so finished
+    // chunks wait in a queue and pumpChunks() builds at most one per frame.
+    this.pendingChunks.set(key, m.r);
+  }
+
+  // Build queued chunk meshes, at most `max` per call — call once per frame
+  // from the render loop, so a chunk arriving mid-run never hitches the game.
+  pumpChunks(max = 1) {
+    let n = 0;
+    for (const [key, r] of this.pendingChunks) {
+      this.pendingChunks.delete(key);
+      if (this.wanted.has(key) && !this.loaded.has(key)) { this.#buildChunk(key, r); if (++n >= max) break; }
+    }
+    return this.pendingChunks.size;
+  }
+
+  #buildChunk(key, r) {
     const mesh = new Mesh('c' + key, this.scene);
     const vd = new VertexData();
     vd.positions = r.p; vd.normals = r.n; vd.colors = r.c; vd.uvs = r.u; vd.uvs2 = r.k; vd.indices = r.i;

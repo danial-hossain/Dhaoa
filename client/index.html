@@ -118,7 +118,7 @@
   <div id="teams" class="pill">
     <span class="hunt">শিকারি <b id="nh">0</b><small id="cap"></small></span>
     <span class="hide">লুকানো <b id="nd">0</b></span>
-    <span id="speaking" hidden>🎙 <b id="speaknames"></b></span>
+    <span id="speaking" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg> <b id="speaknames"></b></span>
   </div>
   </div>
   <!-- zone timer: directly under the minimap (PUBG-style), not in the top bar -->
@@ -127,11 +127,11 @@
        map, mic, others' voices, master sound, music. The two volume sliders
        live in #volpop below the row and never expand over the minimap. -->
   <div id="sidecol">
-    <button id="tmap" type="button" aria-label="ম্যাপ">🗺</button>
-    <button id="bmic" class="icon" type="button" aria-label="মাইক বন্ধ">🎙</button>
-    <button id="bvoice" class="icon" type="button" aria-label="অন্যদের কথা শোনা">👥</button>
-    <button id="bmute2" class="icon" type="button" aria-label="সাউন্ড চালু">🔊</button>
-    <button id="bmusvolbtn" class="icon" type="button" aria-label="মিউজিকের ভলিউম">♪</button>
+    <button id="tmap" class="icon" type="button" aria-label="ম্যাপ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14"/><path d="M15 6v14"/></svg></button>
+    <button id="bmic" class="icon" type="button" aria-label="মাইক বন্ধ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></button>
+    <button id="bvoice" class="icon" type="button" aria-label="অন্যদের কথা শোনা"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></button>
+    <button id="bmute2" class="icon" type="button" aria-label="সাউন্ড চালু"><svg class="ic ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>
+    <button id="bmusvolbtn" class="icon" type="button" aria-label="মিউজিকের ভলিউম"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
     <div id="volpop">
       <input id="bvoicevol" type="range" min="0" max="100" step="1" value="100" hidden aria-label="অন্যদের ভয়েসের ভলিউম">
       <input id="bmusvol2" type="range" min="0" max="100" step="1" value="100" hidden aria-label="মিউজিকের ভলিউম">

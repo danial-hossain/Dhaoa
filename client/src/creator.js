@@ -27,6 +27,26 @@ export class Creator {
     addEventListener('keydown', e => { if (e.key === 'Escape' && !this.el.hidden) this.close(); });
   }
 
+  // Background warm-up, called once after the lobby shows: build the
+  // preview engine and load the animation source (characters.json + xbot,
+  // ~3 MB) now, so opening the creator later only waits for the male/female
+  // base model instead of everything at once. Also fetches the two creator
+  // base models so the browser cache is warm. Never throws, never blocks.
+  async warmup() {
+    if (this._warmed) return;
+    this._warmed = true;
+    try {
+      this.#ensureEngine();
+      await this.lib.load();
+      const cr = this.lib.manifest?.creator || {};
+      const files = [...new Set([cr.f, cr.m].map(id => this.lib.manifest.characters.find(c => c.id === id)?.file).filter(Boolean))];
+      for (const f of files) {
+        const url = /^https?:\/\//.test(f) ? f : 'characters/' + f;
+        fetch(url, { mode: 'cors' }).catch(() => {});
+      }
+    } catch {}
+  }
+
   open(look) {
     this.look = { ...(sanitizeLook(look) || randomLook()) };
     this.el.hidden = false;

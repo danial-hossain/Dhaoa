@@ -28,9 +28,10 @@ A match needs at least 2 players, humans and bots together, and allows up to 24.
 
 Bots run on the server and follow exactly the same rules as people: the same speeds, stamina, heartbeat slowdown, zone damage and touch capture. They move along the real street network using A* pathfinding over the OpenStreetMap roads.
 
-- **Hider bots** pick hiding spots inside the safe zone (cover plus real escape routes), crouch, flee earlier on the heartbeat and break line of sight behind buildings, and move when the zone shrinks.
-- **Hunter bots** chase hiders they can see (line of sight, up to 55 m), predict where a fleeing hider is heading and re-aim twice as often while chasing, flank and ambush, and otherwise search the zone — pulled toward where hiders were last seen instead of wandering cold ground.
+- **Hider bots** pick hiding spots inside the safe zone (cover plus real escape routes), crouch, flee earlier on the heartbeat and break line of sight behind buildings, and move when the zone shrinks. In open areas with little cover they still spread out instead of standing in the road next to another player, and they move on sooner from a spot that turns out to be open ground.
+- **Hunter bots** chase hiders they can see (line of sight, up to 55 m), predict where a fleeing hider is heading and re-aim twice as often while chasing, flank and ambush, and otherwise search the zone — pulled toward where hiders were last seen instead of wandering cold ground. They sprint between search points when they have stamina to spare, and they only ever head for streets on the main connected network, so they cannot get stuck in a dead-end lane.
 - **Getting out of the zone** always comes first for both.
+- **No two players stand inside each other:** the server gently pushes overlapping players apart (about 2 m/s, sliding around buildings, never a teleport), so characters never merge into one body on screen.
 
 **On a phone or tablet**, hold it sideways (landscape). Pressing play switches to fullscreen where the browser allows it.
 
@@ -111,6 +112,8 @@ The game installs like a native app — no app store, no download.
 ## Characters
 
 Press **চরিত্র সাজান** in the lobby or the room to open the PUBG-style character creator. A live 3D preview turns as you drag, and you choose:
+
+The creator warms up in the background a few seconds after the lobby loads (preview engine + animation source + base models pre-fetched), so opening it later is fast instead of waiting on every download at once.
 
 - gender (male / female)
 - skin tone

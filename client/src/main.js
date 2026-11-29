@@ -75,8 +75,9 @@ document.addEventListener('keydown', ensureMusic);
 function updateMuteUI() {
   const m = store.get('dhaoa.muted') === '1';
   const a = $('bmute'); if (a) a.textContent = m ? 'সাউন্ড: বন্ধ' : 'সাউন্ড: চালু';
-  // the HUD button is an icon now (it lives in the side column): 🔊/🔇
-  const b = $('bmute2'); if (b) { b.textContent = m ? '🔇' : '🔊'; b.setAttribute('aria-label', m ? 'সাউন্ড বন্ধ' : 'সাউন্ড চালু'); }
+  // the HUD button is an icon now (it lives in the side column): the
+  // speaker / speaker-x SVGs swap via the .muted class, no emoji.
+  const b = $('bmute2'); if (b) { b.classList.toggle('muted', m); b.setAttribute('aria-label', m ? 'সাউন্ড বন্ধ' : 'সাউন্ড চালু'); }
 }
 function toggleMute() {
   const m = store.get('dhaoa.muted') !== '1';
@@ -206,9 +207,9 @@ async function setPTT(on) {
 addEventListener('keydown', e => { if (e.code === 'KeyT' && G.match && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) setPTT(true); });
 addEventListener('keyup', e => { if (e.code === 'KeyT') setPTT(false); });
 
-// ---- others' voices: how loud nearby players sound (👥 icon + slider)
-// Tap the 👥 icon = stop/start hearing other players (persisted as
-// dhaoa.othersMuted) and show the volume slider, like the music ♪ control;
+// ---- others' voices: how loud nearby players sound (people icon + slider)
+// Tap the people icon = stop/start hearing other players (persisted as
+// dhaoa.othersMuted) and show the volume slider, like the music control;
 // the slider sets their loudness (0% = silent, same as muted) and is
 // persisted as dhaoa.voiceVol. Only remote voices go through this gain —
 // your own mic, heartbeat and cues are untouched. Master mute ("সাউন্ড:
@@ -220,7 +221,7 @@ function readVoiceVol() {
 function updateVoiceUI() {
   const b = $('bvoice'); if (!b) return;
   const audible = !voice.othersMuted && voice.othersVol > 0;
-  // the glyph is fixed 👥 (other players); the dimmed state shows "off"
+  // the icon is fixed (people = other players); the dimmed state shows "off"
   b.classList.toggle('off', !audible);
   b.setAttribute('aria-label', audible ? 'অন্যদের কথা শোনা যাচ্ছে' : 'অন্যদের কথা বন্ধ');
 }
@@ -351,7 +352,7 @@ function toggleBig(v) {
   if (v) { document.exitPointerLock && document.exitPointerLock(); drawBig(); }
 }
 $('bmapclose').onclick = () => toggleBig(false);
-// the 🗺 map button lives in the side icon column now (not in the touch
+// the map button lives in the side icon column now (not in the touch
 // cluster), so on desktop — where TouchControls is never built — it needs
 // its own click binding; on touch the tap() binding in touch.js handles it.
 if (!TOUCH) { const tm = $('tmap'); if (tm) tm.onclick = () => toggleBig(!bigOpen); }
@@ -456,6 +457,14 @@ function showLook() { $('lookdesc').textContent = describeLook(myLook); $('lookd
 showLook();
 $('bcreator').onclick = () => creator.open(myLook);
 $('bcreator2').onclick = () => creator.open(myLook);
+// Warm the creator up in the background once the lobby is up, so opening
+// it later is fast (first open used to wait on the engine + manifest +
+// animation source + base model, all at once). Skipped on data-saver
+// connections; never blocks the lobby.
+if (!navigator.connection?.saveData) {
+  const warm = () => setTimeout(() => { try { creator.warmup(); } catch {} }, 2500);
+  if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 8000 }); else warm();
+}
 $('bquick').onclick = () => doJoin({ quick: true });
 $('bcreate').onclick = () => doJoin({ create: true });
 $('bjoin').onclick = () => { const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('jerr').textContent = '৪ অক্ষরের রুম কোড দিন।'; return; } doJoin({ code: c }); };
@@ -650,7 +659,11 @@ function onEvent(e) {
       const hunter = avatarOf(e.by); if (hunter) hunter.kick();
       const victim = avatarOf(e.id); if (victim) victim.stumble();
       catchFeel(e.by === G.id || mine); // shake + flash + slow-mo for the two involved
-      if (e.by === G.id) { center('ধরেছেন!', `${e.name} এখন আপনার দলে`, 1800); sound.cue('capture'); } else if (!mine) sound.cue('infect');
+      if (e.by === G.id) { center('ধরেছেন!', `${e.name} এখন আপনার দলে`, 1800); sound.cue('capture'); }
+      // a bystander only got a feed line before — make the infection
+      // impossible to miss: a centre banner as well (the victim's own
+      // banner comes from the role flip in onSnap)
+      else if (!mine) { center(`${e.name} এখন শিকারি!`, `${e.byName} ধরেছে · শিকারি ${e.hunters}/${e.cap}`, 2200); sound.cue('infect'); }
       break;
     }
     case 'elim': {
@@ -762,12 +775,21 @@ function updateZonePill(s) {
   // zone when there is one, else the current (damaging) zone.
   const tgt = s.next || s.zone;
   const d = Math.max(0, Math.hypot(ctl.x - tgt.x, ctl.z - tgt.z) - tgt.r);
-  $('ztime').textContent = t == null ? 'শেষ জোন' : mmss(t);
-  $('zdist').textContent = `· ${Math.round(d)} মি`;
+  setTxt($('ztime'), t == null ? 'শেষ জোন' : mmss(t));
+  setTxt($('zdist'), `· ${Math.round(d)} মি`);
   pill.classList.toggle('shrinking', mode === 'shrinking');
   pill.classList.toggle('final', mode === 'final');
   pill.hidden = false;
 }
+
+// HUD writes, cached: the frame loop runs ~60x/s, and a textContent or
+// style write costs layout work even when the value is unchanged, so every
+// per-frame HUD write goes through these and only touches the DOM when the
+// value actually changes (the timer text only changes once a second).
+const hudCache = {};
+function setTxt(el, v) { if (hudCache[el.id] !== v) { hudCache[el.id] = v; el.textContent = v; } }
+function setW(el, pct) { const v = Math.round(pct * 2) / 2; if (hudCache[el.id + ':w'] !== v) { hudCache[el.id + ':w'] = v; el.style.width = v + '%'; } }
+function setCls(el, c) { if (hudCache[el.id + ':c'] !== c) { hudCache[el.id + ':c'] = c; el.className = c; } }
 
 // ---------------------------------------------------------------- frame loop
 let lobbyAng = 0, tick = 0;
@@ -780,6 +802,8 @@ world.scene.onBeforeRenderObservable.add(() => {
   // animation timers/blends are stretched.
   CharacterInstance.timeScale = (G.slowmoUntil && performance.now() < G.slowmoUntil) ? 0.35 : 1;
   tick++;
+  // finished chunks build at most one mesh per frame (see world.pumpChunks)
+  world.pumpChunks(1);
   if (!G.match) {
     lobbyAng += dt * 0.04;
     const cam = world.camera;
@@ -850,25 +874,26 @@ world.scene.onBeforeRenderObservable.add(() => {
     } else a.stepAcc = 0;
     a.showTag(G.alive ? (a.role === 'hunter' ? 1 : 0) === myTeam : true);
   }
-  // HUD
+  // HUD (writes cached via setTxt/setW/setCls — see above)
   if (s) {
     zoneView.update(s.zone, s.next);
     const ml = s.ml - elapsedSince, pl = s.pleft - elapsedSince;
-    $('mtime').textContent = mmss(ml);
-    $('phase').textContent = phase ? `${PHASE(phase.key, phase.n, phase.final)} · ${mmss(pl)}` : '';
-    $('pbar').style.width = phase ? `${Math.max(0, Math.min(100, (1 - pl / phase.dur) * 100))}%` : '0%';
+    setTxt($('mtime'), mmss(ml));
+    setTxt($('phase'), phase ? `${PHASE(phase.key, phase.n, phase.final)} · ${mmss(pl)}` : '');
+    setW($('pbar'), phase ? Math.max(0, Math.min(100, (1 - pl / phase.dur) * 100)) : 0);
     const zi = $('zinfo');
-    if (s.next && !s.next.sh) { zi.textContent = `পরের জোন ঘোষণা হয়েছে · ${mmss(pl)} পর ছোট হবে`; zi.className = 'warn'; }
-    else if (s.next && s.next.sh) { zi.textContent = `জোন ছোট হচ্ছে · ব্যাস ${Math.round(s.zone.r * 2)} মি → ${Math.round(s.next.r * 2)} মি`; zi.className = 'warn'; }
-    else { zi.textContent = `নিরাপদ জোন · ব্যাস ${Math.round(s.zone.r * 2)} মি`; zi.className = ''; }
+    if (s.next && !s.next.sh) { setTxt(zi, `পরের জোন ঘোষণা হয়েছে · ${mmss(pl)} পর ছোট হবে`); setCls(zi, 'warn'); }
+    else if (s.next && s.next.sh) { setTxt(zi, `জোন ছোট হচ্ছে · ব্যাস ${Math.round(s.zone.r * 2)} মি → ${Math.round(s.next.r * 2)} মি`); setCls(zi, 'warn'); }
+    else { setTxt(zi, `নিরাপদ জোন · ব্যাস ${Math.round(s.zone.r * 2)} মি`); setCls(zi, ''); }
     updateZonePill(s);
-    $('nh').textContent = s.hc; $('cap').textContent = `/ ${s.cap} সর্বোচ্চ`; $('nd').textContent = s.hd;
+    setTxt($('nh'), s.hc); setTxt($('cap'), `/ ${s.cap} সর্বোচ্চ`); setTxt($('nd'), s.hd);
     $('blind').hidden = !hunterWaiting;
-    if (hunterWaiting) $('blindt').textContent = mmss(pl);
+    if (hunterWaiting) setTxt($('blindt'), mmss(pl));
     const me = s.me;
-    $('hp').style.width = `${Math.max(0, me.hp || 0)}%`;
-    $('hp').style.background = (me.hp || 0) < 35 ? '#ff6b5e' : '#6fd16f';
-    $('st').style.width = `${Math.max(0, ctl.stamina) / ctl.cfg.stamina.max * 100}%`;
+    setW($('hp'), Math.max(0, me.hp || 0));
+    const hpb = (me.hp || 0) < 35 ? '#ff6b5e' : '#6fd16f';
+    if (hudCache['hp:bg'] !== hpb) { hudCache['hp:bg'] = hpb; $('hp').style.background = hpb; }
+    setW($('st'), Math.max(0, ctl.stamina) / ctl.cfg.stamina.max * 100);
     // heartbeat: hiders only (a stale snapshot — e.g. a dropped connection —
     // counts as 0, so the panic effects never get stuck on)
     const hb = G.alive && G.role === 'hider' && Date.now() - G.snapAt < 2000 ? me.hb || 0 : 0;
@@ -878,7 +903,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     $('hbeat').hidden = !(G.alive && G.role === 'hider');
     if (G.alive && G.role === 'hider') {
       const eff = ctl.sprinting ? 1 - (1 - ctl.pf) * ctl.cfg.sprintPenaltyScale : ctl.pf;
-      $('hbtxt').textContent = hb > 0.02 ? `হৃদস্পন্দন ${Math.round(58 + 112 * hb)} · গতি ${Math.round(eff * 100)}%` : 'শান্ত · গতি ১০০%';
+      setTxt($('hbtxt'), hb > 0.02 ? `হৃদস্পন্দন ${Math.round(58 + 112 * hb)} · গতি ${Math.round(eff * 100)}%` : 'শান্ত · গতি ১০০%');
     }
     // panic: camera shake + character tremble, only when the Hunter is close
     // (hb > 0.45 ≈ within 16 m; hb itself is 0 at 30 m, 1 at 0 m). Both are
@@ -888,10 +913,10 @@ world.scene.onBeforeRenderObservable.add(() => {
     ctl.shake = G.alive && G.role === 'hider' ? panic : 0;
     if (G.me) G.me.tremble(G.alive && G.role === 'hider' && !REDUCED_MOTION ? hb : 0);
     if (hb > 0.75) {
-      $('hbtxt').textContent = `শিকারি খুব কাছে! · হৃদস্পন্দন ${Math.round(58 + 112 * hb)}`;
+      setTxt($('hbtxt'), `শিকারি খুব কাছে! · হৃদস্পন্দন ${Math.round(58 + 112 * hb)}`);
       if (now - (G.warnAt || 0) > 5000) { G.warnAt = now; center('শিকারি খুব কাছে!', 'লুকিয়ে থাকুন · দৌড়াবেন না', 1800); vibrate([60, 80, 60]); }
     }
-    $('stance').textContent = !G.alive ? '' : ctl.crouch ? 'বসে আছেন (C)' : ctl.sprinting ? 'Sprint' : ctl.walk ? 'হাঁটার মোড (V)' : 'দৌড়ের মোড (V)';
+    setTxt($('stance'), !G.alive ? '' : ctl.crouch ? 'বসে আছেন (C)' : ctl.sprinting ? 'Sprint' : ctl.walk ? 'হাঁটার মোড (V)' : 'দৌড়ের মোড (V)');
     // outside zone
     const out = G.alive && Math.hypot(ctl.x - s.zone.x, ctl.z - s.zone.z) > s.zone.r;
     $('outside').style.opacity = out ? 1 : 0;
