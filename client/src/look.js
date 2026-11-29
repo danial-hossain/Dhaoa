@@ -34,27 +34,37 @@ function region(name) {
 // multiply the model's own texture, so the face and fabric detail stay
 // visible under the new colours; albedo is set to white so the paint is
 // not double-tinted. `colors` maps region names (see region()) to Color3.
+// Skin is not painted flat: a smooth low-frequency mottle from the vertex
+// position breaks the uniform plastic look (real skin varies across the
+// face, hands and arms). Cloth keeps a small hash jitter; shoes stay
+// uniform. One material covers the whole body (single-mesh models), so the
+// roughness is a compromise — 0.62, soft sheen instead of dead matte.
 function paintRegions(meshes, skeleton, colors) {
   const names = skeleton.bones.map(b => region(b.name));
   for (const m of meshes) {
     m.makeGeometryUnique();
     const idx = m.getVerticesData(VertexBuffer.MatricesIndicesKind), w = m.getVerticesData(VertexBuffer.MatricesWeightsKind);
+    const pos = m.getVerticesData(VertexBuffer.PositionKind);
     if (!idx || !w) continue;
     const n = m.getTotalVertices(), cols = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
       let best = 0, bw = -1;
       for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
       const c = colors[names[best]] || colors.torso;
-      // denim texture-ish variation for jeans
-      const jitter = 0.94 + 0.06 * ((i * 2654435761) % 997) / 997;
+      let jitter;
+      if (c === colors.head) { // skin: smooth mottling, not flat plastic
+        const px = pos ? pos[i * 3] : 0, py = pos ? pos[i * 3 + 1] : 0, pz = pos ? pos[i * 3 + 2] : 0;
+        jitter = 0.94 + 0.06 * (0.5 + 0.5 * Math.sin(px * 43 + py * 29 + pz * 37 + (i % 5) * 0.9));
+      } else if (names[best] === 'foot') jitter = 1; // shoes: uniform
+      else jitter = 0.94 + 0.06 * ((i * 2654435761) % 997) / 997; // cloth: faint weave
       cols[i * 4] = c.r * jitter; cols[i * 4 + 1] = c.g * jitter; cols[i * 4 + 2] = c.b * jitter; cols[i * 4 + 3] = 1;
     }
     m.setVerticesData(VertexBuffer.ColorKind, cols, false, 4);
     m.useVertexColors = true;
     const mat = m.material;
     if (mat) {
-      if (mat.albedoColor !== undefined) { mat.albedoColor = Color3.White(); mat.metallic = 0; mat.roughness = 0.75; }
-      else if (mat.diffuseColor !== undefined) mat.diffuseColor = Color3.White();
+      if (mat.albedoColor !== undefined) { mat.albedoColor = Color3.White(); mat.metallic = 0; mat.roughness = 0.62; }
+      else if (mat.diffuseColor !== undefined) { mat.diffuseColor = Color3.White(); mat.specularColor = new Color3(0.25, 0.25, 0.25); }
     }
   }
 }
@@ -82,19 +92,21 @@ export function paintVariant(meshes, skeleton, def) {
 }
 
 // ---- accessories ----
-function mat(scene, col, rough = 0.85) {
+// spec: specular highlight strength. Hair and beard get a real sheen (0.32)
+// so they read as hair instead of a matte plastic ball; cloth stays dull (0.1).
+function mat(scene, col, rough = 0.85, spec = 0.1) {
   const m = new StandardMaterial('acc', scene);
-  m.diffuseColor = col; m.specularColor = new Color3(0.08, 0.08, 0.08).scale(1 - rough + 0.2);
+  m.diffuseColor = col; m.specularColor = new Color3(spec, spec * 0.95, spec * 0.9);
   return m;
 }
 function sphere(scene, parent, d, pos, scale, col, opts = {}) {
   const s = MeshBuilder.CreateSphere('s', { diameter: d, segments: opts.seg || 12, slice: opts.slice, sideOrientation: opts.double ? Mesh.DOUBLESIDE : undefined }, scene);
   s.parent = parent; s.position.copyFrom(pos); if (scale) s.scaling.copyFrom(scale); if (opts.rot) s.rotation.copyFrom(opts.rot);
-  s.material = mat(scene, col); s.isPickable = false; return s;
+  s.material = mat(scene, col, opts.rough, opts.spec); s.isPickable = false; return s;
 }
-function box(scene, parent, size, pos, col, rot) {
+function box(scene, parent, size, pos, col, rot, spec = 0.32) {
   const b = MeshBuilder.CreateBox('b', { width: size.x, height: size.y, depth: size.z }, scene);
-  b.parent = parent; b.position.copyFrom(pos); if (rot) b.rotation.copyFrom(rot); b.material = mat(scene, col); b.isPickable = false; return b;
+  b.parent = parent; b.position.copyFrom(pos); if (rot) b.rotation.copyFrom(rot); b.material = mat(scene, col, 0.85, spec); b.isPickable = false; return b;
 }
 function tube(scene, parent, rTop, rBot, h, y, col) {
   const t = MeshBuilder.CreateCylinder('t', { diameterTop: rTop * 2, diameterBottom: rBot * 2, height: h, tessellation: 28, cap: Mesh.NO_CAP }, scene);
@@ -116,30 +128,30 @@ export function buildHead(scene, frame, look, H) {
   // Hair, beard and hats below are still separate meshes, as before.
 
   // hair: a cap over the skull, tilted back so the forehead shows
-  const cap = (scale = 1, slice = 0.55, tilt = -0.4) => ball(0.29 * scale, P(0, 0.086, -0.004), V(0.76, 0.9, 0.93), hair, { slice, rot: V(tilt, 0, 0), seg: 22 });
+  const cap = (scale = 1, slice = 0.55, tilt = -0.4) => ball(0.29 * scale, P(0, 0.086, -0.004), V(0.76, 0.9, 0.93), hair, { slice, rot: V(tilt, 0, 0), seg: 22, spec: 0.32 });
   if (!f) {
     switch (look.hair) {
       case 0: cap(); break;
       case 1: cap(); box(scene, frame, S(0.11, 0.022, 0.05), P(0.02, 0.17, 0.085), hair, V(0.35, 0, 0.22)); break;
       case 2: cap(0.97, 0.55, -0.5); break;
-      case 3: cap(1.02); for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; ball(0.05, P(Math.cos(a) * 0.075, 0.17 + (i % 2) * 0.012, Math.sin(a) * 0.08 - 0.01), null, hair, { seg: 6 }); } break;
+      case 3: cap(1.02); for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; ball(0.05, P(Math.cos(a) * 0.075, 0.17 + (i % 2) * 0.012, Math.sin(a) * 0.08 - 0.01), null, hair, { seg: 6, spec: 0.32 }); } break;
       case 4: cap(1.03); box(scene, frame, S(0.16, 0.17, 0.035), P(0, 0.05, -0.085), hair); break;
       default: break; // bald
     }
     // beard: masses around the chin and jaw that poke out of the face
     const bc = mix(hair, skin, 0.08);
-    if (look.beard === 1) ball(0.15, P(0, 0.005, 0.066), V(1.0, 0.62, 0.8), mix(skin, hair, 0.5), { seg: 14 });
-    if (look.beard === 2) ball(0.155, P(0, 0.0, 0.07), V(1.02, 0.7, 0.86), bc, { seg: 14 });
-    if (look.beard === 3) { ball(0.17, P(0, -0.012, 0.07), V(1.04, 0.82, 0.9), bc, { seg: 14 }); ball(0.07, P(0, -0.05, 0.11), V(1.1, 1, 0.8), bc, { seg: 10 }); }
+    if (look.beard === 1) ball(0.15, P(0, 0.005, 0.066), V(1.0, 0.62, 0.8), mix(skin, hair, 0.5), { seg: 14, spec: 0.32 });
+    if (look.beard === 2) ball(0.155, P(0, 0.0, 0.07), V(1.02, 0.7, 0.86), bc, { seg: 14, spec: 0.32 });
+    if (look.beard === 3) { ball(0.17, P(0, -0.012, 0.07), V(1.04, 0.82, 0.9), bc, { seg: 14, spec: 0.32 }); ball(0.07, P(0, -0.05, 0.11), V(1.1, 1, 0.8), bc, { seg: 10, spec: 0.32 }); }
     if (look.beard >= 2 && look.beard <= 4) box(scene, frame, S(0.056, 0.011, 0.014), P(0, 0.032, 0.133), bc);
     if (look.beard >= 2 && look.beard <= 3) for (const sx of [-1, 1]) box(scene, frame, S(0.012, 0.06, 0.03), P(sx * 0.078, 0.05, 0.04), bc);
   } else {
     switch (look.hair) {
       case 0: cap(1.04); box(scene, frame, S(0.18, 0.3, 0.04), P(0, 0.0, -0.08), hair); for (const sx of [-1, 1]) box(scene, frame, S(0.03, 0.2, 0.08), P(sx * 0.085, 0.04, -0.02), hair); break;
-      case 1: cap(1.02); ball(0.07, P(0, 0.05, -0.12), V(0.8, 2.4, 0.8), hair, { seg: 8 }); break;
-      case 2: cap(1.02); ball(0.09, P(0, 0.16, -0.09), null, hair, { seg: 10 }); break;
-      case 3: cap(1.06); ball(0.25, P(0, 0.06, -0.005), V(0.82, 0.9, 1.0), hair, { slice: 0.66, rot: V(-0.3, 0, 0), seg: 18 }); break;
-      case 4: cap(1.02); for (let i = 0; i < 6; i++) ball(0.05 - i * 0.004, P(0, 0.05 - i * 0.05, -0.1 - i * 0.004), V(1, 1.3, 0.9), hair, { seg: 8 }); break;
+      case 1: cap(1.02); ball(0.07, P(0, 0.05, -0.12), V(0.8, 2.4, 0.8), hair, { seg: 8, spec: 0.32 }); break;
+      case 2: cap(1.02); ball(0.09, P(0, 0.16, -0.09), null, hair, { seg: 10, spec: 0.32 }); break;
+      case 3: cap(1.06); ball(0.25, P(0, 0.06, -0.005), V(0.82, 0.9, 1.0), hair, { slice: 0.66, rot: V(-0.3, 0, 0), seg: 18, spec: 0.32 }); break;
+      case 4: cap(1.02); for (let i = 0; i < 6; i++) ball(0.05 - i * 0.004, P(0, 0.05 - i * 0.05, -0.1 - i * 0.004), V(1, 1.3, 0.9), hair, { seg: 8, spec: 0.32 }); break;
       default: { // hijab: covers head, ears and neck, opening for the face; drape over the shoulders
         const hc = C(OPTIONS.cloth[(look.tc + 3) % OPTIONS.cloth.length]);
         // the sphere's missing bottom cap is turned to face forward: that is the face opening
@@ -165,13 +177,17 @@ export function buildHead(scene, frame, look, H) {
 export function buildHips(scene, frame, look, legLen, hipW) {
   const top = C(OPTIONS.cloth[look.tc]), bot = C(OPTIONS.cloth[look.bc]);
   const f = look.g === 1, waist = hipW * 1.15;
-  if ((!f && look.top === 2) || (f && look.top === 0)) tube(scene, frame, waist * 0.97, waist * 1.12, legLen * (f ? 0.6 : 0.55), hipW * 0.25, top);   // panjabi / kameez
+  // hem: a thin darker band at the bottom edge, so a garment reads as
+  // finished cloth instead of a cut cone. tube() spans [y-h, y].
+  const hem = (r, bottomY, col) => tube(scene, frame, r * 1.01, r * 1.02, legLen * 0.045, bottomY + legLen * 0.045, mix(col, new Color3(0, 0, 0), 0.28));
+  if ((!f && look.top === 2) || (f && look.top === 0)) { tube(scene, frame, waist * 0.97, waist * 1.12, legLen * (f ? 0.6 : 0.55), hipW * 0.25, top); hem(waist * 1.12, hipW * 0.25 - legLen * (f ? 0.6 : 0.55), top); }   // panjabi / kameez
   if (!f && look.bot === 2) {                                                                                                                         // lungi with a check stripe
     tube(scene, frame, waist * 1.02, waist * 1.12, legLen * 0.92, hipW * 0.15, bot);
     tube(scene, frame, waist * 1.04, waist * 1.04, legLen * 0.05, hipW * 0.1, mix(bot, new Color3(1, 1, 1), 0.35));
+    hem(waist * 1.12, hipW * 0.15 - legLen * 0.92, bot);
   }
-  if (f && look.bot === 2) tube(scene, frame, waist, waist * 1.45, legLen * 0.5, hipW * 0.15, bot);                                                   // skirt
-  if (f && look.bot === 3) tube(scene, frame, waist, waist * 1.5, legLen * 0.95, hipW * 0.15, bot);                                                   // long skirt
+  if (f && look.bot === 2) { tube(scene, frame, waist, waist * 1.45, legLen * 0.5, hipW * 0.15, bot); hem(waist * 1.45, hipW * 0.15 - legLen * 0.5, bot); }                                                   // skirt
+  if (f && look.bot === 3) { tube(scene, frame, waist, waist * 1.5, legLen * 0.95, hipW * 0.15, bot); hem(waist * 1.5, hipW * 0.15 - legLen * 0.95, bot); }                                                   // long skirt
 }
 
 // Keeps an accessory frame glued to a bone: world = rest offset * bone world (removes the glTF mirror)

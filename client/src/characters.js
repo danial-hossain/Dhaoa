@@ -20,15 +20,58 @@ const BASE = 'characters/';
 // Some model files point a bone's child joint the opposite way to the
 // Mixamo animation source (Jimmy's .vrm: arm joints at -X where the source
 // has +X, toes at -Z where the source has +Z). AnimatorAvatar retargets by
-// rotation only, so it copies the source keys verbatim and the flipped bones
-// swing the wrong way — Jimmy's arms pointed straight up in every animation
-// (idle, walk, run), which reads as running upside-down. Mirror the
-// retargeted rotation keys of the flipped bones (and their descendants): a
-// rotation mirrored across the plane perpendicular to the bone's long axis
-// keeps the quaternion component along that axis and negates the other two.
-function mirrorFlippedKeys(srcSk, tgtSk, groups) {
+// rotation only, so a bone whose frame is genuinely mirrored swings the
+// wrong way. Mirror the retargeted rotation keys of the flipped bones
+// (and their descendants): a rotation mirrored across the plane
+// perpendicular to the bone's long axis keeps the quaternion component
+// along that axis and negates the other two.
+// A child joint pointing the opposite way does NOT always mean a mirrored
+// frame, though — it is usually just a rotated frame, and the raw retarget
+// is already right for those:
+//  - Michelle's thighs point opposite, but her thigh rest frames are
+//    rotated ~176° about Z relative to the source — a rotation, not a
+//    reflection. Mirroring those keys bends her knees backwards (measured:
+//    knee 0.2–0.35 m behind the hip–ankle line through the whole walk/run
+//    cycle) and flips the foot up (ankle 1.14 m high).
+//  - Jimmy's arms point opposite in their local frames, but his whole
+//    skeleton faces −Z while the source faces +Z, and the 180° facing
+//    rotation applied before the retarget already accounts for that —
+//    AnimatorAvatar folds it into the keys (conjugates them), which is
+//    what makes his legs bend forward. Mirroring on top of it puts his
+//    arms straight back up (measured: idle hands 1.76 m instead of 0.70 m).
+// So the opposite-direction test is done in the WORLD frame, not the
+// local one: each child direction is rotated by its bone's rest-pose
+// world orientation (accumulated up the chain) plus, for the target, the
+// body's facing rotation. Only when the children still point opposite
+// in the world (dot < −0.9) AND the rest frames agree (difference under
+// 10°) is a bone mirrored. For the current roster that mirrors nothing —
+// the raw retarget is correct for every model — and the function stays as
+// the safety net for a future model with a genuine reflection.
+function mirrorFlippedKeys(srcSk, tgtSk, groups, facing = 0) {
   const srcByName = new Map(srcSk.bones.map(b => [b.name, b]));
   const tgtByName = new Map(tgtSk.bones.map(b => [b.name, b]));
+  // Rest-pose world orientation of a bone in its skeleton's own space:
+  // the local rest rotations accumulated up the bone chain. A LOCAL
+  // comparison is not enough: Michelle's shin matches the source locally
+  // (2°) but its thigh is rotated ~176°, so the shin's world frame is
+  // flipped too. Missing quaternions return null (the caller falls back
+  // to the local comparison for that bone).
+  const acc = bone => {
+    let q = bone.rotationQuaternion;
+    if (!q) return null;
+    q = q.clone();
+    for (let p = bone.parent; p; p = p.parent) {
+      if (!p.rotationQuaternion) return null;
+      q = p.rotationQuaternion.multiply(q);
+    }
+    return q;
+  };
+  // Angle (degrees) between two bones' rest-pose world orientations.
+  const worldRestAngle = (a, b) => {
+    const qa = acc(a), qb = acc(b);
+    if (!qa || !qb) return 0;
+    return 2 * Math.acos(Math.min(1, Math.abs(Quaternion.Inverse(qa).multiply(qb).w))) * 180 / Math.PI;
+  };
   // Unit vector from a bone to a child bone that exists in both skeletons,
   // in the bone's local frame. Returns the child name too, so the same child
   // is compared on both sides.
@@ -36,10 +79,11 @@ function mirrorFlippedKeys(srcSk, tgtSk, groups) {
     for (const c of bone.children || []) {
       if (!otherByName.has(c.name)) continue;
       const p = c.position, l = Math.hypot(p.x, p.y, p.z);
-      if (l > 1e-6) return { name: c.name, x: p.x / l, y: p.y / l, z: p.z / l };
+      if (l > 1e-6) return { name: c.name, v: new Vector3(p.x / l, p.y / l, p.z / l) };
     }
     return null;
   };
+  const rotY = Quaternion.RotationAxis(new Vector3(0, 1, 0), facing);
   const flipped = new Map(); // bone name -> long axis 'x' | 'y' | 'z'
   const mark = (bone, axis) => {
     if (!bone || flipped.has(bone.name)) return;
@@ -51,10 +95,15 @@ function mirrorFlippedKeys(srcSk, tgtSk, groups) {
     if (!sb || flipped.has(tb.name)) continue;
     const ds = childDir(sb, tgtByName), dt = childDir(tb, srcByName);
     if (!ds || !dt || ds.name !== dt.name) continue;
-    const dot = ds.x * dt.x + ds.y * dt.y + ds.z * dt.z;
-    if (dot < -0.9) {
-      const a = Math.abs(ds.x) >= Math.abs(ds.y) && Math.abs(ds.x) >= Math.abs(ds.z) ? 'x'
-        : Math.abs(ds.y) >= Math.abs(ds.z) ? 'y' : 'z';
+    const qs = acc(sb), qt = acc(tb);
+    // Opposite in the world frame? The target's direction is rotated by
+    // its bone's world orientation plus the body's facing rotation.
+    const dot = qs && qt
+      ? Vector3.Dot(ds.v.applyRotationQuaternion(qs), dt.v.applyRotationQuaternion(rotY.multiply(qt)))
+      : Vector3.Dot(ds.v, dt.v);
+    if (dot < -0.9 && worldRestAngle(sb, tb) < 10) {
+      const a = Math.abs(dt.v.x) >= Math.abs(dt.v.y) && Math.abs(dt.v.x) >= Math.abs(dt.v.z) ? 'x'
+        : Math.abs(dt.v.y) >= Math.abs(dt.v.z) ? 'y' : 'z';
       mark(tb, a);
     }
   }
@@ -167,6 +216,10 @@ export class CharacterLib {
     const h = Math.max(0.01, max.y - min.y);
     const s = def.height / h;
     body.scaling.setAll(s);
+    // Facing goes on BEFORE the retarget below on purpose: AnimatorAvatar
+    // folds the body's Y-rotation into the retargeted keys (a 180° facing
+    // conjugates every key), and that conjugation is what makes Jimmy's
+    // legs bend forward — his skeleton faces −Z while the source faces +Z.
     body.rotation.y = def.facing || 0;
     body.position.y = -min.y * s + 0.1;
     // outfit variant: region-paint the instance's own (cloned) materials so
@@ -198,8 +251,10 @@ export class CharacterLib {
     // Jimmy's rig mirrors the source's arm/toe bones (see mirrorFlippedKeys);
     // without this his arms point straight up in every animation.
     if (retargeted.length && inst.skeletons[0] && this.animSrc.skeletons[0]) {
-      mirrorFlippedKeys(this.animSrc.skeletons[0], inst.skeletons[0], retargeted);
+      mirrorFlippedKeys(this.animSrc.skeletons[0], inst.skeletons[0], retargeted, body.rotation.y);
     }
+    // The mirror test accounts for the facing (see mirrorFlippedKeys), so
+    // the two do not double-apply.
     const find = suffix => body.getChildTransformNodes(false).find(n => n.name.endsWith(':' + suffix) || n.name === suffix);
     const bones = {
       spine: find('Spine'), spine1: find('Spine1'),

@@ -6,7 +6,7 @@
 |---|---|---|
 | `michelle.glb` | Mixamo character "Michelle" (via the three.js examples) | animations retargeted from `xbot.glb`; the female creator base |
 | `jimmy.glb` | 100 Avatars "Jimmy" (Polygonal Mind, CC-BY 4.0 — see below) | **no longer needed** — see the `.vrm` row below; the converted file is not in the repo |
-| `100Avatars_003_Jimmy.vrm` (URL, not in the repo) | 100 Avatars "Jimmy" (Polygonal Mind, CC-BY 4.0 — see below) | loaded at runtime from `https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_003/100Avatars_003_Jimmy.vrm` (plain glTF 2.0, exact `mixamorig:` skeleton, 1.5 MB, no `extensionsRequired`); the male creator base. The loader is told to use the glTF plugin for `.vrm` files (see `characters.js` `#loadFile`). If the host is ever unreachable, Jimmy entries fall back to the X Bot body. If Jimmy walks backwards, change his `"facing"` to `3.14159`. |
+| `100Avatars_003_Jimmy.vrm` (URL, not in the repo) | 100 Avatars "Jimmy" (Polygonal Mind, CC-BY 4.0 — see below) | loaded at runtime from `https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_003/100Avatars_003_Jimmy.vrm` (plain glTF 2.0, exact `mixamorig:` skeleton, 1.5 MB, no `extensionsRequired`); the male creator base. The loader is told to use the glTF plugin for `.vrm` files (see `characters.js` `#loadFile`). Jimmy's `"facing"` is `3.14159` on all 9 Jimmy entries (his toes point −Z, so he ran facing the camera before this was set). If the host is ever unreachable, Jimmy entries fall back to the X Bot body. |
 | `soldier.glb` | Mixamo "Vanguard" soldier (via the three.js examples) | uses its own Idle / Walk / Run |
 | `xbot.glb` | Mixamo "X Bot" with Mixamo animations (via the three.js examples) | only the shared animation source now — no longer a visible body |
 | `RobotExpressive.glb` (URL, not in the repo) | Google's model-viewer shared assets (Apache-2.0, also in the Khronos glTF-Sample-Models set) | loaded at runtime from `https://raw.githubusercontent.com/google/model-viewer/master/packages/shared-assets/models/RobotExpressive.glb`; uses its own Idle / Walking / Running; crouch is the procedural body-lower fallback |
@@ -74,8 +74,7 @@ is allowed to fetch it). The old manual `jimmy.glb` upload is **no longer
 needed**: the converted `jimmy.glb` file was never uploaded, and nothing
 in the code points at it any more. If the host is ever unreachable, Jimmy
 entries fall back to the X Bot body (see `characters.js` `#loadFile`) —
-the game never breaks. If Jimmy walks backwards, change his `"facing"`
-to `3.14159`.
+the game never breaks.
 
 A genuinely photoreal male was looked for first, and honestly not found as
 a free file on a stable public URL: Mixamo itself needs a login; the public
@@ -96,6 +95,63 @@ real person now is the region painting: realistic skin tones on the skin
 regions and outfit colours on the clothes, instead of one flat colour over
 the whole body — plus the creator no longer pastes primitive doll-eyes on
 top of the models' own textured faces.
+
+## Round 2: making the same models read more human
+
+The models did not change, but the way they are finished did (see
+`look.js` `paintRegions` / `buildHead` / `buildHips`):
+- **Skin is no longer one flat colour.** Skin regions get a smooth
+  low-frequency mottle from the vertex position, so the face, hands and
+  arms vary like real skin instead of reading as painted plastic. Cloth
+  keeps only a faint weave jitter; shoes stay uniform.
+- **Soft sheen instead of dead matte.** The body material went from
+  roughness 0.75 to 0.62, and hair/beard accessories now carry a real
+  specular highlight (0.32) so hair reads as hair, not a matte plastic
+  ball. Cloth accessories stay dull.
+- **Finished garments.** Panjabi, kameez, lungi and skirts now end in a
+  thin darker hem band instead of a cut cone edge.
+- Jimmy's facing is fixed: all 9 Jimmy entries now use `"facing":
+  3.14159` (his toes point −Z, so he used to run facing the camera).
+
+**Legs and arms — the upside-down fix, corrected.** The first fix
+(`mirrorFlippedKeys` in `characters.js`) mirrored any bone whose child
+joint pointed opposite to the Mixamo source. That was too eager, and
+two different bugs hid in it:
+- Michelle's thighs point opposite, but their rest frames are rotated
+  ~176° — a rotation, not a reflection — so mirroring them bent her
+  knees backwards through the whole walk/run cycle and flipped her
+  feet up (ankle 1.14 m high).
+- Jimmy's arms point opposite in their local frames, but his 180°
+  facing (applied before the retarget) already accounts for that:
+  AnimatorAvatar folds the facing into the keys, which is what makes
+  his legs bend forward. Mirroring on top of it put his arms straight
+  back up (idle hands 1.76 m instead of 0.70 m).
+The test is now done in the **world frame**: each child direction is
+rotated by its bone's rest-pose world orientation plus the body's
+facing rotation, and a bone is mirrored only if the children still
+point opposite (dot < −0.9) *and* the rest frames agree (under 10°).
+For the current roster that mirrors nothing — the raw retarget is
+correct for every model — and the function stays as the safety net for
+a future model with a genuine reflection. Verified headlessly through
+the real `CharacterLib` path: Jimmy idle hands 0.70–0.71 m (head
+1.39 m), walk/run knees forward, feet on the ground; Michelle and
+Soldier (the Hunter) likewise clean in idle/walk/run.
+
+Honest limits that remain: each body is a single mesh with a single
+material, so skin and cloth share one roughness; Jimmy is low-poly
+(3,017 verts vs Michelle's 16,340) with a stylised painted face; the face
+texture itself cannot be changed without a new model file. Still not
+photoreal — but no longer flat, matte and doll-like at game distance.
+
+One real next step was investigated and **not** taken yet: Microsoft
+Rocketbox (MIT licence, 115 professionally-modelled textured humans,
+also as GLB on Hugging Face via `codepawl/rocketbox-avatars-glb`).
+Rocketbox would be a genuine step up in realism — but its rig is the
+3ds Max **Bip01** skeleton, not Mixamo's `mixamorig:` bones, so the game
+would need a bone-name remap layer (`Bip01 Pelvis` → `Hips`, etc.) in
+`characters.js`/`look.js` plus a retarget check before any roster entry
+could use it. That is a bigger job than a polish pass; it is left for a
+separate decision.
 
 If a photoreal male is wanted later, the realistic path is Mixamo itself:
 download a character (e.g. "Adam" or "Malcolm") from https://www.mixamo.com
