@@ -279,8 +279,10 @@ export class Room {
     const used = new Set([...this.players.values()].map(p => p.name));
     for (let i = 0; i < n; i++) {
       const id = this.nextId++;
-      const name = botName(used); used.add(name);
-      this.players.set(id, { id, name, isBot: true, ws: null, token: '', char: 'random', look: randomLook(), ready: true, connected: true, discAt: 0, inMatch: false, removed: false });
+      // the look is picked first so the name matches its gender (see botName)
+      const look = randomLook();
+      const name = botName(used, look.g); used.add(name);
+      this.players.set(id, { id, name, isBot: true, ws: null, token: '', char: 'random', look, ready: true, connected: true, discAt: 0, inMatch: false, removed: false });
     }
   }
 
@@ -518,6 +520,12 @@ export class Room {
       }
     }
 
+    // gentle player separation: two bodies must never stand inside each
+    // other (bots used to walk onto the exact same spot and merge into one
+    // character on screen). Runs before the capture check, so a hunter
+    // pushed into range still catches that tick.
+    if (phase) this.separate(alive, phase, dt);
+
     // touch capture (never during the hiding phase)
     if (phase && phase.key !== 'hide') {
       for (const k of hunters) {
@@ -548,6 +556,66 @@ export class Room {
     }
     if (this.checkVictory()) return;
     if (this.tickN % this.snapEvery === 0) this.sendSnapshots(zone);
+  }
+
+  // Push overlapping players apart slowly (max ~2 m/s per player) along
+  // the line between them, sliding around buildings instead of into
+  // them — a soft nudge, never a teleport. Server-side only, so the
+  // anti-cheat never sees it as a player move; humans get a 'corr' so
+  // their client follows. A hunter is never moved during the hiding phase
+  // (the hunter is frozen there) — the other player moves instead.
+  separate(alive, phase, dt) {
+    const m = this.match;
+    const R = 0.9; // two 0.45 m bodies
+    const maxPush = 2 * dt;
+    const before = new Map(alive.map(p => [p.id, [p.x, p.z]]));
+    for (let i = 0; i < alive.length; i++) {
+      for (let j = i + 1; j < alive.length; j++) {
+        const a = alive[i], b = alive[j];
+        let dx = b.x - a.x, dz = b.z - a.z;
+        const d = Math.hypot(dx, dz);
+        if (d >= R) continue;
+        // exactly on top of each other: pick an axis (d itself stays 0
+        // for the push math below — reassigning it here once made the
+        // push negative and exact overlaps never separated)
+        if (d < 1e-6) { dx = 1; dz = 0; }
+        else { dx /= d; dz /= d; }
+        // a hunter is frozen during the hiding phase: never move them,
+        // but still push the OTHER player away (at twice the rate, so the
+        // gap still closes) — otherwise a hider can stand inside the
+        // frozen hunter for the whole hide phase
+        const frozenA = phase.key === 'hide' && a.role === 'hunter';
+        const frozenB = phase.key === 'hide' && b.role === 'hunter';
+        let pushA = frozenA ? 0 : Math.min((R - d) / 2, maxPush);
+        let pushB = frozenB ? 0 : Math.min((R - d) / 2, maxPush);
+        if (frozenA && !frozenB) pushB = Math.min(R - d, maxPush * 2);
+        if (frozenB && !frozenA) pushA = Math.min(R - d, maxPush * 2);
+        if (pushA > 0) this.#pushApart(a, -dx, -dz, pushA);
+        if (pushB > 0) this.#pushApart(b, dx, dz, pushB);
+      }
+    }
+    for (const p of alive) {
+      if (p.isBot) continue;
+      const [bx, bz] = before.get(p.id);
+      if (Math.hypot(p.x - bx, p.z - bz) > 0.02) this.send(p, { t: 'corr', x: p.x, y: 0, z: p.z });
+    }
+  }
+
+  // Move one player by `push` metres along (ux, uz) unless a building is
+  // in the way — then slide along the free axis only, then sideways
+  // (a pair boxed into a diagonal gap can be stuck on every axis-aligned
+  // step while a sideways slide is open). Never leaves the map.
+  #pushApart(p, ux, uz, push) {
+    const m = this.match;
+    const nx = p.x + ux * push, nz = p.z + uz * push;
+    if (!m.world.blocked(nx, nz)) { p.x = nx; p.z = nz; }
+    else if (!m.world.blocked(p.x + ux * push, p.z)) p.x += ux * push;
+    else if (!m.world.blocked(p.x, p.z + uz * push)) p.z += uz * push;
+    else if (!m.world.blocked(p.x - uz * push, p.z + ux * push)) { p.x += -uz * push; p.z += ux * push; }
+    else if (!m.world.blocked(p.x + uz * push, p.z - ux * push)) { p.x += uz * push; p.z -= ux * push; }
+    // else boxed in on every side: stay put, the other player still moves away
+    p.x = Math.max(1, Math.min(OVERVIEW.w - 1, p.x));
+    p.z = Math.max(1, Math.min(OVERVIEW.h - 1, p.z));
   }
 
   capture(k, h, t) {

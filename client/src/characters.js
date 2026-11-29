@@ -226,8 +226,14 @@ export class CharacterLib {
     // the same rig reads as a different person — realistic skin tone on the
     // skin regions, outfit colours on the clothes (see paintVariant). The
     // old whole-body "tint" survives only for the armoured Soldier entries.
-    if (look) paintBody(meshes, inst.skeletons[0], look);
-    else if (def.skin || def.top || def.bot) paintVariant(meshes, inst.skeletons[0], def);
+    // Texture lift (see paintRegions in look.js): Michelle's baked texture
+    // is dark (median texel ~0.3) and Jimmy's is a light tan (~0.8), so
+    // without a lift the painted colours render muddy and dark on her and
+    // warm/dark on him. One value per base file, tuned from the measured
+    // texture averages — change here if the live render is still off.
+    const texLevel = /michelle/i.test(def.file || '') ? 1.6 : /jimmy/i.test(def.file || '') ? 1.15 : 1;
+    if (look) paintBody(meshes, inst.skeletons[0], look, texLevel);
+    else if (def.skin || def.top || def.bot) paintVariant(meshes, inst.skeletons[0], def, texLevel);
     else if (def.tint) {
       const tint = Color3.FromHexString(def.tint);
       for (const m of meshes) {

@@ -39,7 +39,18 @@ function region(name) {
 // face, hands and arms). Cloth keeps a small hash jitter; shoes stay
 // uniform. One material covers the whole body (single-mesh models), so the
 // roughness is a compromise — 0.62, soft sheen instead of dead matte.
-function paintRegions(meshes, skeleton, colors) {
+//
+// texLevel lifts the baked diffuse texture: the vertex paint multiplies
+// the texture, and the textures are far from white — Michelle's is dark
+// (median texel ~0.3, so picked colours rendered muddy and dark, white
+// rendered grey) while Jimmy's is a light tan (~0.8). The level scales
+// the texture toward neutral so the painted outfit shows as picked; the
+// face keeps its features because its dark lines (eyes, mouth) stay dark
+// relative to the lifted skin. Values were measured from the model files
+// (per-region texture averages); tune them in characters.js if the live
+// render is still off — the real fix for Michelle is a lighter baked
+// texture, which needs a new .glb upload.
+function paintRegions(meshes, skeleton, colors, texLevel = 1) {
   const names = skeleton.bones.map(b => region(b.name));
   for (const m of meshes) {
     m.makeGeometryUnique();
@@ -63,13 +74,13 @@ function paintRegions(meshes, skeleton, colors) {
     m.useVertexColors = true;
     const mat = m.material;
     if (mat) {
-      if (mat.albedoColor !== undefined) { mat.albedoColor = Color3.White(); mat.metallic = 0; mat.roughness = 0.62; }
-      else if (mat.diffuseColor !== undefined) { mat.diffuseColor = Color3.White(); mat.specularColor = new Color3(0.25, 0.25, 0.25); }
+      if (mat.albedoColor !== undefined) { mat.albedoColor = Color3.White(); mat.metallic = 0; mat.roughness = 0.62; if (mat.albedoTexture) mat.albedoTexture.level = texLevel; }
+      else if (mat.diffuseColor !== undefined) { mat.diffuseColor = Color3.White(); mat.specularColor = new Color3(0.25, 0.25, 0.25); if (mat.diffuseTexture) mat.diffuseTexture.level = texLevel; }
     }
   }
 }
 
-export function paintBody(meshes, skeleton, look) {
+export function paintBody(meshes, skeleton, look, texLevel = 1) {
   const skin = C(OPTIONS.skin[look.skin]), top = C(OPTIONS.cloth[look.tc]), bot = C(OPTIONS.cloth[look.bc]), shoe = C(OPTIONS.shoe[look.shoe]);
   const f = look.g === 1;
   const sleeveLong = f ? look.top !== 1 && look.top !== 3 : look.top === 1 || look.top === 2;
@@ -77,7 +88,7 @@ export function paintBody(meshes, skeleton, look) {
   const shorts = !f && look.bot === 1;
   const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe };
   if (f && look.bot >= 2) bare.shin = skin; // skirts: bare legs under the skirt mesh
-  paintRegions(meshes, skeleton, bare);
+  paintRegions(meshes, skeleton, bare, texLevel);
 }
 
 // Roster variants (no creator look): the same region paint, but the colours
@@ -86,9 +97,9 @@ export function paintBody(meshes, skeleton, look) {
 // reads as a real person in different clothes, instead of one flat colour
 // over the whole body (the old whole-body "tint" turned faces red, blue,
 // gold… like a plastic doll).
-export function paintVariant(meshes, skeleton, def) {
+export function paintVariant(meshes, skeleton, def, texLevel = 1) {
   const skin = C(def.skin || '#c98f63'), top = C(def.top || '#f4f2ec'), bot = C(def.bot || '#1b1d22'), shoe = C(def.shoe || '#141414');
-  paintRegions(meshes, skeleton, { head: skin, hand: skin, forearm: skin, upperarm: skin, torso: top, hips: bot, thigh: bot, shin: bot, foot: shoe });
+  paintRegions(meshes, skeleton, { head: skin, hand: skin, forearm: skin, upperarm: skin, torso: top, hips: bot, thigh: bot, shin: bot, foot: shoe }, texLevel);
 }
 
 // ---- accessories ----
