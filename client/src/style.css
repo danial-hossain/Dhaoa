@@ -103,27 +103,35 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #clock #zinfo { color: #9cc8ff; }
 #clock #zinfo.warn { color: var(--gold); font-weight: 600; }
 #teams { top: 14px; right: 14px; display: flex; gap: 16px; font-size: 14px; align-items: baseline; }
-#teams button { pointer-events: auto; min-height: 30px; font-size: 13px; padding: 0 10px; }
-/* in-match music slider: hidden until the ♪ button is tapped, then it sits
-   inline inside the teams pill (the pill just widens a little) — no new
-   fixed element, so it can never overlap the clock, minimap or mic. */
-#teams input[type=range] { width: 110px; accent-color: var(--gold); pointer-events: auto; align-self: center; }
 #teams b { font-size: 22px; margin-left: 4px; font-weight: 800; }
 #teams small { color: var(--dim); margin-left: 3px; }
 #teams .hunt b { color: #ff7a6b; } #teams .hide b { color: #7cc4ff; }
-#teams button.on { background: rgba(255,197,61,.85); color: #1a1205; border-color: #ffe39a; }
-/* small icon buttons in the teams pill (mic / others' voices): compact,
-   state shown by colour, not text, so the top bar stays short. */
-#teams button.icon { min-height: 30px; width: 34px; padding: 0; font-size: 17px; }
+/* side icon column (PUBG-style): one small row of icon buttons by the
+   minimap — map, mic, others' voices, master sound, music. Desktop: the row
+   sits at the top, left of the top-right minimap, aligned with the
+   minimap's top edge (top 76 clears the teams pill, which ends ~62); phones:
+   left of the top-right minimap (see the coarse query). Icon-only, so the
+   row stays short; state is shown by colour, not text. z-index 7 lifts it
+   above the drag-to-look layer, which covers the right 55% of the screen. */
+#sidecol { position: fixed; top: 76px; right: calc(14px + 210px + 8px); bottom: auto; z-index: 7; display: flex; gap: 6px; pointer-events: auto; }
+#sidecol button.icon { width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 50%; font-size: 17px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); }
+/* volume pop-up: the two sliders (others' voices + music) live here. It
+   opens downward from the icon row on both desktop and phones (the row is
+   at the top now). Each slider carries its own pill background, so when
+   both are hidden the pop-up collapses to nothing and shows no stray box —
+   and a slider can never expand over the minimap (the pop-up's right edge
+   stays ~50px left of it). */
+#volpop { position: absolute; top: calc(100% + 8px); bottom: auto; left: 0; display: flex; flex-direction: column; gap: 6px; }
+#volpop input[type=range] { width: 140px; padding: 6px 10px; background: var(--glass); border: 1px solid var(--line); border-radius: 999px; accent-color: var(--gold); pointer-events: auto; }
 #bmic.muted { opacity: .5; }
 #bmic.on { background: rgba(111,209,111,.9); color: #08130a; border-color: #b8e6b0; }
 #bmic.speaking { background: rgba(255,197,61,.92); color: #1a1205; border-color: #ffe39a; animation: micpulse 1s ease-in-out infinite alternate; }
 #bvoice.off { opacity: .5; }
 @keyframes micpulse { from { box-shadow: 0 0 0 0 rgba(255,197,61,.5); } to { box-shadow: 0 0 0 6px rgba(255,197,61,0); } }
-/* zone timer pill (reference style: dark pill, ⚠, white mm:ss): fixed just
-   below the clock on desktop, centred below the top bar on phones, so it
-   never joins the flex row or crowds the teams pill. Display only. */
-#zonepill { position: fixed; top: 108px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(10,12,16,.82); border: 1px solid rgba(255,255,255,.16); font-variant-numeric: tabular-nums; pointer-events: none; }
+/* zone timer pill (reference style: dark pill, ⚠, white mm:ss): directly
+   under the minimap on both desktop and phones (top 294 = minimap top 76 +
+   210 tall + 8 gap), right-aligned with it. Display only. */
+#zonepill { position: fixed; top: 294px; left: auto; right: 14px; transform: none; z-index: 6; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(10,12,16,.82); border: 1px solid rgba(255,255,255,.16); font-variant-numeric: tabular-nums; pointer-events: none; }
 #zonepill[hidden] { display: none; }
 #zonepill .ztri { color: var(--gold); font-size: 16px; }
 #zonepill b { font-size: 18px; font-weight: 800; color: #fff; }
@@ -131,7 +139,7 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #zonepill.shrinking { border-color: rgba(255,90,70,.65); }
 #zonepill.shrinking .ztri { color: #ff6b5e; animation: zpulse .8s ease-in-out infinite alternate; }
 @keyframes zpulse { from { opacity: 1; } to { opacity: .45; } }
-#speaking { color: var(--gold); font-size: 13px; white-space: nowrap; }
+#speaking { color: var(--gold); font-size: 13px; white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 #speaking b { font-size: 13px; margin: 0; color: var(--gold); }
 /* exit: top-left, under the role pill — findable, but far from both thumbs
    (joystick bottom-left, action cluster bottom-right) so it can't be hit by
@@ -144,7 +152,10 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #leaveconfirm .panel-g { width: min(360px, 100%); text-align: center; }
 #leaveconfirm b { font-size: 20px; }
 #leaveconfirm p { color: var(--dim); margin: 6px 0 14px; }
-#feed { position: fixed; top: 76px; right: 14px; display: grid; gap: 6px; justify-items: end; max-width: 44vw; }
+/* feed (kill/catch messages): right-aligned below the zone pill (top 332
+   clears the pill, which ends ~324, by 8px) now that the minimap is
+   top-right — it used to sit at top 76, exactly where the minimap is now. */
+#feed { position: fixed; top: 332px; right: 14px; display: grid; gap: 6px; justify-items: end; max-width: 44vw; }
 #feed div { background: var(--glass); border: 1px solid var(--line); padding: 6px 12px; border-radius: 10px; font-size: 14px; animation: fin .25s ease-out; }
 #feed div.red { border-left: 4px solid var(--red); } #feed div.blue { border-left: 4px solid var(--blue); } #feed div.yel { border-left: 4px solid var(--gold); }
 @keyframes fin { from { opacity: 0; transform: translateX(16px); } }
@@ -156,7 +167,10 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 .hb { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .heart { color: var(--red2); font-size: 22px; line-height: 1; display: inline-block; transition: transform .1s; }
 #stance { font-size: 13px; color: var(--dim); }
-#mini { position: fixed; right: 14px; bottom: 14px; width: 210px; height: 210px; border-radius: 50%; overflow: hidden; background: var(--glass); border: 3px solid rgba(255,255,255,.22); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+/* minimap: top-right on desktop too, PUBG-style (was bottom-right) — below
+   the teams pill, which ends ~62, so top 76 clears it by 14px. Same 210px
+   as before; phones override size/position in the coarse query. */
+#mini { position: fixed; right: 14px; top: 76px; bottom: auto; width: 210px; height: 210px; border-radius: 50%; overflow: hidden; background: var(--glass); border: 3px solid rgba(255,255,255,.22); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 #mini canvas { width: 100%; height: 100%; display: block; }
 #vignette { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(200, 0, 0, .75) 100%); transition: opacity .35s ease-out; }
 #catchflash { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(255,255,255,.9) 0%, rgba(255,80,60,.45) 55%, rgba(255,60,40,.25) 100%); }
@@ -251,10 +265,11 @@ tr.me td { font-weight: 700; color: var(--gold); }
 #tjoy.on { opacity: 1; }
 #tjoy i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .thint { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); margin: 0; font-size: 12px; color: rgba(255,255,255,.75); text-shadow: 0 1px 4px #000; white-space: nowrap; }
-.tbtns { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 64px 64px; grid-template-areas: "map crouch" "sprint jump"; gap: 10px; pointer-events: auto; }
+/* action cluster: one row of three (crouch, sprint, jump) — the map button
+   moved to the side icon column by the minimap. Jump stays the big red one. */
+.tbtns { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; gap: 10px; pointer-events: auto; }
 .tbtns button { width: 64px; height: 64px; min-height: 0; padding: 0; border-radius: 50%; font-size: 14px; font-weight: 700; background: rgba(13,16,22,.62); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(6px); touch-action: none; -webkit-user-select: none; user-select: none; }
-#tjump { grid-area: jump; width: 76px; height: 76px; margin: -6px 0 0 -6px; background: rgba(229,57,47,.75); border-color: rgba(255,160,150,.6); }
-#tsprint { grid-area: sprint; } #tcrouch { grid-area: crouch; } #tmap { grid-area: map; }
+#tjump { width: 76px; height: 76px; margin: -6px 0 0 -6px; background: rgba(229,57,47,.75); border-color: rgba(255,160,150,.6); }
 .tbtns button.on { background: rgba(255,197,61,.85); color: #1a1205; border-color: #ffe39a; }
 #bmapclose { position: fixed; top: 12px; right: 12px; z-index: 16; background: rgba(13,16,22,.8); }
 #rotate { position: fixed; inset: 0; z-index: 35; display: grid; place-items: center; background: rgba(8,10,14,.92); text-align: center; padding: 24px; }
@@ -263,42 +278,64 @@ tr.me td { font-weight: 700; color: var(--gold); }
 /* phones and tablets: compact HUD that leaves the thumbs free.
    Top bar is one flex row (role · clock · teams) so the pills can never
    overlap each other or the minimap; on narrow portrait screens the teams
-   pill wraps to a second row. The mic is one small icon in the teams pill
-   now (no PTT button); the zone timer pill sits centred below the top bar. */
+   pill wraps to a second row. The mic / speaker / sound / music icons live
+   in one small row left of the minimap (PUBG-style); the zone timer pill
+   sits directly under the minimap. */
 @media (pointer: coarse) {
   #hud .pill, #clock, #bars, #mini { backdrop-filter: none; }
-  #topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 6; display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left)); pointer-events: none; }
+  /* One row, never wrapped, in landscape: role · clock · teams (counts
+     only). The row can no longer spill a wide second row onto the minimap
+     — that was the overlap in the user's screenshots. Long Bangla strings
+     ellipse instead of pushing the row wider (real widths measured with
+     Noto Sans Bengali: the role's area line is the widest at ~204px). */
+  #topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 6; display: flex; align-items: flex-start; flex-wrap: nowrap; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left)); pointer-events: none; }
   #topbar > .pill, #topbar > #clock { position: static; transform: none; }
-  #role { font-size: 15px; padding: 5px 11px; border-radius: 12px; flex: 0 0 auto; }
-  #role small { font-size: 11px; }
-  #clock { min-width: 0; padding: 4px 14px 6px; border-radius: 12px; flex: 1 1 140px; }
-  #clock b { font-size: 22px; } #clock span { font-size: 12px; } #clock .prog { margin: 3px 0; }
-  /* teams pill, compact: the "/ N সর্বোচ্চ" cap is hidden on phones (it is
-     shown in the lobby and in catch messages), gaps and buttons shrink so
-     the pill clears the clock with room to spare. The z-index on #topbar
-     also lifts the মাইক/সাউন্ড buttons above the drag-to-look layer, which
-     used to swallow their taps. */
-  #teams { bottom: auto; flex-direction: row; gap: 6px; font-size: 11px; padding: 4px 8px; margin-left: auto; }
+  #role { font-size: 15px; padding: 5px 11px; border-radius: 12px; flex: 0 0 auto; max-width: 46vw; overflow: hidden; }
+  #role small { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #clock { min-width: 0; padding: 4px 14px 6px; border-radius: 12px; flex: 1 1 140px; overflow: hidden; }
+  #clock b { font-size: 22px; } #clock span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #clock .prog { margin: 3px 0; }
+  /* teams pill, counts only (শিকারি N · লুকানো N): the mic / speaker /
+     sound / music controls moved to the side icon column, so the pill is
+     ~145px wide and can never reach the minimap. The "/ N সর্বোচ্চ" cap is
+     hidden on phones (it is shown in the lobby and in catch messages). The
+     z-index on #topbar also lifts the pill above the drag-to-look layer,
+     which used to swallow taps. */
+  #teams { bottom: auto; flex-direction: row; gap: 6px; font-size: 11px; padding: 4px 8px; margin-left: auto; flex: 0 0 auto; max-width: 46vw; overflow: hidden; }
   #teams b { font-size: 15px; }
-  #teams button { min-height: 30px; font-size: 12px; padding: 0 8px; }
-  #teams button.icon { min-height: 30px; width: 30px; font-size: 15px; padding: 0; }
   #teams #cap { display: none; }
   #speaking { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
   #mini { top: calc(58px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); bottom: auto; width: 96px; height: 96px; border-width: 2px; }
-  #bars { top: calc(105px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); bottom: auto; width: 168px; padding: 7px 10px; gap: 5px; border-radius: 12px; }
+  #bars { top: calc(106px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); bottom: auto; width: 168px; padding: 7px 10px; gap: 5px; border-radius: 12px; }
   .bar { grid-template-columns: 28px 1fr; font-size: 11px; } .bar i { height: 7px; }
   .hb { font-size: 12px; } .heart { font-size: 17px; }
   #stance { display: none; }
-  #feed { top: auto; bottom: 150px; right: 50%; transform: translateX(50%); justify-items: center; max-width: 70vw; max-height: 132px; overflow: hidden; }
+  /* feed: right-aligned above the action cluster (bottom 100 clears the
+     64px cluster + 14px offset by 22px), capped at 80px so it never climbs
+     into the volume pop-up or the spectator pill. */
+  #feed { top: auto; bottom: calc(100px + env(safe-area-inset-bottom)); right: calc(8px + env(safe-area-inset-right)); transform: none; justify-items: end; max-width: 300px; max-height: 72px; overflow: hidden; }
   #feed div { font-size: 12px; padding: 4px 10px; }
   #center { font-size: 28px; top: 34%; } #center small { font-size: 15px; }
   #blind b { font-size: 34px; } #blind strong { font-size: 56px; }
-  #spec { bottom: auto; right: calc(8px + env(safe-area-inset-right)); left: auto; top: calc(162px + env(safe-area-inset-top)); transform: none; font-size: 12px; }
+  /* spectator pill: under the zone pill on the right (top 220 clears the
+     volume pop-up, which ends around y=212, by 8px). */
+  #spec { bottom: auto; right: calc(8px + env(safe-area-inset-right)); left: auto; top: calc(220px + env(safe-area-inset-top)); transform: none; font-size: 12px; }
   /* loading pill: bottom-centre, clear of the action cluster and the feed. */
   #loading { bottom: 190px; right: auto; left: 50%; transform: translateX(-50%); }
-  /* zone timer pill: centred below the one-row top bar, clear of the
-     minimap (top 58px, right) and the status bars (top 105px, left). */
-  #zonepill { top: calc(60px + env(safe-area-inset-top)); }
+  /* zone timer pill: directly under the minimap (top 58 + 96 tall),
+     right-aligned with it. Compact type so the pill stays right of the
+     volume pop-up (see #volpop). */
+  #zonepill { top: calc(162px + env(safe-area-inset-top)); left: auto; right: calc(8px + env(safe-area-inset-right)); transform: none; padding: 5px 10px; gap: 6px; }
+  #zonepill b { font-size: 16px; } #zonepill #zdist { font-size: 13px; } #zonepill .ztri { font-size: 15px; }
+  /* side icon column: one horizontal row of small icons left of the
+     minimap, just below the top bar (top 94 clears the ~77px clock panel
+     by 9px). The row ends 8px left of the minimap, so it touches neither
+     the minimap nor the clock. */
+  #sidecol { top: calc(94px + env(safe-area-inset-top)); right: calc(112px + env(safe-area-inset-right)); bottom: auto; left: auto; }
+  #sidecol button.icon { width: 32px; height: 32px; font-size: 16px; }
+  /* volume pop-up: opens below the icon row, shifted left so its right edge
+     stays clear of the zone pill (left edge ≈673px at 844px wide). */
+  #volpop { top: calc(100% + 8px); bottom: auto; left: -24px; }
+  #volpop input[type=range] { width: 130px; }
   /* exit: below the one-row top bar, clear of the status bars (top 105px). */
   #bexit { top: calc(66px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); min-height: 32px; }
   #lockhint { display: none !important; }
@@ -314,20 +351,32 @@ tr.me td { font-weight: 700; color: var(--gold); }
   /* portrait phones: the top bar wraps to two rows (role + clock, then the
      teams pill), so the minimap and status bars sit below it; the
      bottom hint is hidden here because it would sit under the action
-     cluster. The joystick ring stays left of the 2-column cluster. */
+     cluster. The joystick ring stays left of the 3-button cluster row. */
+  #topbar { flex-wrap: wrap; }
   #tjoy { left: 94px; }
-  /* zone timer pill: centred below the two-row top bar, clear of the exit
-     button (top 110px, left) and the status bars / minimap (top 155px). */
-  #zonepill { top: calc(112px + env(safe-area-inset-top)); }
+  /* zone timer pill: directly under the minimap (top 155 + 116 tall),
+     right-aligned with it. */
+  #zonepill { top: calc(279px + env(safe-area-inset-top)); }
+  /* side icon row: below the zone pill, right-aligned under the minimap —
+     there is no room left of the minimap in portrait (bars on the left,
+     minimap on the right). The volume pop-up opens below the row. */
+  #sidecol { top: calc(321px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); }
+  #volpop { left: 0; }
   /* exit: below the two-row top bar, clear of the status bars (top 155px). */
   #bexit { top: calc(110px + env(safe-area-inset-top)); }
   #mini { top: calc(155px + env(safe-area-inset-top)); width: 116px; height: 116px; }
   #bars { top: calc(155px + env(safe-area-inset-top)); }
-  #spec { left: calc(8px + env(safe-area-inset-left)); top: calc(236px + env(safe-area-inset-top)); transform: none; }
+  /* spectator pill: capped at 200px with ellipsis so it can never reach
+     the zone pill on the right (which starts around x=219). */
+  #spec { left: calc(8px + env(safe-area-inset-left)); top: calc(256px + env(safe-area-inset-top)); transform: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #center { top: 44%; }
-  #feed { bottom: 244px; }
+  /* feed: centred again in portrait (it is right-aligned in landscape). */
+  #feed { bottom: 244px; right: 50%; transform: translateX(50%); justify-items: center; max-width: 70vw; max-height: 132px; }
   #loading { bottom: 196px; }
   .thint { display: none; }
+  /* action cluster: three smaller buttons in a row, clear of the joystick. */
+  .tbtns button { width: 56px; height: 56px; font-size: 13px; }
+  #tjump { width: 64px; height: 64px; }
 }
 
 @media (prefers-reduced-motion: reduce) { #feed div { animation: none; } #vignette, #outside { transition: none; } #bmic.speaking, #zonepill.shrinking .ztri { animation: none; } }

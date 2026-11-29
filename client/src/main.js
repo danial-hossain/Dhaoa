@@ -73,10 +73,10 @@ function ensureMusic() {
 document.addEventListener('pointerdown', ensureMusic);
 document.addEventListener('keydown', ensureMusic);
 function updateMuteUI() {
-  const t = store.get('dhaoa.muted') === '1' ? 'সাউন্ড: বন্ধ' : 'সাউন্ড: চালু';
-  const a = $('bmute'), b = $('bmute2');
-  if (a) a.textContent = t;
-  if (b) b.textContent = t;
+  const m = store.get('dhaoa.muted') === '1';
+  const a = $('bmute'); if (a) a.textContent = m ? 'সাউন্ড: বন্ধ' : 'সাউন্ড: চালু';
+  // the HUD button is an icon now (it lives in the side column): 🔊/🔇
+  const b = $('bmute2'); if (b) { b.textContent = m ? '🔇' : '🔊'; b.setAttribute('aria-label', m ? 'সাউন্ড বন্ধ' : 'সাউন্ড চালু'); }
 }
 function toggleMute() {
   const m = store.get('dhaoa.muted') !== '1';
@@ -93,9 +93,10 @@ updateMuteUI();
 
 // ---- music volume (music bus only; heartbeat/cues/voice/steps unaffected)
 // 0–100 in localStorage as dhaoa.musicVol, default 100 (= the original
-// loudness). Both sliders (lobby footer + HUD teams pill) write the same
-// value and stay in sync; the HUD slider hides behind the ♪ button so the
-// top bar never grows. 0% = music silent, everything else still audible.
+// loudness). Both sliders (lobby footer + side icon column) write the same
+// value and stay in sync; the HUD slider hides in the volume pop-up below
+// the icon row, so it can never cover the minimap. 0% = music silent,
+// everything else still audible.
 function readMusicVol() {
   const v = parseInt(store.get('dhaoa.musicVol') || '100', 10);
   return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 100;
@@ -205,8 +206,8 @@ async function setPTT(on) {
 addEventListener('keydown', e => { if (e.code === 'KeyT' && G.match && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) setPTT(true); });
 addEventListener('keyup', e => { if (e.code === 'KeyT') setPTT(false); });
 
-// ---- others' voices: how loud nearby players sound (speaker icon + slider)
-// Tap the 🔊 icon = stop/start hearing other players (persisted as
+// ---- others' voices: how loud nearby players sound (👥 icon + slider)
+// Tap the 👥 icon = stop/start hearing other players (persisted as
 // dhaoa.othersMuted) and show the volume slider, like the music ♪ control;
 // the slider sets their loudness (0% = silent, same as muted) and is
 // persisted as dhaoa.voiceVol. Only remote voices go through this gain —
@@ -219,7 +220,7 @@ function readVoiceVol() {
 function updateVoiceUI() {
   const b = $('bvoice'); if (!b) return;
   const audible = !voice.othersMuted && voice.othersVol > 0;
-  b.textContent = audible ? '🔊' : '🔇';
+  // the glyph is fixed 👥 (other players); the dimmed state shows "off"
   b.classList.toggle('off', !audible);
   b.setAttribute('aria-label', audible ? 'অন্যদের কথা শোনা যাচ্ছে' : 'অন্যদের কথা বন্ধ');
 }
@@ -350,6 +351,10 @@ function toggleBig(v) {
   if (v) { document.exitPointerLock && document.exitPointerLock(); drawBig(); }
 }
 $('bmapclose').onclick = () => toggleBig(false);
+// the 🗺 map button lives in the side icon column now (not in the touch
+// cluster), so on desktop — where TouchControls is never built — it needs
+// its own click binding; on touch the tap() binding in touch.js handles it.
+if (!TOUCH) { const tm = $('tmap'); if (tm) tm.onclick = () => toggleBig(!bigOpen); }
 // tap the map to close it (ignore the tap that opened it)
 $('bc').addEventListener('click', () => { if (TOUCH && performance.now() - bigOpenedAt > 450) toggleBig(false); });
 addEventListener('keydown', e => { if (e.code === 'KeyM' && G.match && !(e.target && e.target.tagName === 'INPUT')) toggleBig(!bigOpen); });
