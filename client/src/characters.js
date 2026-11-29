@@ -13,7 +13,7 @@ import {
   LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { paintBody, paintVariant, buildHead, buildHips, buildTorso, BoneFollower, TEXAVG } from './look.js';
+import { paintBody, paintVariant, buildHead, buildHips, buildTorso, BoneFollower, measureHead, TEXAVG } from './look.js';
 
 // Per-vertex albedo texel tables (see look.js paintRegions): the baked
 // textures carry strong colours that plain vertex paint cannot override,
@@ -345,14 +345,15 @@ export class CharacterLib {
       body.computeWorldMatrix(true);
       for (const n of body.getChildTransformNodes(false)) n.computeWorldMatrix(true);
       const dist = (a, b) => (a && b ? Vector3.Distance(a.getAbsolutePosition(), b.getAbsolutePosition()) : 0);
-      // head height: from the Head bone up to the top of the model (feet at +0.1, height = def.height)
-      const H = Math.max(0.15, (def.height + 0.1) - (head ? head.getAbsolutePosition().y : def.height - 0.1)) || 0.2;
       const legLen = (dist(bones.lUp, bones.lLeg) + dist(bones.lLeg, bones.lFoot)) || 0.85;
       const hipW = dist(bones.lUp, bones.rUp) || 0.18;
       const fh = new BoneFollower(this.scene, head, holder), fp = new BoneFollower(this.scene, hips, holder);
       const spine1 = find('Spine1') || find('Spine');
       const fs = new BoneFollower(this.scene, spine1, holder);
-      buildHead(this.scene, fh.node, look, H);
+      // head scale measured from the model's own face (round 3): the old
+      // single H = def.height + 0.1 - headY, divided by 0.21, inflated the
+      // hair 43% (Michelle) to 116% (Jimmy) in width.
+      buildHead(this.scene, fh.node, look, measureHead(meshes, inst.skeletons[0]));
       buildHips(this.scene, fp.node, look, legLen, hipW);
       // the upper garment is a fitted shell on the spine (see buildTorso):
       // it covers the torso, so a panjabi / kameez reads as one garment

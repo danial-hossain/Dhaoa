@@ -4,7 +4,7 @@ import { PlayerAvatar, burst } from './avatars.js';
 import { CharacterLib, CharacterInstance } from './characters.js';
 import { TouchControls, isTouch } from './touch.js';
 import { Creator, describeLook } from './creator.js';
-import { randomLook, sanitizeLook } from './lookdata.js';
+import { randomLook, sanitizeLook, defaultLook } from './lookdata.js';
 import { ZoneView } from './zone.js';
 import { Sound } from './audio.js';
 import { VoiceChat } from './voice.js';
@@ -277,7 +277,7 @@ $('bexityes').onclick = () => {
 let CHARS = [];
 // the player's own custom look (character creator), remembered in this browser
 let myLook = (() => { try { return sanitizeLook(JSON.parse(localStorage.getItem('dhaoa.look'))); } catch { return null; } })();
-if (!myLook) { myLook = randomLook(); try { localStorage.setItem('dhaoa.look', JSON.stringify(myLook)); } catch {} }
+if (!myLook) { myLook = defaultLook(); try { localStorage.setItem('dhaoa.look', JSON.stringify(myLook)); } catch {} }
 const mirpur = { x: (90.3687 - OV.origin[0]) * OV.kx, z: (23.8069 - OV.origin[1]) * OV.ky };
 
 const G = {

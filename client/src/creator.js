@@ -2,7 +2,7 @@
 // (its own small Babylon engine, drag to turn) on the other. Saves the look and hands it back.
 import { Engine, Scene, ArcRotateCamera, HemisphericLight, DirectionalLight, Vector3, Color3, Color4, MeshBuilder, StandardMaterial, CubeTexture } from '@babylonjs/core';
 import { CharacterLib } from './characters.js';
-import { OPTIONS, randomLook, sanitizeLook } from './lookdata.js';
+import { OPTIONS, randomLook, defaultLook, sanitizeLook } from './lookdata.js';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -12,7 +12,7 @@ export class Creator {
     this.el = document.getElementById('creator');
     this.optsEl = document.getElementById('cropts');
     this.canvas = document.getElementById('crc');
-    this.look = randomLook();
+    this.look = defaultLook();
     this.engine = null;
     document.getElementById('crrnd').onclick = () => { this.look = randomLook(); this.#render(); this.#rebuild(); };
     document.getElementById('crcancel').onclick = () => this.close();
@@ -21,7 +21,7 @@ export class Creator {
       const b = e.target.closest('[data-k]'); if (!b) return;
       const k = b.dataset.k, v = Number(b.dataset.v);
       this.look[k] = v;
-      if (k === 'g') { this.look.hair = 0; if (v === 1) { this.look.beard = 0; this.look.hat = 0; } }
+      if (k === 'g') { this.look.hair = 0; if (v === 1) { this.look.beard = 0; this.look.hat = 0; } else if (this.look.bot >= OPTIONS.bot.m.length) this.look.bot = 1; }
       this.#render(); this.#rebuild();
     });
     addEventListener('keydown', e => { if (e.key === 'Escape' && !this.el.hidden) this.close(); });
@@ -48,7 +48,7 @@ export class Creator {
   }
 
   open(look) {
-    this.look = { ...(sanitizeLook(look) || randomLook()) };
+    this.look = { ...(sanitizeLook(look) || defaultLook()) };
     this.el.hidden = false;
     this.#render();
     this.#ensureEngine();

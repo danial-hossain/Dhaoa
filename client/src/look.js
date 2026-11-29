@@ -6,7 +6,7 @@
 // textured face — no primitive doll-eyes are pasted on top of it any more.
 // The look is a small object of option indices, validated on the server
 // and sent to every player.
-import { MeshBuilder, StandardMaterial, Color3, TransformNode, Vector3, Matrix, Quaternion, VertexBuffer, Mesh } from '@babylonjs/core';
+import { MeshBuilder, StandardMaterial, Color3, TransformNode, Vector3, Matrix, Quaternion, VertexBuffer, VertexData, Mesh } from '@babylonjs/core';
 
 import { OPTIONS } from './lookdata.js';
 export { OPTIONS, randomLook, sanitizeLook } from './lookdata.js';
@@ -23,6 +23,12 @@ const TEXAVG = {
   jimmy: { head: [0.82, 0.66, 0.54], hand: [1.00, 0.79, 0.55], forearm: [0.83, 0.66, 0.46], upperarm: [1.00, 0.79, 0.54], torso: [1.00, 0.79, 0.54], hips: [0.83, 0.66, 0.47], thigh: [0.52, 0.44, 0.33], shin: [0.76, 0.61, 0.44], foot: [0.62, 0.62, 0.62] },
 };
 export { TEXAVG };
+// Real-eye targets (round 3): the baked face textures carry no white
+// sclera — the whole eye socket is dark brown — so the paint must draw the
+// eye. Sclera near-white, iris dark brown; neutralization makes the render
+// equal these targets.
+const EYE_SCLERA = new Color3(0.96, 0.96, 0.93);
+const EYE_IRIS = new Color3(0.12, 0.08, 0.06);
 function region(name) {
   const n = name.replace(/^.*:/, '');
   if (/Head|Neck|Eye/.test(n)) return 'head';
@@ -122,11 +128,93 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
         if (en) fz = ez / en >= 0 ? 1 : -1;
       }
     }
+    // Face envelope + own-hair collapse (round 3): the base models carry
+    // their own hair as geometry — a wide afro-like mass that sticks out
+    // ~0.15 m past the skull on both sides and cannot be fixed by paint.
+    // Measure the real face (front skin in the face band) and pull every
+    // hair-classified vertex back onto an ellipsoid just outside the skull,
+    // so the hair hugs the head and the added cap / styles shape it.
+    // faceHW / faceDepth are also used by the paint loop's side-hair rule.
+    let faceHW = 0, faceDepth = 0, eyeCX = 0, eyeCY = 0.032, eyeCN = 0;
+    if (hasTexel && colors.hair && hn) {
+      for (let i = 0; i < n; i++) {
+        let best = 0, bw = -1;
+        for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
+        if (names[best] !== 'head' || !pos) continue;
+        const dx = pos[i * 3] - hx, dy = pos[i * 3 + 1] - hy, dz = (pos[i * 3 + 2] - hz) * fz;
+        if (dz > 0.02 && dy > -0.06 && dy < 0.06) {
+          const ax = Math.abs(dx);
+          if (ax > faceHW) faceHW = ax;
+          if (dz > faceDepth) faceDepth = dz;
+        }
+        // eye centre, measured from the data: the baked eye socket is the
+        // dark-brown texels in the eye band. The old hardcoded centre
+        // (dy 0.032) missed the real eyes (dy 0.022), so the iris disc
+        // never fired and the whole band neutralized to skin = orange lenses.
+        if (dz > 0 && dy > 0.005 && dy < 0.06) {
+          const ax = Math.abs(dx);
+          if (ax > 0.005 && ax < 0.06) {
+            const tr = tv[i * 3] / 255, tg = tv[i * 3 + 1] / 255, tb = tv[i * 3 + 2] / 255;
+            const lum = 0.3 * tr + 0.5 * tg + 0.2 * tb;
+            if (lum < 0.45 && tr > tg && tg > tb) { eyeCX += ax; eyeCY += dy; eyeCN++; } // dark brown socket (warm is too strict: eye texels have r-g 0.08-0.14)
+          }
+        }
+      }
+      if (!faceHW) faceHW = 0.085;
+      if (!faceDepth) faceDepth = 0.13;
+      if (eyeCN) { eyeCX /= eyeCN; eyeCY /= eyeCN; }
+      else { eyeCX = faceHW * 0.32; eyeCY = 0.032; }
+      const rx = faceHW + 0.012, ry = (faceHW + faceDepth) / 2 + 0.02, rz = faceDepth + 0.012;
+      let collapsed = 0;
+      for (let i = 0; i < n; i++) {
+        let best = 0, bw = -1;
+        for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
+        if (names[best] !== 'head' || !pos) continue;
+        const tr = tv[i * 3] / 255, tg = tv[i * 3 + 1] / 255, tb = tv[i * 3 + 2] / 255;
+        const lum = 0.3 * tr + 0.5 * tg + 0.2 * tb;
+        const warm = tr - tg > 0.2 && tg - tb > 0.1;
+        const dx = pos[i * 3] - hx, dy = pos[i * 3 + 1] - hy, dz = (pos[i * 3 + 2] - hz) * fz;
+        const back = dz < -0.005, top = dy > 0.07, side = Math.abs(dx) > faceHW + 0.008;
+        if ((lum < 0.35 || warm) && (back || top || side)) {
+          const nx = dx / rx, ny = dy / ry, nz = dz / rz;
+          const q = Math.sqrt(nx * nx + ny * ny + nz * nz);
+          if (q > 1) {
+            const s = 1 / q;
+            pos[i * 3] = hx + dx * s;
+            pos[i * 3 + 1] = hy + dy * s;
+            pos[i * 3 + 2] = hz + (pos[i * 3 + 2] - hz) * s;
+            collapsed++;
+          }
+        }
+      }
+      if (collapsed) m.setVerticesData(VertexBuffer.PositionKind, pos);
+    }
+    // PUBG default splits (round 3): a vest leaves the midriff bare and
+    // shorts leave the lower thigh bare. Split by height within the region
+    // so only the covered part takes the cloth colour — the rest is skin.
+    // (Measured per model from the vertex heights, so it adapts to both bases.)
+    let torsoSplitY = Infinity, thighSplitY = -Infinity;
+    if ((colors.vest || colors.shorts) && pos) {
+      let tMin = Infinity, tMax = -Infinity, thMin = Infinity, thMax = -Infinity;
+      for (let i = 0; i < n; i++) {
+        let best = 0, bw = -1;
+        for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
+        const y = pos[i * 3 + 1];
+        if (names[best] === 'torso') { if (y < tMin) tMin = y; if (y > tMax) tMax = y; }
+        else if (names[best] === 'thigh') { if (y < thMin) thMin = y; if (y > thMax) thMax = y; }
+      }
+      if (colors.vest && tMax > tMin) torsoSplitY = tMin + 0.5 * (tMax - tMin);
+      if (colors.shorts && thMax > thMin) thighSplitY = thMax - 0.4 * (thMax - thMin);
+    }
     for (let i = 0; i < n; i++) {
       let best = 0, bw = -1;
       for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
       const reg = names[best];
       let c = colors[reg] || colors.torso;
+      // vest: the midriff below the split is bare skin, not cloth
+      if (colors.vest && reg === 'torso' && pos && pos[i * 3 + 1] < torsoSplitY) c = colors.head;
+      // shorts: the lower thigh below the split is bare skin
+      if (colors.shorts && reg === 'thigh' && pos && pos[i * 3 + 1] < thighSplitY) c = colors.head;
       let floor = c === colors.head ? 0.08 : 0.30; // skin renders true; cloth keeps the 0.30 guard
       let raw = false; // vertex colour stays 1: the texel renders as-is
       if (hasTexel) {
@@ -141,8 +229,21 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
           // so the hair rule's "top" test would otherwise catch it and
           // paint the brows the hair colour (under a hijab, the hijab colour).
           const inBrow = dy > 0.05 && dy < 0.09 && ax > 0.01 && ax < 0.06 && dz > 0;
-          if (inBrow && (warm || lum < 0.35)) { c = colors.brow || colors.hair; floor = 0.15; } // brow band
-          else if ((lum < 0.35 || warm) && (back || top) && !inBrow) { c = colors.hair; floor = 0.15; } // the model's own hair
+          // real eyes (round 3): the baked texture has no white sclera —
+          // the whole eye socket is dark brown, so neutralizing it to skin
+          // erases the eyes and the live render reads them as orange
+          // lenses. Paint the eye socket as an eye instead: a dark iris disc
+          // in the middle of each eye, white sclera around it. The centre
+          // is measured from the socket texels (see the pre-pass), and only
+          // socket texels are painted — the skin around the eyes stays skin,
+          // so no white/orange rectangle forms.
+          const inSocket = (lum < 0.45 && tr > tg && tg > tb) && dz > 0 && dy > 0.005 && dy < 0.06 && ax > 0.005 && ax < 0.06;
+          if (inSocket) {
+            const ex = (ax - eyeCX) / 0.02, ey = (dy - eyeCY) / 0.02;
+            const ed = Math.sqrt(ex * ex + ey * ey);
+            c = ed < 0.55 ? EYE_IRIS : EYE_SCLERA; floor = 0.08;
+          } else if (inBrow && (warm || lum < 0.35)) { c = colors.brow || colors.hair; floor = 0.15; } // brow band
+          else if ((lum < 0.35 || warm) && (back || top || (faceHW && ax > faceHW + 0.008)) && !inBrow) { c = colors.hair; floor = 0.15; } // the model's own hair
           else if (tr > 0.85 && tg > 0.85 && tb > 0.85) raw = true; // sclera / teeth stay white
           else if (lum < 0.09) raw = true; // pupils, liner, lashes, mouth interior stay dark
           else if (dy > -0.05 && dy < -0.005 && ax < 0.04 && lum > 0.45 && lum < 0.75 && tr - tg < 0.25 && tg - tb < 0.12) { c = colors.lips || colors.head; floor = 0.15; } // lips: pale pink, not yellow skin
@@ -187,10 +288,11 @@ export function paintBody(meshes, skeleton, look, texLevel = 1, tex = null) {
   // hair colour — they show through the face opening.
   const hairPaint = f && look.hair === 5 ? C(OPTIONS.cloth[(look.tc + 3) % OPTIONS.cloth.length]) : hair;
   const sleeveLong = f ? look.top !== 1 && look.top !== 3 : look.top === 1 || look.top === 2;
-  const sleeveless = !f && look.top === 3;
-  const shorts = !f && look.bot === 1;
-  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe, hair: hairPaint, brow: hair, lips: C('#b0524a') };
-  if (f && look.bot >= 2) bare.shin = skin; // skirts: bare legs under the skirt mesh
+  const sleeveless = look.top === 3; // vest / tank (top 3) is sleeveless for both genders
+  const vest = look.top === 3; // small top: the midriff below it renders as skin
+  const shorts = (!f && look.bot === 1) || (f && look.bot === 4); // half-pants / shorts: bare shin
+  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe, hair: hairPaint, brow: hair, lips: C('#b0524a'), vest, shorts };
+  if (f && look.bot >= 2 && look.bot !== 4) bare.shin = skin; // skirts: bare legs under the skirt mesh
   paintRegions(meshes, skeleton, bare, texLevel, tex);
 }
 
@@ -203,6 +305,59 @@ export function paintBody(meshes, skeleton, look, texLevel = 1, tex = null) {
 export function paintVariant(meshes, skeleton, def, texLevel = 1, tex = null) {
   const skin = C(def.skin || '#c98f63'), top = C(def.top || '#f4f2ec'), bot = C(def.bot || '#1b1d22'), shoe = C(def.shoe || '#141414');
   paintRegions(meshes, skeleton, { head: skin, hand: skin, forearm: skin, upperarm: skin, torso: top, hips: bot, thigh: bot, shin: bot, foot: shoe, hair: new Color3(0.16, 0.11, 0.07), brow: new Color3(0.16, 0.11, 0.07), lips: C('#b0524a') }, texLevel, tex);
+}
+
+// Measure the model's own face (bind-pose mesh units) so the head
+// accessories scale to the model's head instead of the X Bot reference.
+// Returns {x, y, z} — the anisotropic head scale for buildHead. The face
+// band is the front of the head below the brow: its half-width and depth
+// give kx/kz, and ky is their mean (the head scales roughly uniformly).
+// The face scale (look.face) is a bone scale, not vertex data, so this
+// reads the unscaled head and the follower follows the face shape.
+export function measureHead(meshes, skeleton) {
+  const names = skeleton.bones.map(b => region(b.name));
+  let mesh = null;
+  for (const m of meshes) { if (m.skeleton) { mesh = m; break; } }
+  if (!mesh) return { x: 1, y: 1, z: 1 };
+  const idx = mesh.getVerticesData(VertexBuffer.MatricesIndicesKind);
+  const w = mesh.getVerticesData(VertexBuffer.MatricesWeightsKind);
+  const pos = mesh.getVerticesData(VertexBuffer.PositionKind);
+  if (!idx || !w || !pos) return { x: 1, y: 1, z: 1 };
+  const n = mesh.getTotalVertices();
+  let hx = 0, hy = 0, hz = 0, hn = 0;
+  for (let i = 0; i < n; i++) {
+    let best = 0, bw = -1;
+    for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
+    if (names[best] === 'head') { hx += pos[i * 3]; hy += pos[i * 3 + 1]; hz += pos[i * 3 + 2]; hn++; }
+  }
+  if (!hn) return { x: 1, y: 1, z: 1 };
+  hx /= hn; hy /= hn; hz /= hn;
+  let ez = 0, en = 0;
+  for (let i = 0; i < n; i++) {
+    let best = 0, bw = -1;
+    for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
+    if (names[best] !== 'head') continue;
+    const y = pos[i * 3 + 1] - hy, ax = Math.abs(pos[i * 3] - hx);
+    if (y > 0.015 && y < 0.05 && ax > 0.01 && ax < 0.05) { ez += pos[i * 3 + 2] - hz; en++; }
+  }
+  const fz = en && ez / en < 0 ? -1 : 1;
+  let faceHW = 0, faceDepth = 0;
+  for (let i = 0; i < n; i++) {
+    let best = 0, bw = -1;
+    for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
+    if (names[best] !== 'head') continue;
+    const dx = pos[i * 3] - hx, dy = pos[i * 3 + 1] - hy, dz = (pos[i * 3 + 2] - hz) * fz;
+    if (dz > 0.02 && dy > -0.06 && dy < 0.06) {
+      const ax = Math.abs(dx);
+      if (ax > faceHW) faceHW = ax;
+      if (dz > faceDepth) faceDepth = dz;
+    }
+  }
+  if (!faceHW) faceHW = 0.085;
+  if (!faceDepth) faceDepth = 0.13;
+  const kx = Math.max(0.7, Math.min(2.5, faceHW / 0.085));
+  const kz = Math.max(0.7, Math.min(2.5, faceDepth / 0.13));
+  return { x: kx, y: (kx + kz) / 2, z: kz };
 }
 
 // ---- accessories ----
@@ -222,20 +377,37 @@ function box(scene, parent, size, pos, col, rot, spec = 0.32) {
   const b = MeshBuilder.CreateBox('b', { width: size.x, height: size.y, depth: size.z }, scene);
   b.parent = parent; b.position.copyFrom(pos); if (rot) b.rotation.copyFrom(rot); b.material = mat(scene, col, 0.85, spec); b.isPickable = false; return b;
 }
-function tube(scene, parent, rTop, rBot, h, y, col) {
+function tube(scene, parent, rTop, rBot, h, y, col, zScale = 1) {
   const t = MeshBuilder.CreateCylinder('t', { diameterTop: rTop * 2, diameterBottom: rBot * 2, height: h, tessellation: 28, cap: Mesh.NO_CAP }, scene);
-  t.parent = parent; t.position.y = y - h / 2; t.material = mat(scene, col); t.isPickable = false; return t;
+  t.parent = parent; t.position.y = y - h / 2; if (zScale !== 1) t.scaling.z = zScale;
+  t.material = mat(scene, col); t.isPickable = false; return t;
 }
 const V = (x, y, z) => new Vector3(x, y, z);
 
 // head frame: origin at the Head bone, +Y up, +Z forward, metres. Numbers below were measured
-// from the X Bot head (top +0.20, chin -0.055, face plane +0.13 forward, half width 0.085) and
-// scale with the head height H.
-export function buildHead(scene, frame, look, H) {
+// from the X Bot head (top +0.20, chin -0.055, face plane +0.13 forward, half width 0.085).
+// hs is the ANISOTROPIC head scale {x, y, z} measured from the model's own
+// face (see measureHead in characters.js): the old single k = H/0.21
+// inflated every style by 43% (Michelle) to 116% (Jimmy) in WIDTH, which
+// is why the cap was a balloon and the side masses floated beside the head.
+// The model's own hair is now collapsed onto the skull by paintRegions, so
+// the side masses that used to "join" it to the cap are gone — they were
+// the long black oval drops hanging to the shoulders.
+export function buildHead(scene, frame, look, hs) {
   const skin = C(OPTIONS.skin[look.skin]), hair = C(OPTIONS.hc[look.hc]);
-  const k = H / 0.21, P = (x, y, z) => V(x * k, y * k, z * k), S = (x, y, z) => V(x * k, y * k, z * k);
+  const ky = (hs && typeof hs === 'object' ? hs.y : hs / 0.21) || 1;
+  const kx = (hs && typeof hs === 'object' && hs.x) || ky;
+  const kz = (hs && typeof hs === 'object' && hs.z) || ky;
+  const kh = (kx + kz) / 2;
+  const P = (x, y, z) => V(x * kx, y * ky, z * kz), S = (x, y, z) => V(x * kx, y * ky, z * kz);
   const f = look.g === 1;
-  const ball = (d, pos, scale, col, opts) => sphere(scene, frame, d * k, pos, scale, col, opts);
+  // a ball's diameter scales with the head height; its shape then scales
+  // with the head width/depth, so a cap stays an ellipsoid that hugs the
+  // skull instead of a ball 43% too wide.
+  const ball = (d, pos, scale, col, opts) => {
+    const sc = scale ? V(scale.x * kx / ky, scale.y, scale.z * kz / ky) : V(kx / ky, 1, kz / ky);
+    return sphere(scene, frame, d * ky, pos, sc, col, opts);
+  };
   // No primitive eyes / brows / nose / lips are added any more: the base
   // models have their own textured faces (Michelle's real eyes, Jimmy's
   // painted face), and pasted-on spheres on top of that read as a doll.
@@ -243,18 +415,12 @@ export function buildHead(scene, frame, look, H) {
 
   // hair: a cap over the skull, tilted back so the forehead shows
   const cap = (scale = 1, slice = 0.55, tilt = -0.4) => ball(0.29 * scale, P(0, 0.086, -0.004), V(0.76, 0.9, 0.93), hair, { slice, rot: V(tilt, 0, 0), seg: 22, spec: 0.32 });
-  // side masses: the model's own hair sticks out as round lobes at the
-  // sides of the head (they are painted the hair colour, but their shape
-  // matches no style). A flattened mass on each side joins them to the
-  // cap, so the hair reads as one continuous style instead of a cap plus
-  // two stray puffs. The long-open and bob styles already have side pieces.
-  const sideMass = () => { for (const sx of [-1, 1]) ball(0.09, P(sx * 0.088, 0.0, -0.02), V(0.7, 1.4, 0.9), hair, { seg: 8, spec: 0.32 }); };
   if (!f) {
     switch (look.hair) {
       case 0: cap(); break;
       case 1: cap(); box(scene, frame, S(0.11, 0.022, 0.05), P(0.02, 0.17, 0.085), hair, V(0.35, 0, 0.22)); break;
       case 2: cap(0.97, 0.55, -0.5); break;
-      case 3: cap(1.02); for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; ball(0.05, P(Math.cos(a) * 0.075, 0.17 + (i % 2) * 0.012, Math.sin(a) * 0.08 - 0.01), null, hair, { seg: 6, spec: 0.32 }); } break;
+      case 3: cap(1.06, 0.55, -0.45); break; // curly: a fuller cap, NO separate balls — the 14-ball ring read as a bunch of grapes / a cactus on top of the head and the user asked for it to be removed ("etare sorao"). A clean cap is the only safe curly look with this rig.
       case 4: cap(1.03); box(scene, frame, S(0.16, 0.17, 0.035), P(0, 0.05, -0.085), hair); break;
       default: break; // bald
     }
@@ -268,20 +434,20 @@ export function buildHead(scene, frame, look, H) {
   } else {
     switch (look.hair) {
       case 0: cap(1.04); box(scene, frame, S(0.18, 0.3, 0.04), P(0, 0.0, -0.08), hair); for (const sx of [-1, 1]) box(scene, frame, S(0.03, 0.2, 0.08), P(sx * 0.085, 0.04, -0.02), hair); break;
-      case 1: cap(1.02); ball(0.07, P(0, 0.05, -0.12), V(0.8, 2.4, 0.8), hair, { seg: 8, spec: 0.32 }); sideMass(); break;
-      case 2: cap(1.02); ball(0.09, P(0, 0.16, -0.09), null, hair, { seg: 10, spec: 0.32 }); sideMass(); break;
+      case 1: cap(1.02); ball(0.07, P(0, 0.05, -0.12), V(0.8, 2.4, 0.8), hair, { seg: 8, spec: 0.32 }); break;
+      case 2: cap(1.02); ball(0.09, P(0, 0.16, -0.09), null, hair, { seg: 10, spec: 0.32 }); break;
       case 3: cap(1.04); // bob: flat back volume hugging the skull + side strands framing the face (was one giant ball)
         ball(0.21, P(0, 0.03, -0.05), V(0.85, 0.8, 0.95), hair, { slice: 0.7, rot: V(-0.25, 0, 0), seg: 16, spec: 0.32 });
         for (const sx of [-1, 1]) ball(0.085, P(sx * 0.085, -0.03, -0.01), V(0.7, 1.5, 0.9), hair, { seg: 8, spec: 0.32 });
         break;
-      case 4: cap(1.02); for (let i = 0; i < 6; i++) ball(0.05 - i * 0.004, P(0, 0.05 - i * 0.05, -0.1 - i * 0.004), V(1, 1.3, 0.9), hair, { seg: 8, spec: 0.32 }); sideMass(); break;
+      case 4: cap(1.02); for (let i = 0; i < 6; i++) ball(0.05 - i * 0.004, P(0, 0.05 - i * 0.05, -0.1 - i * 0.004), V(1, 1.3, 0.9), hair, { seg: 8, spec: 0.32 }); break;
       default: { // hijab: covers head, ears and neck, opening for the face; a lathed drape over the shoulders (was a stiff cone)
         const hc = C(OPTIONS.cloth[(look.tc + 3) % OPTIONS.cloth.length]);
         // the sphere's missing bottom cap is turned to face forward: that is the face opening
         ball(0.29, P(0, 0.07, 0.01), V(0.85, 0.95, 0.95), hc, { slice: 0.8, rot: V(-Math.PI / 2, 0, 0), seg: 24 });
         // drape: narrow at the chin, easing out over the shoulders — a
-        // veil, not a cone. Profile in the head frame (metres, k-scaled).
-        garment(scene, frame, [[-0.02 * k, 0.10 * k], [-0.10 * k, 0.13 * k], [-0.18 * k, 0.17 * k], [-0.25 * k, 0.21 * k]], hc);
+        // veil, not a cone. Profile in the head frame (y by ky, radius by kh).
+        garment(scene, frame, [[-0.02 * ky, 0.10 * kh], [-0.10 * ky, 0.13 * kh], [-0.18 * ky, 0.17 * kh], [-0.25 * ky, 0.21 * kh]], hc);
       }
     }
   }
@@ -295,28 +461,55 @@ export function buildHead(scene, frame, look, H) {
   if (!f && look.hat === 1) {
     const hc = C(OPTIONS.cloth[(look.tc + 5) % OPTIONS.cloth.length]);
     ball(0.305, P(0, 0.092, -0.004), V(0.76, 0.84, 0.93), hc, { slice: 0.5, seg: 22 });
-    const brim = MeshBuilder.CreateCylinder('brim', { diameter: 0.15 * k, height: 0.008 * k, tessellation: 20 }, scene);
+    const brim = MeshBuilder.CreateCylinder('brim', { diameter: 0.15 * kh, height: 0.008 * ky, tessellation: 20 }, scene);
     brim.parent = frame; brim.position.copyFrom(P(0, 0.15, 0.12)); brim.scaling.z = 0.75; brim.rotation.x = 0.15; brim.material = mat(scene, hc); brim.isPickable = false;
   }
   if (!f && look.hat === 2) {
-    const tupi = MeshBuilder.CreateCylinder('tupi', { diameterTop: 0.17 * k, diameterBottom: 0.185 * k, height: 0.05 * k, tessellation: 24 }, scene);
+    const tupi = MeshBuilder.CreateCylinder('tupi', { diameterTop: 0.17 * kh, diameterBottom: 0.185 * kh, height: 0.05 * ky, tessellation: 24 }, scene);
     tupi.parent = frame; tupi.position.copyFrom(P(0, 0.19, 0.0)); tupi.rotation.x = -0.12; tupi.material = mat(scene, new Color3(0.96, 0.96, 0.94)); tupi.isPickable = false;
   }
 }
 
-// hips frame: origin at the Hips bone, +Y up, +Z forward. legLen = hip to ankle, hipW = hip joint spacing
-// Garments are lathed profiles, not straight cones: a real kameez / skirt
-// follows the body — close at the waist, easing out over the hip, a gentle
-// A-line to the hem — instead of a rigid bucket. The waist radius is the
-// hip joint spacing (the body's own hip extent plus a little ease); the
-// hem flares ~30% from the waist. The legs underneath are painted skin /
-// the picked bottom colour, so anything that does peek reads as leg, not
-// as the old yellow pants.
+// Garments are ELLIPTICAL tubes, not straight cones or circular lathes:
+// a real torso is an ellipse (Michelle's chest is 0.087 wide but 0.137
+// deep; her waist cinches to 0.068 x 0.089), so a circular lathe is either
+// wider than the body at the sides or lets the chest poke through front
+// and back — the "straight tube / bucket" the user sees. Profile entries
+// are [y, rx, rz, cz?] top to bottom (metres, in the follower frame);
+// rx/rz are the ring's half-width / half-depth, cz its centre offset in
+// Z (the chest sits forward of the spine). Two entries give a plain tube;
+// rx=rz gives a circle. Double-sided so the inside reads as cloth too.
 function garment(scene, parent, profile, col) {
-  // profile: [[y, radius], ...] top to bottom, y measured from the hips frame
-  const shape = profile.map(([y, r]) => new Vector3(r, y, 0));
-  const g = MeshBuilder.CreateLathe('g', { shape, tessellation: 28, cap: Mesh.NO_CAP, sideOrientation: Mesh.DOUBLESIDE }, scene);
-  g.parent = parent; g.material = mat(scene, col); g.isPickable = false; return g;
+  const SEG = 28, rings = profile.length;
+  const positions = [], uvs = [], indices = [];
+  for (let i = 0; i < rings; i++) {
+    const p = profile[i];
+    const y = p[0], rx = p[1], rz = p[2] !== undefined ? p[2] : p[1], cz = p[3] || 0;
+    for (let j = 0; j <= SEG; j++) {
+      const a = j / SEG * Math.PI * 2;
+      positions.push(Math.cos(a) * rx, y, Math.sin(a) * rz + cz);
+      uvs.push(j / SEG, rings > 1 ? i / (rings - 1) : 0);
+    }
+  }
+  for (let i = 0; i < rings - 1; i++) {
+    for (let j = 0; j < SEG; j++) {
+      const a = i * (SEG + 1) + j, b = a + SEG + 1;
+      indices.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+  }
+  const vd = new VertexData();
+  vd.positions = positions; vd.indices = indices; vd.uvs = uvs;
+  const normals = [];
+  VertexData.ComputeNormals(positions, indices, normals);
+  vd.normals = normals;
+  const g = new Mesh('g', scene);
+  vd.applyToMesh(g);
+  g.parent = parent;
+  const m = mat(scene, col);
+  m.backFaceCulling = false;
+  g.material = m;
+  g.isPickable = false;
+  return g;
 }
 
 // The upper garment: a fitted chest shell on the spine, so the torso reads
@@ -326,42 +519,91 @@ function garment(scene, parent, profile, col) {
 // The shell uses the same StandardMaterial as the lower pieces, so the
 // torso photographs the same colour as the tube — the old pale-torso
 // mismatch was the PBR body material under the creator lights, not the paint.
+// Profile is [y, rx, rz, cz] in the spine frame (Spine1 sits ~0.12 above
+// the hips): measured torso radii, not hipW multiples. Female chest
+// rx 0.087 / rz 0.137, waist rx 0.068 / rz 0.089 — a real cinch, and an
+// ellipse (Z deeper than X). The old shell used hipW multiples (0.11–0.123
+// circular) and was 55–70% wider than the waist with no cinch: the
+// straight tube. cz shifts each ring forward — the chest sticks out in
+// front of the spine, the back is nearly flat.
 export function buildTorso(scene, frame, look, hipW, k) {
   const top = C(OPTIONS.cloth[look.tc]);
-  const chestR = hipW * 0.95, waistR = hipW * 0.85;
-  const prof = [
-    [0.10 * k, chestR * 0.95], [0.02 * k, chestR], [-0.05 * k, chestR * 0.92], [-0.10 * k, waistR], [-0.18 * k, waistR * 1.08],
+  const f = look.g === 1;
+  // a vest / tank (top 3) is a SMALL top: it ends just under the bust, and
+  // the midriff below it is bare skin (see the torso split in paintRegions).
+  // Every other top runs full-length to the waist.
+  const prof = look.top === 3 ? (f ? [
+    [0.10 * k, 0.101, 0.104, 0.017],
+    [0.05 * k, 0.100, 0.120, 0.027],
+    [0.02 * k, 0.096, 0.112, 0.022],
+  ] : [
+    [0.20 * k, 0.142, 0.132, 0.02],
+    [0.15 * k, 0.152, 0.145, 0.02],
+    [0.10 * k, 0.172, 0.148, 0.02],
+    [0.05 * k, 0.175, 0.135, 0.015],
+  ]) : f ? [
+    [0.10 * k, 0.101, 0.104, 0.017],
+    [0.02 * k, 0.099, 0.120, 0.028],
+    [-0.05 * k, 0.087, 0.100, 0.013],
+    [-0.10 * k, 0.084, 0.093, 0.011],
+    [-0.18 * k, 0.092, 0.094, 0.007],
+  ] : [
+    [0.20 * k, 0.142, 0.132, 0.02],
+    [0.15 * k, 0.152, 0.145, 0.02],
+    [0.10 * k, 0.172, 0.148, 0.02],
+    [0.05 * k, 0.180, 0.130, 0.015],
+    [-0.05 * k, 0.178, 0.110, 0.01],
+    [-0.15 * k, 0.172, 0.100, 0.005],
   ];
   garment(scene, frame, prof, top);
   // collar band at the top edge, so the neckline reads as finished cloth
-  tube(scene, frame, chestR * 0.96, chestR * 0.97, 0.02 * k, 0.11 * k, mix(top, new Color3(0, 0, 0), 0.25));
+  const tr = prof[0];
+  tube(scene, frame, tr[1] * 0.97, tr[1] * 0.98, 0.02 * k, 0.11 * k, mix(top, new Color3(0, 0, 0), 0.25), tr[2] / tr[1]);
 }
 export function buildHips(scene, frame, look, legLen, hipW) {
   const top = C(OPTIONS.cloth[look.tc]), bot = C(OPTIONS.cloth[look.bc]);
-  const f = look.g === 1, waist = hipW, L = legLen;
+  const f = look.g === 1, L = legLen;
   // hem: a thin darker band at the bottom edge, so a garment reads as
   // finished cloth instead of a cut cone. tube() spans [y-h, y].
-  const hem = (r, bottomY, col) => tube(scene, frame, r * 1.01, r * 1.02, L * 0.045, bottomY + L * 0.045, mix(col, new Color3(0, 0, 0), 0.28));
+  const hem = (rx, rz, bottomY, col) => tube(scene, frame, rx * 1.01, rx * 1.02, L * 0.045, bottomY + L * 0.045, mix(col, new Color3(0, 0, 0), 0.28), rz / rx);
+  // Lower garments follow the body the same way: narrow at the waist, then
+  // a real A-line that eases out over the hips and thighs to the hem.
+  // The two legs together are wide (the idle stance spreads them), so the
+  // hem is wide — but the WAIST is the body's own waist, not hipW, which
+  // is what made the old kameez / panjabi read as a bucket. Profiles are
+  // [y, rx, rz, cz] in the hips frame; radii are the measured body extents
+  // plus a little ease (female waist rx 0.070 / rz 0.090, knee rx 0.23;
+  // male waist rx 0.17 / rz 0.13). Y is a fraction of legLen so the length
+  // follows the legs; the kameez now ends at the knee (-0.5 L) instead of
+  // mid-shin, so the salwar shows below it the way a kameez should.
+  const KAM = f ? [
+    [0.03, 0.082, 0.102, 0.01], [-0.2 * L, 0.165, 0.105, 0.005], [-0.35 * L, 0.21, 0.115, 0], [-0.5 * L, 0.25, 0.125, 0],
+  ] : [
+    [0.03, 0.182, 0.142, 0.01], [-0.2 * L, 0.24, 0.15, 0.005], [-0.35 * L, 0.28, 0.15, 0], [-0.5 * L, 0.31, 0.15, 0],
+  ];
   if ((!f && look.top === 2) || (f && look.top === 0)) { // panjabi / kameez: knee-length, fitted waist, real A-line to the hem
-    const prof = [[0.03, waist * 0.95], [-0.25 * L, waist * 1.08], [-0.5 * L, waist * 1.22], [-0.72 * L, waist * 1.38]];
-    garment(scene, frame, prof, top);
-    hem(prof[prof.length - 1][1], prof[prof.length - 1][0], top);
+    garment(scene, frame, KAM, top);
+    const h0 = KAM[KAM.length - 1];
+    hem(h0[1], h0[2], h0[0], top);
   }
   if (!f && look.bot === 2) { // lungi with a check stripe
-    const prof = [[0.03, waist * 0.95], [-0.3 * L, waist * 1.08], [-0.6 * L, waist * 1.22], [-0.92 * L, waist * 1.38]];
+    const prof = [[0.03, 0.182, 0.142, 0.01], [-0.3 * L, 0.24, 0.15, 0.005], [-0.6 * L, 0.28, 0.15, 0], [-0.92 * L, 0.32, 0.15, 0]];
     garment(scene, frame, prof, bot);
-    tube(scene, frame, waist * 1.0, waist * 1.0, L * 0.05, 0.025 * L, mix(bot, new Color3(1, 1, 1), 0.35));
-    hem(prof[prof.length - 1][1], prof[prof.length - 1][0], bot);
+    tube(scene, frame, 0.182, 0.182, L * 0.05, 0.025 * L, mix(bot, new Color3(1, 1, 1), 0.35), 0.142 / 0.182);
+    const h0 = prof[prof.length - 1];
+    hem(h0[1], h0[2], h0[0], bot);
   }
   if (f && look.bot === 2) { // skirt: knee-length A-line
-    const prof = [[0.03, waist * 1.0], [-0.2 * L, waist * 1.15], [-0.5 * L, waist * 1.35]];
+    const prof = [[0.03, 0.082, 0.102, 0.01], [-0.2 * L, 0.14, 0.11, 0.005], [-0.5 * L, 0.20, 0.12, 0]];
     garment(scene, frame, prof, bot);
-    hem(prof[prof.length - 1][1], prof[prof.length - 1][0], bot);
+    const h0 = prof[prof.length - 1];
+    hem(h0[1], h0[2], h0[0], bot);
   }
   if (f && look.bot === 3) { // long skirt: ankle-length A-line
-    const prof = [[0.03, waist * 1.0], [-0.25 * L, waist * 1.15], [-0.5 * L, waist * 1.28], [-0.8 * L, waist * 1.42], [-0.95 * L, waist * 1.48]];
+    const prof = [[0.03, 0.082, 0.102, 0.01], [-0.25 * L, 0.13, 0.11, 0.005], [-0.5 * L, 0.17, 0.12, 0], [-0.8 * L, 0.21, 0.13, 0], [-0.95 * L, 0.23, 0.13, 0]];
     garment(scene, frame, prof, bot);
-    hem(prof[prof.length - 1][1], prof[prof.length - 1][0], bot);
+    const h0 = prof[prof.length - 1];
+    hem(h0[1], h0[2], h0[0], bot);
   }
 }
 
