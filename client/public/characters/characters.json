@@ -8,7 +8,7 @@
   },
   "characters": [
     {
-      "bn": "মিশেল",
+      "bn": "\u09ae\u09bf\u09b6\u09c7\u09b2",
       "facing": 0,
       "file": "michelle.glb",
       "height": 1.68,
@@ -16,7 +16,7 @@
       "name": "Michelle"
     },
     {
-      "bn": "রিনা",
+      "bn": "\u09b0\u09bf\u09a8\u09be",
       "bot": "#1f3a6b",
       "facing": 0,
       "file": "michelle.glb",
@@ -27,7 +27,7 @@
       "top": "#e27aa6"
     },
     {
-      "bn": "নীলা",
+      "bn": "\u09a8\u09c0\u09b2\u09be",
       "bot": "#f4f2ec",
       "facing": 0,
       "file": "michelle.glb",
@@ -38,7 +38,7 @@
       "top": "#5aa3d6"
     },
     {
-      "bn": "মিতু",
+      "bn": "\u09ae\u09bf\u09a4\u09c1",
       "bot": "#1b1d22",
       "facing": 0,
       "file": "michelle.glb",
@@ -49,7 +49,7 @@
       "top": "#d8a72e"
     },
     {
-      "bn": "সৈনিক",
+      "bn": "\u09b8\u09c8\u09a8\u09bf\u0995",
       "facing": 3.14159,
       "file": "soldier.glb",
       "height": 1.8,
@@ -62,7 +62,7 @@
       }
     },
     {
-      "bn": "রেঞ্জার",
+      "bn": "\u09b0\u09c7\u099e\u09cd\u099c\u09be\u09b0",
       "facing": 3.14159,
       "file": "soldier.glb",
       "height": 1.86,
@@ -76,7 +76,7 @@
       "tint": "#a8d08a"
     },
     {
-      "bn": "বাজপাখি",
+      "bn": "\u09ac\u09be\u099c\u09aa\u09be\u0996\u09bf",
       "facing": 3.14159,
       "file": "soldier.glb",
       "height": 1.78,
@@ -90,7 +90,7 @@
       "tint": "#e6c88f"
     },
     {
-      "bn": "ছায়া",
+      "bn": "\u099b\u09be\u09af\u09bc\u09be",
       "facing": 3.14159,
       "file": "soldier.glb",
       "height": 1.82,
@@ -104,17 +104,17 @@
       "tint": "#8fa8d8"
     },
     {
-      "bn": "জিমি",
-      "facing": 0,
+      "bn": "\u099c\u09bf\u09ae\u09bf",
+      "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_003/100Avatars_003_Jimmy.vrm",
       "height": 1.75,
       "id": "jimmy",
       "name": "Jimmy"
     },
     {
-      "bn": "বোল্ট",
+      "bn": "\u09ac\u09cb\u09b2\u09cd\u099f",
       "bot": "#1b1d22",
-      "facing": 0,
+      "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_003/100Avatars_003_Jimmy.vrm",
       "height": 1.75,
       "id": "bolt",
@@ -123,9 +123,9 @@
       "top": "#b3261e"
     },
     {
-      "bn": "ভোল্ট",
+      "bn": "\u09ad\u09cb\u09b2\u09cd\u099f",
       "bot": "#7d8088",
-      "facing": 0,
+      "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_003/100Avatars_003_Jimmy.vrm",
       "height": 1.8,
       "id": "volt",
@@ -134,9 +134,9 @@
       "top": "#1f3a6b"
     },
     {
-      "bn": "সোনা",
+      "bn": "\u09b8\u09cb\u09a8\u09be",
       "bot": "#1b1d22",
-      "facing": 0,
+      "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_003/100Avatars_003_Jimmy.vrm",
       "height": 1.72,
       "id": "sona",
@@ -145,7 +145,7 @@
       "top": "#d8a72e"
     },
     {
-      "bn": "রোবট",
+      "bn": "\u09b0\u09cb\u09ac\u099f",
       "facing": 0,
       "file": "https://raw.githubusercontent.com/google/model-viewer/master/packages/shared-assets/models/RobotExpressive.glb",
       "height": 1.75,
@@ -158,9 +158,9 @@
       }
     },
     {
-      "bn": "রহিম",
+      "bn": "\u09b0\u09b9\u09bf\u09ae",
       "bot": "#f4f2ec",
-      "facing": 0,
+      "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_003/100Avatars_003_Jimmy.vrm",
       "height": 1.7,
       "id": "rahim",
@@ -169,9 +169,9 @@
       "top": "#f4f2ec"
     },
     {
-      "bn": "করিম",
+      "bn": "\u0995\u09b0\u09bf\u09ae",
       "bot": "#f4f2ec",
-      "facing": 0,
+      "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_003/100Avatars_003_Jimmy.vrm",
       "height": 1.74,
       "id": "karim",
@@ -180,7 +180,7 @@
       "top": "#2e6b3c"
     },
     {
-      "bn": "সালমা",
+      "bn": "\u09b8\u09be\u09b2\u09ae\u09be",
       "bot": "#b3261e",
       "facing": 0,
       "file": "michelle.glb",
@@ -191,7 +191,7 @@
       "top": "#b3261e"
     },
     {
-      "bn": "নাসরিন",
+      "bn": "\u09a8\u09be\u09b8\u09b0\u09bf\u09a8",
       "bot": "#d8a72e",
       "facing": 0,
       "file": "michelle.glb",
@@ -202,9 +202,9 @@
       "top": "#d8a72e"
     },
     {
-      "bn": "আরিফ",
+      "bn": "\u0986\u09b0\u09bf\u09ab",
       "bot": "#1f3a6b",
-      "facing": 0,
+      "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_003/100Avatars_003_Jimmy.vrm",
       "height": 1.68,
       "id": "arif",
@@ -213,9 +213,9 @@
       "top": "#5aa3d6"
     },
     {
-      "bn": "তানভীর",
+      "bn": "\u09a4\u09be\u09a8\u09ad\u09c0\u09b0",
       "bot": "#1b1d22",
-      "facing": 0,
+      "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_003/100Avatars_003_Jimmy.vrm",
       "height": 1.76,
       "id": "tanvir",
@@ -224,9 +224,9 @@
       "top": "#b07a52"
     },
     {
-      "bn": "শান্ত",
+      "bn": "\u09b6\u09be\u09a8\u09cd\u09a4",
       "bot": "#1b1d22",
-      "facing": 0,
+      "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_003/100Avatars_003_Jimmy.vrm",
       "height": 1.66,
       "id": "shanto",
@@ -235,7 +235,7 @@
       "top": "#e67e22"
     },
     {
-      "bn": "ফারহানা",
+      "bn": "\u09ab\u09be\u09b0\u09b9\u09be\u09a8\u09be",
       "bot": "#16a085",
       "facing": 0,
       "file": "michelle.glb",

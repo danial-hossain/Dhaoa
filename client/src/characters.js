@@ -17,6 +17,63 @@ import { paintBody, paintVariant, buildHead, buildHips, BoneFollower } from './l
 
 const BASE = 'characters/';
 
+// Some model files point a bone's child joint the opposite way to the
+// Mixamo animation source (Jimmy's .vrm: arm joints at -X where the source
+// has +X, toes at -Z where the source has +Z). AnimatorAvatar retargets by
+// rotation only, so it copies the source keys verbatim and the flipped bones
+// swing the wrong way — Jimmy's arms pointed straight up in every animation
+// (idle, walk, run), which reads as running upside-down. Mirror the
+// retargeted rotation keys of the flipped bones (and their descendants): a
+// rotation mirrored across the plane perpendicular to the bone's long axis
+// keeps the quaternion component along that axis and negates the other two.
+function mirrorFlippedKeys(srcSk, tgtSk, groups) {
+  const srcByName = new Map(srcSk.bones.map(b => [b.name, b]));
+  const tgtByName = new Map(tgtSk.bones.map(b => [b.name, b]));
+  // Unit vector from a bone to a child bone that exists in both skeletons,
+  // in the bone's local frame. Returns the child name too, so the same child
+  // is compared on both sides.
+  const childDir = (bone, otherByName) => {
+    for (const c of bone.children || []) {
+      if (!otherByName.has(c.name)) continue;
+      const p = c.position, l = Math.hypot(p.x, p.y, p.z);
+      if (l > 1e-6) return { name: c.name, x: p.x / l, y: p.y / l, z: p.z / l };
+    }
+    return null;
+  };
+  const flipped = new Map(); // bone name -> long axis 'x' | 'y' | 'z'
+  const mark = (bone, axis) => {
+    if (!bone || flipped.has(bone.name)) return;
+    flipped.set(bone.name, axis);
+    for (const c of bone.children || []) mark(c, axis);
+  };
+  for (const tb of tgtSk.bones) {
+    const sb = srcByName.get(tb.name);
+    if (!sb || flipped.has(tb.name)) continue;
+    const ds = childDir(sb, tgtByName), dt = childDir(tb, srcByName);
+    if (!ds || !dt || ds.name !== dt.name) continue;
+    const dot = ds.x * dt.x + ds.y * dt.y + ds.z * dt.z;
+    if (dot < -0.9) {
+      const a = Math.abs(ds.x) >= Math.abs(ds.y) && Math.abs(ds.x) >= Math.abs(ds.z) ? 'x'
+        : Math.abs(ds.y) >= Math.abs(ds.z) ? 'y' : 'z';
+      mark(tb, a);
+    }
+  }
+  if (!flipped.size) return;
+  for (const g of groups) {
+    if (!g) continue;
+    for (const ta of g.targetedAnimations) {
+      const axis = ta.target?.name && flipped.get(ta.target.name);
+      if (!axis || ta.animation.targetProperty !== 'rotationQuaternion') continue;
+      for (const k of ta.animation.getKeys()) {
+        const q = k.value;
+        k.value = axis === 'x' ? new Quaternion(q.x, -q.y, -q.z, q.w)
+          : axis === 'y' ? new Quaternion(-q.x, q.y, -q.z, q.w)
+          : new Quaternion(-q.x, -q.y, q.z, q.w);
+      }
+    }
+  }
+}
+
 export class CharacterLib {
   constructor(scene) { this.scene = scene; this.templates = new Map(); this.ready = null; }
 
@@ -131,11 +188,17 @@ export class CharacterLib {
     avatar.showWarnings = false;
     const anims = {};
     for (const [k, g] of Object.entries(own)) { g.loopAnimation = true; g.weight = 0; g.play(true); anims[k] = g; }
+    const retargeted = [];
     for (const [k, g] of Object.entries(this.srcGroups)) {
       if (!g || anims[k] || def.own || k === 'crouch') continue;
       const a = avatar.retargetAnimationGroup(g, { animationGroupName: `${k}_${name}`, fixRootPosition: false, fixGroundReference: false });
       a.loopAnimation = true; a.weight = 0; a.play(true);
-      anims[k] = a;
+      anims[k] = a; retargeted.push(a);
+    }
+    // Jimmy's rig mirrors the source's arm/toe bones (see mirrorFlippedKeys);
+    // without this his arms point straight up in every animation.
+    if (retargeted.length && inst.skeletons[0] && this.animSrc.skeletons[0]) {
+      mirrorFlippedKeys(this.animSrc.skeletons[0], inst.skeletons[0], retargeted);
     }
     const find = suffix => body.getChildTransformNodes(false).find(n => n.name.endsWith(':' + suffix) || n.name === suffix);
     const bones = {
