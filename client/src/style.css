@@ -75,6 +75,12 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 .foot { display: grid; grid-template-columns: auto 160px auto 1fr; align-items: center; gap: 10px; font-size: 13px; color: var(--dim); }
 .foot label { margin: 0; }
 .foot select { min-height: 36px; font-size: 14px; }
+/* music volume row under the lobby footer: label + slider + % readout.
+   Music bus only — it never touches heartbeat, cues, voice or footsteps. */
+.volrow { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--dim); }
+.volrow label { margin: 0; white-space: nowrap; }
+.volrow input[type=range] { flex: 0 1 160px; accent-color: var(--gold); }
+.volrow span { min-width: 38px; font-variant-numeric: tabular-nums; }
 .credit { text-align: right; font-size: 10px; opacity: .45; }
 
 /* HUD */
@@ -98,6 +104,10 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #clock #zinfo.warn { color: var(--gold); font-weight: 600; }
 #teams { top: 14px; right: 14px; display: flex; gap: 16px; font-size: 14px; align-items: baseline; }
 #teams button { pointer-events: auto; min-height: 30px; font-size: 13px; padding: 0 10px; }
+/* in-match music slider: hidden until the ♪ button is tapped, then it sits
+   inline inside the teams pill (the pill just widens a little) — no new
+   fixed element, so it can never overlap the clock, minimap or mic. */
+#teams input[type=range] { width: 110px; accent-color: var(--gold); pointer-events: auto; align-self: center; }
 #teams b { font-size: 22px; margin-left: 4px; font-weight: 800; }
 #teams small { color: var(--dim); margin-left: 3px; }
 #teams .hunt b { color: #ff7a6b; } #teams .hide b { color: #7cc4ff; }

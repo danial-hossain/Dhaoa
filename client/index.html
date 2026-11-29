@@ -97,6 +97,11 @@
       <button id="binstall" class="ghost sm" type="button" hidden>ইনস্টল করুন</button>
       <span class="credit">ম্যাপ © OpenStreetMap contributors</span>
     </div>
+    <div class="volrow">
+      <label for="bmusvol">♪ মিউজিক</label>
+      <input id="bmusvol" type="range" min="0" max="100" step="1" value="100" aria-label="মিউজিকের ভলিউম">
+      <span id="bmusvoltxt">100%</span>
+    </div>
   </div>
 </section>
 
@@ -116,6 +121,8 @@
     <span id="speaking" hidden>🎙 <b id="speaknames"></b></span>
     <button id="bmic" class="ghost sm" type="button">মাইক: বন্ধ</button>
     <button id="bmute2" class="ghost sm" type="button">সাউন্ড: চালু</button>
+    <button id="bmusvolbtn" class="ghost sm" type="button" aria-label="মিউজিকের ভলিউম">♪</button>
+    <input id="bmusvol2" type="range" min="0" max="100" step="1" value="100" hidden aria-label="মিউজিকের ভলিউম">
   </div>
   </div>
   <button id="bexit" type="button">✕ বের হন</button>

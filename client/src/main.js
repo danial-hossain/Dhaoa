@@ -90,6 +90,29 @@ $('bmute').onclick = toggleMute;
 $('bmute2').onclick = toggleMute;
 sound.setMuted(store.get('dhaoa.muted') === '1');
 updateMuteUI();
+
+// ---- music volume (music bus only; heartbeat/cues/voice/steps unaffected)
+// 0–100 in localStorage as dhaoa.musicVol, default 100 (= the original
+// loudness). Both sliders (lobby footer + HUD teams pill) write the same
+// value and stay in sync; the HUD slider hides behind the ♪ button so the
+// top bar never grows. 0% = music silent, everything else still audible.
+function readMusicVol() {
+  const v = parseInt(store.get('dhaoa.musicVol') || '100', 10);
+  return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 100;
+}
+function applyMusicVol(v, save) {
+  v = Math.max(0, Math.min(100, v | 0));
+  if (save) store.set('dhaoa.musicVol', String(v));
+  sound.setMusicVol(v / 100);
+  for (const id of ['bmusvol', 'bmusvol2']) { const el = $(id); if (el) el.value = String(v); }
+  const t = $('bmusvoltxt'); if (t) t.textContent = v + '%';
+}
+const _mv1 = $('bmusvol'), _mv2 = $('bmusvol2');
+if (_mv1) _mv1.addEventListener('input', () => applyMusicVol(parseInt(_mv1.value, 10) || 0, true));
+if (_mv2) _mv2.addEventListener('input', () => applyMusicVol(parseInt(_mv2.value, 10) || 0, true));
+const _mvb = $('bmusvolbtn');
+if (_mvb) _mvb.onclick = () => { const s = $('bmusvol2'); if (s) s.hidden = !s.hidden; };
+applyMusicVol(readMusicVol(), false);
 // pause all audio while the tab is hidden (music, heartbeat, cues)
 document.addEventListener('visibilitychange', () => {
   if (!sound.ctx) return;

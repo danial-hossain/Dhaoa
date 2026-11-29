@@ -17,6 +17,7 @@ export class Sound {
   constructor() {
     this.ctx = null; this.nextBeat = 0; this.level = 0; this.onBeat = null;
     this.muted = false;
+    this.musicVol = 1; // 0..1, music-bus volume only (heartbeat/cues/voice/steps unaffected)
     this.musicTimer = null; this.musicMode_ = null; this.musicChord = 0;
     this.musicNext = 0; this.musicTension_ = 0; this.musicFilter = null; this.musicGain = null;
     // area ambience + footsteps (all synthesised, no files)
@@ -30,11 +31,21 @@ export class Sound {
         this.master = this.ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.9; this.master.connect(this.ctx.destination);
         // music bus: pad notes -> lowpass filter -> music gain -> master
         this.musicFilter = this.ctx.createBiquadFilter(); this.musicFilter.type = 'lowpass'; this.musicFilter.frequency.value = 420; this.musicFilter.Q.value = 0.6;
-        this.musicGain = this.ctx.createGain(); this.musicGain.gain.value = 0.55;
+        this.musicGain = this.ctx.createGain(); this.musicGain.gain.value = 0.55 * this.musicVol;
         this.musicFilter.connect(this.musicGain); this.musicGain.connect(this.master);
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+
+  // Music volume only, 0..1 (100% = the original 0.55 bus level). Applies
+  // live while music is playing; 0 silences the music but heartbeat, cues,
+  // voice, ambience and footsteps keep going (unlike mute, which silences
+  // everything). Safe to call before unlock() — the value is applied then.
+  setMusicVol(v) {
+    v = Math.max(0, Math.min(1, +v || 0));
+    this.musicVol = v;
+    if (this.ctx && this.musicGain) this.musicGain.gain.setTargetAtTime(0.55 * v, this.ctx.currentTime, 0.05);
   }
 
   // Mute everything (music + heartbeat + cues). Persists via the caller's
