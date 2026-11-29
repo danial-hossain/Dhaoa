@@ -154,14 +154,25 @@ if (binstall) binstall.onclick = async () => {
 };
 updateInstallUI();
 
-// ---- voice chat mic: on/off toggle (HUD) + push-to-talk (T / hold the mic button)
-// The mic is only requested on a user gesture; denial just leaves voice off
-// (toast in Bangla) and the game plays on. The choice to mute persists.
+// ---- voice chat mic: ONE small 🎙 icon in the top bar (no big PTT button).
+// Tap the icon = open mic on/off: while on, the mic stays live without
+// holding anything; while off, nothing is sent. The icon shows the state —
+// dim when muted, green when live, gold pulsing while speaking (own mic
+// level, checked 4x/s). Desktop T-key PTT still works exactly as before:
+// it only ever transmitted while the mic was unmuted, and it still does
+// (holding T with the mic off sends nothing). The mic is only requested on
+// a user gesture; denial just leaves voice off (toast in Bangla) and the
+// game plays on. The choice persists.
 voice.setMicMuted(store.get('dhaoa.micmuted') === '1');
+voice.setOpenMic(!voice.micMuted);
 function updateMicUI() {
   const b = $('bmic'); if (!b) return;
-  b.textContent = voice.live ? 'মাইক: চালু' : 'মাইক: বন্ধ';
-  b.classList.toggle('on', voice.live);
+  const live = voice.live;
+  const speaking = live && (voice.talking || voice.amSpeaking);
+  b.classList.toggle('muted', !live);
+  b.classList.toggle('on', live && !speaking);
+  b.classList.toggle('speaking', !!speaking);
+  b.setAttribute('aria-label', live ? (speaking ? 'মাইক চালু — কথা বলছেন' : 'মাইক চালু') : 'মাইক বন্ধ');
 }
 async function ensureMic() {
   if (voice.mic) return true;
@@ -170,12 +181,12 @@ async function ensureMic() {
   return true;
 }
 $('bmic').onclick = async () => {
-  if (voice.live) { voice.setMicMuted(true); store.set('dhaoa.micmuted', '1'); }
-  else if (voice.mic) { voice.setMicMuted(false); store.set('dhaoa.micmuted', '0'); }
-  else if (await ensureMic()) store.set('dhaoa.micmuted', '0');
+  if (voice.live) { voice.setOpenMic(false); voice.setMicMuted(true); store.set('dhaoa.micmuted', '1'); }
+  else if (await ensureMic()) { voice.setMicMuted(false); voice.setOpenMic(true); store.set('dhaoa.micmuted', '0'); }
   updateMicUI();
 };
 updateMicUI();
+voice.onSelfSpeaking = () => updateMicUI();
 voice.onSpeaking = list => {
   const el = $('speaking');
   if (!list.length) { el.hidden = true; return; }
@@ -185,16 +196,59 @@ voice.onSpeaking = list => {
 async function setPTT(on) {
   if (!G.match) return;
   G.pttHeld = on;
-  if (!on) { voice.setTalking(false); const b = $('tmic'); if (b) b.classList.remove('on'); return; }
-  if (!voice.mic && !(await ensureMic())) { const b = $('tmic'); if (b) b.classList.remove('on'); return; }
+  if (!on) { voice.setTalking(false); updateMicUI(); return; }
+  if (!voice.mic && !(await ensureMic())) { updateMicUI(); return; }
   if (!G.pttHeld) return; // released while the mic permission prompt was open
   voice.setTalking(true);
-  const b = $('tmic'); if (b) b.classList.add('on');
+  updateMicUI();
 }
 addEventListener('keydown', e => { if (e.code === 'KeyT' && G.match && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) setPTT(true); });
 addEventListener('keyup', e => { if (e.code === 'KeyT') setPTT(false); });
-for (const ev of ['pointerdown']) $('tmic').addEventListener(ev, e => { e.preventDefault(); setPTT(true); });
-for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('tmic').addEventListener(ev, e => { e.preventDefault(); setPTT(false); });
+
+// ---- others' voices: how loud nearby players sound (speaker icon + slider)
+// Tap the 🔊 icon = stop/start hearing other players (persisted as
+// dhaoa.othersMuted) and show the volume slider, like the music ♪ control;
+// the slider sets their loudness (0% = silent, same as muted) and is
+// persisted as dhaoa.voiceVol. Only remote voices go through this gain —
+// your own mic, heartbeat and cues are untouched. Master mute ("সাউন্ড:
+// বন্ধ") still silences everything.
+function readVoiceVol() {
+  const v = parseInt(store.get('dhaoa.voiceVol') || '100', 10);
+  return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 100;
+}
+function updateVoiceUI() {
+  const b = $('bvoice'); if (!b) return;
+  const audible = !voice.othersMuted && voice.othersVol > 0;
+  b.textContent = audible ? '🔊' : '🔇';
+  b.classList.toggle('off', !audible);
+  b.setAttribute('aria-label', audible ? 'অন্যদের কথা শোনা যাচ্ছে' : 'অন্যদের কথা বন্ধ');
+}
+function applyVoiceVol(v, save) {
+  v = Math.max(0, Math.min(100, v | 0));
+  if (save) {
+    store.set('dhaoa.voiceVol', String(v));
+    // dragging the slider is the volume control: 0 silences others, >0 hears them
+    voice.setOthersMuted(v === 0);
+    store.set('dhaoa.othersMuted', v === 0 ? '1' : '0');
+  }
+  voice.setOthersVol(v / 100);
+  const el = $('bvoicevol'); if (el) el.value = String(v);
+  updateVoiceUI();
+}
+voice.setOthersVol(readVoiceVol() / 100);
+voice.setOthersMuted(store.get('dhaoa.othersMuted') === '1');
+const _vv = $('bvoicevol');
+if (_vv) _vv.addEventListener('input', () => applyVoiceVol(parseInt(_vv.value, 10) || 0, true));
+const _vb = $('bvoice');
+if (_vb) _vb.onclick = () => {
+  const s = $('bvoicevol'); if (s) s.hidden = !s.hidden; // expand the slider, like ♪
+  const muted = !voice.othersMuted;
+  voice.setOthersMuted(muted);
+  store.set('dhaoa.othersMuted', muted ? '1' : '0');
+  if (!muted && voice.othersVol <= 0) applyVoiceVol(100, true); // unmuting from 0 restores full volume
+  updateVoiceUI();
+};
+applyVoiceVol(readVoiceVol(), false);
 // Exit mid-match: confirm first, so a stray tap can't throw anyone out of a
 // match. On confirm, tell the server (it removes the player at once with
 // outcome 'left'); the 200 ms pause lets that message reach the server
@@ -644,7 +698,7 @@ function endMatchView() {
   for (const a of G.avatars.values()) a.dispose(); G.avatars.clear();
   if (G.me) { G.me.dispose(); G.me = null; }
   zoneView.hide(); toggleBig(false);
-  $('hud').hidden = true; $('leaveconfirm').hidden = true; sound.heartbeat(0); sound.musicStop();
+  $('hud').hidden = true; $('zonepill').hidden = true; $('leaveconfirm').hidden = true; sound.heartbeat(0); sound.musicStop();
   voice.stop(); sound.ambientStop(); // voice mesh + ambient beds close with the match
   if (tc) tc.show(false);
   $('rotate').hidden = true;
@@ -683,6 +737,32 @@ sound.onBeat = lvl => {
   const h = document.querySelector('.heart'); if (h) { h.style.transform = 'scale(1.35)'; setTimeout(() => { h.style.transform = ''; }, 120); }
   if (lvl > 0.15) vibrate(lvl > 0.6 ? [35, 90, 25] : [20]);
 };
+
+// Zone timer pill (reference style: dark pill, ⚠, white mm:ss): countdown to
+// the next shrink, remaining shrink time while shrinking, and metres left to
+// reach the safe zone (0 when inside). All of it comes from the snapshot —
+// phase index / time left / zone circles — so no server change was needed.
+function updateZonePill(s) {
+  const pill = $('zonepill'); if (!pill || !G.match) return;
+  const phases = G.match.phases || [];
+  const ph = phases[s.pi];
+  if (!ph) { pill.hidden = true; return; }
+  const pl = Math.max(0, s.pleft - (Date.now() - G.snapAt) / 1000);
+  let t = null, mode = 'countdown';
+  if (s.next && s.next.sh) { t = pl; mode = 'shrinking'; }
+  else if (ph.key === 'shrink') { t = pl; mode = 'shrinking'; }
+  else if (ph.key === 'hunt') { t = ph.n <= 3 ? pl : null; mode = ph.n <= 3 ? 'countdown' : 'final'; }
+  else if (ph.key === 'hide') { t = pl + (phases[1] ? phases[1].dur : 0); mode = 'countdown'; }
+  // metres left to reach the circle you must be inside: the announced next
+  // zone when there is one, else the current (damaging) zone.
+  const tgt = s.next || s.zone;
+  const d = Math.max(0, Math.hypot(ctl.x - tgt.x, ctl.z - tgt.z) - tgt.r);
+  $('ztime').textContent = t == null ? 'শেষ জোন' : mmss(t);
+  $('zdist').textContent = `· ${Math.round(d)} মি`;
+  pill.classList.toggle('shrinking', mode === 'shrinking');
+  pill.classList.toggle('final', mode === 'final');
+  pill.hidden = false;
+}
 
 // ---------------------------------------------------------------- frame loop
 let lobbyAng = 0, tick = 0;
@@ -776,6 +856,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     if (s.next && !s.next.sh) { zi.textContent = `পরের জোন ঘোষণা হয়েছে · ${mmss(pl)} পর ছোট হবে`; zi.className = 'warn'; }
     else if (s.next && s.next.sh) { zi.textContent = `জোন ছোট হচ্ছে · ব্যাস ${Math.round(s.zone.r * 2)} মি → ${Math.round(s.next.r * 2)} মি`; zi.className = 'warn'; }
     else { zi.textContent = `নিরাপদ জোন · ব্যাস ${Math.round(s.zone.r * 2)} মি`; zi.className = ''; }
+    updateZonePill(s);
     $('nh').textContent = s.hc; $('cap').textContent = `/ ${s.cap} সর্বোচ্চ`; $('nd').textContent = s.hd;
     $('blind').hidden = !hunterWaiting;
     if (hunterWaiting) $('blindt').textContent = mmss(pl);

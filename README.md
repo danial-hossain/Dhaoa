@@ -46,7 +46,7 @@ Bots run on the server and follow exactly the same rules as people: the same spe
 | V | toggle walk / run |
 | C | crouch (toggle) |
 | Space | jump |
-| T (hold) | push-to-talk voice chat (nearby players hear you) |
+| T (hold, mic on) | push-to-talk voice chat (nearby players hear you) |
 | Mouse | look (click the game to lock the mouse, Esc to release) |
 | Mouse wheel | camera distance |
 | M | full map with the current and next zone |
@@ -55,7 +55,8 @@ Bots run on the server and follow exactly the same rules as people: the same spe
 
 All sound is synthesised in the browser (WebAudio) — no audio files. The **সাউন্ড** button silences everything (music, heartbeat, cues, voice, ambience, footsteps) and the choice is remembered.
 
-- **Voice chat (PUBG-style, proximity):** inside a match, hold **T** (desktop) or hold the 🎙 button (phone) to talk. Only players within ~30 m hear you, louder when close; the mic button in the HUD (**মাইক**) turns the mic on/off and remembers the choice. The browser asks for microphone permission once — if you refuse, voice stays off and the game plays on. Voice is peer-to-peer (WebRTC mesh, one public STUN server, no TURN, no extra service); the game server only relays the connection setup messages, never the audio. The speaking player's name shows in the HUD. Bots have no voice. Eliminated players cannot talk to the living (no ghosting).
+- **Voice chat (PUBG-style, proximity):** inside a match, tap the small 🎙 icon in the top bar to switch the mic on (open mic — it stays live without holding anything; the icon is green when live and gold while you speak) or off; on desktop, hold **T** to talk while the mic is on. Only players within ~30 m hear you, louder when close. The 🔊 icon in the top bar stops/starts hearing other players, and its slider sets how loud they sound (0% = silent); both choices are remembered. The browser asks for microphone permission once — if you refuse, voice stays off and the game plays on. Voice is peer-to-peer (WebRTC mesh, one public STUN server, no TURN, no extra service); the game server only relays the connection setup messages, never the audio. The speaking player's name shows in the HUD. Bots have no voice. Eliminated players cannot talk to the living (no ghosting).
+- **Zone timer pill:** under the top bar, a dark pill (⚠ + white mm:ss, like the reference) counts down to the next safe-zone shrink — and while the zone is shrinking it shows the remaining shrink time — plus how many metres are left to reach the safe zone (0 মি when you are inside). It turns red while shrinking.
 - **Area-wise ambience:** the map sounds different as you move — traffic hum near main roads, market murmur near bazaars and tea stalls, birdsong near parks and trees, water shimmer near ponds and rivers, and a faint wind bed everywhere. Crossfades smoothly between areas; skipped on low or ultra-low graphics.
 - **Footsteps:** your own steps follow your real movement (walk / run / sprint / crouch, quieter when crouched, softer on grass). Other players' steps are computed from the snapshots already streaming at 15 Hz — no extra network traffic — and fade out past ~20 m. A Hunter's steps are louder and heavier, so a nearby Hunter is scary.
 

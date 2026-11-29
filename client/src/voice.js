@@ -4,8 +4,11 @@
 // relayed by the server, which overwrites `from` — never trust the client).
 // Audio itself is peer-to-peer only: the server never hears it. One public
 // STUN server, no TURN, no signup, no keys, no extra service.
-// Remote audio goes through the Sound master gain, so the game's mute
-// button silences voice too, and tab-hide suspends the whole AudioContext.
+// Remote audio goes through a per-peer gain (distance) and a shared voice
+// gain — the "how loud are the others" control — before the Sound master
+// gain, so the game's mute button silences voice too, and tab-hide suspends
+// the whole AudioContext. The mic track is live only while a match runs and
+// the mic is on: held (T / PTT) or open (tapped 🎙 icon).
 // Mesh safety: only players within 45 m get a connection (dropped past
 // 60 m), at most 12 peers, and ICE candidates are batched (250 ms) so the
 // signalling never floods the server's rate limiter.
@@ -22,7 +25,14 @@ export class VoiceChat {
     this.myId = null;
     this.mic = null;       // MediaStream (kept across matches; nothing is sent without peers)
     this.micMuted = false; // persisted by the caller in localStorage
+    this.openMic = false;  // tap-to-talk: mic stays live while on (no T needed)
     this.talking = false;  // push-to-talk held
+    this.othersVol = 1;    // how loud other players sound, 0..1
+    this.othersMuted = false; // persisted by the caller in localStorage
+    this.voiceGain = null; // shared gain for all remote voices (before master)
+    this.amSpeaking = false; // my own mic is picking up speech
+    this.onSelfSpeaking = null; // fn(bool) when my speaking state changes
+    this._micAnalyser = null; this._micSilence = null; this._micSrc = null;
     this.peers = new Map(); // id -> { pc, gain, analyser, name, dist, speaking, makingOffer }
     this.onSpeaking = null; // fn([{ id, name }]) when the speaking set changes
     this._iceQueue = new Map(); // id -> [candidate strings]
@@ -56,6 +66,14 @@ export class VoiceChat {
     this._applyMic();
   }
 
+  // open mic (tapped 🎙 icon): the track stays live without holding T.
+  // The mic preference itself (muted or not) is what persists; openMic
+  // just follows it while a match runs.
+  setOpenMic(on) {
+    this.openMic = !!on;
+    this._applyMic();
+  }
+
   // push-to-talk: the mic track is only live while held (and not muted)
   setTalking(on) {
     this.talking = !!on;
@@ -64,8 +82,41 @@ export class VoiceChat {
 
   _applyMic() {
     if (!this.mic) return;
-    const live = this.live && this.talking;
+    // live only while a match is running (myId set) and the mic is on —
+    // held or open. Outside a match the track stays off even with the mic
+    // switched on, so the browser's mic light never burns in the lobby.
+    const live = this.live && this.myId != null && (this.talking || this.openMic);
     for (const t of this.mic.getAudioTracks()) t.enabled = live;
+  }
+
+  // Shared gain for every remote voice, sitting between the per-peer
+  // distance gains and the Sound master. Created lazily (needs an
+  // AudioContext); setters before that just store the value and it is
+  // applied when the first peer wires up.
+  _ensureVoiceGain() {
+    const ctx = this.sound.ctx;
+    if (!ctx) return null;
+    if (!this.voiceGain) {
+      try {
+        const g = ctx.createGain();
+        g.gain.value = this.othersMuted ? 0 : this.othersVol;
+        g.connect(this.sound.master);
+        this.voiceGain = g;
+      } catch { return null; }
+    }
+    return this.voiceGain;
+  }
+
+  // How loud other players sound (0..1). Only remote voices go through
+  // this gain — your own mic, heartbeat and cues are untouched.
+  setOthersVol(v) {
+    this.othersVol = Math.max(0, Math.min(1, +v || 0));
+    if (this.voiceGain && this.sound.ctx) this.voiceGain.gain.setTargetAtTime(this.othersMuted ? 0 : this.othersVol, this.sound.ctx.currentTime, 0.05);
+  }
+
+  setOthersMuted(m) {
+    this.othersMuted = !!m;
+    if (this.voiceGain && this.sound.ctx) this.voiceGain.gain.setTargetAtTime(this.othersMuted ? 0 : this.othersVol, this.sound.ctx.currentTime, 0.05);
   }
 
   _addMicTo(peer) {
@@ -153,7 +204,8 @@ export class VoiceChat {
       const src = ctx.createMediaStreamSource(stream);
       const gain = ctx.createGain(); gain.gain.value = 0;
       const an = ctx.createAnalyser(); an.fftSize = 512;
-      src.connect(gain); gain.connect(an); an.connect(this.sound.master);
+      const vg = this._ensureVoiceGain();
+      src.connect(gain); gain.connect(an); an.connect(vg || this.sound.master);
       peer.gain = gain; peer.analyser = an; peer._src = src;
     } catch {}
   }
@@ -206,6 +258,26 @@ export class VoiceChat {
     if (!this.sound.ctx) return;
     const buf = new Uint8Array(256);
     let changed = false;
+    // my own mic level (open mic / PTT): drives the 🎙 icon's speaking
+    // state. The analyser hangs off a zero gain so it never sounds.
+    if (this.mic) {
+      if (!this._micAnalyser) {
+        try {
+          this._micSrc = this.sound.ctx.createMediaStreamSource(this.mic);
+          const an = this.sound.ctx.createAnalyser(); an.fftSize = 512;
+          const sil = this.sound.ctx.createGain(); sil.gain.value = 0;
+          this._micSrc.connect(an); an.connect(sil); sil.connect(this.sound.master);
+          this._micAnalyser = an; this._micSilence = sil;
+        } catch {}
+      }
+      if (this._micAnalyser) {
+        this._micAnalyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+        const speaking = this.live && (this.talking || this.openMic) && Math.sqrt(sum / buf.length) > 0.03;
+        if (speaking !== this.amSpeaking) { this.amSpeaking = speaking; if (this.onSelfSpeaking) this.onSelfSpeaking(speaking); }
+      }
+    }
     for (const peer of this.peers.values()) {
       if (!peer.analyser) continue;
       peer.analyser.getByteTimeDomainData(buf);

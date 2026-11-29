@@ -83,11 +83,11 @@
         <li><b>ছুঁয়ে ধরা</b> শিকারি ছুঁলেই সংক্রমণ। শিকারি শুরুর খেলোয়াড়ের ২৫% হয়ে গেলে, এরপর ধরা পড়লে বাদ।</li>
         <li><b>হৃদস্পন্দন</b> শিকারি ৩০ মিটারের মধ্যে এলে হার্টবিট শোনা যায় আর গতি কমে (sprint করলে কম)।</li>
         <li><b>জোন</b> নীল দেয়ালের বাইরে HP কমে। সাদা বৃত্ত হলো পরের জোন।</li>
-        <li><b>ভয়েস</b> কাছের খেলোয়াড়ের কথা শোনা যায় (৩০ মিটারের মধ্যে)। <kbd>T</kbd> ধরে কথা বলুন, মোবাইলে মাইক বোতাম ধরে। শিকারির পায়ের শব্দ কাছ থেকে জোরে শোনা যায়।</li>
+        <li><b>ভয়েস</b> কাছের খেলোয়াড়ের কথা শোনা যায় (৩০ মিটারের মধ্যে)। উপরের 🎙 আইকনে ট্যাপ করলে মাইক চালু হয়; ডেস্কটপে <kbd>T</kbd> ধরে কথা বলুন। 🔊 আইকনে ট্যাপ করলে অন্যদের কথা বন্ধ/চালু হয়। শিকারির পায়ের শব্দ কাছ থেকে জোরে শোনা যায়।</li>
         <li><b>জয়</b> সবাই ধরা পড়লে শিকারিরা জেতে; সময় শেষে যারা টিকে থাকে, তারা সবাই জেতে।</li>
       </ol>
       <p class="keys mob">মোবাইলে: বাঁদিকে আঙুল রেখে চলুন, ডানদিকে আঙুল টেনে চারদিকে দেখুন। ডানদিকের বাটনে লাফ, বসা, দৌড় আর ম্যাপ।</p>
-      <p class="keys"><kbd>W A S D</kbd> চলা <kbd>Shift</kbd> sprint <kbd>V</kbd> হাঁটা/দৌড় <kbd>C</kbd> বসা <kbd>Space</kbd> লাফ <kbd>T</kbd> ভয়েস (ধরে রাখুন) <kbd>মাউস</kbd> চারদিকে দেখা <kbd>M</kbd> ম্যাপ <kbd>Esc</kbd> মাউস ছাড়ুন</p>
+      <p class="keys"><kbd>W A S D</kbd> চলা <kbd>Shift</kbd> sprint <kbd>V</kbd> হাঁটা/দৌড় <kbd>C</kbd> বসা <kbd>Space</kbd> লাফ <kbd>T</kbd> ভয়েস (মাইক চালু থাকলে ধরে রাখুন) <kbd>মাউস</kbd> চারদিকে দেখা <kbd>M</kbd> ম্যাপ <kbd>Esc</kbd> মাউস ছাড়ুন</p>
     </details>
 
     <div class="foot">
@@ -115,11 +115,14 @@
     <i class="prog"><em id="pbar"></em></i>
     <span id="zinfo"></span>
   </div>
+  <div id="zonepill" class="pill" hidden><span class="ztri">⚠</span><b id="ztime">00:00</b><span id="zdist">· 0 মি</span></div>
   <div id="teams" class="pill">
     <span class="hunt">শিকারি <b id="nh">0</b><small id="cap"></small></span>
     <span class="hide">লুকানো <b id="nd">0</b></span>
     <span id="speaking" hidden>🎙 <b id="speaknames"></b></span>
-    <button id="bmic" class="ghost sm" type="button">মাইক: বন্ধ</button>
+    <button id="bmic" class="icon" type="button" aria-label="মাইক বন্ধ">🎙</button>
+    <button id="bvoice" class="icon" type="button" aria-label="অন্যদের কথা শোনা">🔊</button>
+    <input id="bvoicevol" type="range" min="0" max="100" step="1" value="100" hidden aria-label="অন্যদের ভয়েসের ভলিউম">
     <button id="bmute2" class="ghost sm" type="button">সাউন্ড: চালু</button>
     <button id="bmusvolbtn" class="ghost sm" type="button" aria-label="মিউজিকের ভলিউম">♪</button>
     <input id="bmusvol2" type="range" min="0" max="100" step="1" value="100" hidden aria-label="মিউজিকের ভলিউম">
@@ -152,7 +155,6 @@
       <button id="tsprint" type="button">দৌড়</button>
       <button id="tjump" type="button">লাফ</button>
     </div>
-    <button id="tmic" type="button" aria-label="ধরে কথা বলুন">🎙</button>
   </div>
   <div id="spec" class="pill" hidden>আপনি এখন দর্শক · উড়ে উড়ে দেখুন</div>
   <div id="leaveconfirm" hidden>
