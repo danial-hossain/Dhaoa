@@ -22,6 +22,8 @@ Open **https://dhaoa.onrender.com/** in a desktop browser (Chrome, Edge or Firef
 
 A match needs at least 2 players, humans and bots together, and allows up to 24.
 
+**Leaving mid-match:** the **✕ বের হন** button at the top left (under your role) asks once, then takes you back to the lobby. The others see you left; if you were the hunter, another hider is picked up as hunter so the match goes on.
+
 ### Bots
 
 Bots run on the server and follow exactly the same rules as people: the same speeds, stamina, heartbeat slowdown, zone damage and touch capture. They move along the real street network using A* pathfinding over the OpenStreetMap roads.

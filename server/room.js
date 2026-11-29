@@ -209,6 +209,14 @@ export class Room {
           this.broadcastLobby();
         }
         break;
+      case 'leave':
+        // Deliberate exit mid-match: remove the player at once with outcome
+        // 'left' — the same path a kick or a timed-out disconnect takes —
+        // instead of waiting out the 20 s reconnect grace. removePlayer
+        // handles hunter promotion, victory checks and room teardown; a
+        // spectator (not inMatch) is just dropped from the roster.
+        this.removePlayer(p, 'leave');
+        break;
       case 'mv':
         this.onMove(p, m);
         break;

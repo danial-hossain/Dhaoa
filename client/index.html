@@ -118,6 +118,7 @@
     <button id="bmute2" class="ghost sm" type="button">সাউন্ড: চালু</button>
   </div>
   </div>
+  <button id="bexit" type="button">✕ বের হন</button>
   <div id="feed"></div>
   <div id="bars">
     <div class="bar"><span>HP</span><i><em id="hp"></em></i></div>
@@ -147,6 +148,16 @@
     <button id="tmic" type="button" aria-label="ধরে কথা বলুন">🎙</button>
   </div>
   <div id="spec" class="pill" hidden>আপনি এখন দর্শক · উড়ে উড়ে দেখুন</div>
+  <div id="leaveconfirm" hidden>
+    <div class="panel-g">
+      <b>ম্যাচ ছেড়ে বেরিয়ে যাবেন?</b>
+      <p>এই ম্যাচে আর ফিরতে পারবেন না।</p>
+      <div class="row2">
+        <button id="bexityes" class="cta sm" type="button">হ্যাঁ, বের হন</button>
+        <button id="bexitno" class="ghost" type="button">না, থাকুন</button>
+      </div>
+    </div>
+  </div>
 </section>
 
 <section id="bigmap" hidden><canvas id="bc"></canvas><div class="pill maptip">নীল = জোন, সাদা = পরের জোন · <kbd>M</kbd> বা ট্যাপ করে বন্ধ</div><button id="bmapclose" class="ghost" type="button">বন্ধ</button></section>

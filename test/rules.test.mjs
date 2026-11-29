@@ -204,6 +204,24 @@ await test('disconnect: hunter leaves for good -> a hider is promoted; hider rec
   bots.forEach(b => b.close()); back.close(); S.stop();
 });
 
+await test('leave: deliberate exit removes the player at once with outcome left; hunter leave promotes', async () => {
+  // reconnectGrace 60 s: anything that happens within ~2 s can only be the
+  // leave path, never the disconnect timeout.
+  const S = await startServer({ GAME_TIME_SCALE: '1', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, zoneRadius: [450, 440, 430, 420], reconnectGrace: 60, captureDistance: -1 }) });
+  const bots = await makeRoom(S.url, 4);
+  bots[0].send({ t: 'start' });
+  await waitFor(() => bots.every(b => b.start), 2000);
+  const hunter = bots.find(b => b.start.you.role === 'hunter');
+  const watcher = bots.find(b => b !== hunter);
+  hunter.send({ t: 'leave' });
+  assert.ok(await waitFor(() => watcher.events.some(e => e.k === 'left' && e.id === hunter.id), 1500), 'others see the left event at once');
+  assert.ok(await waitFor(() => watcher.events.some(e => e.k === 'promote'), 2000), 'a hider was promoted after the hunter left');
+  assert.ok(!watcher.end, 'match continues');
+  // the leaver is gone from snapshots, not a lingering zombie
+  assert.ok(await waitFor(() => watcher.snap && !watcher.snap.pl.some(r => r[0] === hunter.id), 2000), 'leaver no longer in snapshots');
+  bots.forEach(b => b.close()); S.stop();
+});
+
 await test('movement validation: no walking through buildings, no teleports', async () => {
   const bots = await makeRoom(S1.url, 2);
   bots[0].send({ t: 'start' });

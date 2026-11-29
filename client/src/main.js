@@ -172,6 +172,19 @@ addEventListener('keydown', e => { if (e.code === 'KeyT' && G.match && !e.repeat
 addEventListener('keyup', e => { if (e.code === 'KeyT') setPTT(false); });
 for (const ev of ['pointerdown']) $('tmic').addEventListener(ev, e => { e.preventDefault(); setPTT(true); });
 for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('tmic').addEventListener(ev, e => { e.preventDefault(); setPTT(false); });
+// Exit mid-match: confirm first, so a stray tap can't throw anyone out of a
+// match. On confirm, tell the server (it removes the player at once with
+// outcome 'left'); the 200 ms pause lets that message reach the server
+// before the socket closes. If it is lost, the disconnect path still removes
+// the player, just 20 s later.
+$('bexit').onclick = () => { if (G.match) $('leaveconfirm').hidden = false; };
+$('bexitno').onclick = () => { $('leaveconfirm').hidden = true; };
+$('bexityes').onclick = () => {
+  $('leaveconfirm').hidden = true;
+  if (!G.match) { leaveToStart(); return; }
+  send({ t: 'leave' });
+  setTimeout(leaveToStart, 200);
+};
 let CHARS = [];
 // the player's own custom look (character creator), remembered in this browser
 let myLook = (() => { try { return sanitizeLook(JSON.parse(localStorage.getItem('dhaoa.look'))); } catch { return null; } })();
@@ -608,7 +621,7 @@ function endMatchView() {
   for (const a of G.avatars.values()) a.dispose(); G.avatars.clear();
   if (G.me) { G.me.dispose(); G.me = null; }
   zoneView.hide(); toggleBig(false);
-  $('hud').hidden = true; sound.heartbeat(0); sound.musicStop();
+  $('hud').hidden = true; $('leaveconfirm').hidden = true; sound.heartbeat(0); sound.musicStop();
   voice.stop(); sound.ambientStop(); // voice mesh + ambient beds close with the match
   if (tc) tc.show(false);
   $('rotate').hidden = true;
