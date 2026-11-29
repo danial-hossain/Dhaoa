@@ -97,6 +97,40 @@ document.addEventListener('visibilitychange', () => {
   else sound.ctx.resume().catch(() => {});
 });
 
+// ---- install as an app (PWA): service worker + install prompt
+// The service worker caches the app shell and the map packs so repeat
+// loads are fast and the lobby still opens offline; index.html is always
+// fetched fresh first, so updates still arrive. The install button only
+// shows when the browser offers an install prompt (Chrome/Android);
+// on iOS there is no prompt, so the button stays hidden.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+let deferredInstall = null;
+const binstall = $('binstall');
+function updateInstallUI() {
+  if (!binstall) return;
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  binstall.hidden = standalone || !deferredInstall;
+}
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+  updateInstallUI();
+});
+window.addEventListener('appinstalled', () => { deferredInstall = null; updateInstallUI(); });
+if (binstall) binstall.onclick = async () => {
+  if (!deferredInstall) return;
+  const p = deferredInstall;
+  deferredInstall = null;
+  updateInstallUI();
+  const choice = await p.prompt().catch(() => null);
+  if (choice && choice.outcome === 'accepted') toast('ইনস্টল হচ্ছে…');
+};
+updateInstallUI();
+
 // ---- voice chat mic: on/off toggle (HUD) + push-to-talk (T / hold the mic button)
 // The mic is only requested on a user gesture; denial just leaves voice off
 // (toast in Bangla) and the game plays on. The choice to mute persists.

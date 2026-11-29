@@ -97,6 +97,14 @@ On the **low** and **ultra-low** graphics levels the decoration is thinned out (
 
 There is also a sky dome with a sun glow. The characters are lit by an outdoor environment map and have soft contact shadows.
 
+## Install as an app (PWA)
+
+The game installs like a native app — no app store, no download.
+
+- **Install:** the lobby footer has an **ইনস্টল করুন** button (Chrome/Android, when the browser offers it). Once installed it opens standalone, full-screen, in landscape, with the ধাওয়া icon on the home screen. On iOS there is no install prompt, so the button stays hidden — use Safari's Share → "Add to Home Screen" instead.
+- **Offline / repeat loads:** a service worker (`client/public/sw.js`) caches the app shell and the map packs, so the lobby opens fast on the second visit and still opens with no connection. The main page is always fetched fresh first (network-first), so new versions still arrive. Matches still need the server (WebSocket), so offline means the lobby opens, not a full match.
+- **Icons:** the manifest (`client/public/manifest.webmanifest`, Bangla name ধাওয়া, theme colour `#0d1016`) lists `icons/icon.svg` plus `icons/icon-192.png` and `icons/icon-512.png` (gold ধ on dark). The PNGs are generated locally (see below) — they are binary files, so they cannot be pushed with the usual snapshot push and must be added through the GitHub web UI: upload `client/public/icons/icon-192.png` and `client/public/icons/icon-512.png` into `client/public/icons/` (the SVG icon ships in the repo and works until then).
+
 ## Characters
 
 Press **চরিত্র সাজান** in the lobby or the room to open the PUBG-style character creator. A live 3D preview turns as you drag, and you choose:
