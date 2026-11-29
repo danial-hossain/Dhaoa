@@ -148,9 +148,9 @@ function minEdge(rg){let m=1e9;for(let i=0,j=rg.length-2;i<rg.length;j=i,i+=2){m
 function ringBBox(rg){let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;for(let i=0;i<rg.length;i+=2){x0=Math.min(x0,rg[i]);x1=Math.max(x1,rg[i]);z0=Math.min(z0,rg[i+1]);z1=Math.max(z1,rg[i+1]);}return[x0,z0,x1,z1];}
 
 function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
- // decoration density by quality: low skips banners, cross-cables and roof tanks;
+ // decoration density by quality: low and ultra-low skip banners, cross-cables and roof tanks;
  // collision props and trees are never reduced (the server blocks the same spots).
- const decor=q==='low'?0:q==='medium'?0.6:1;
+ const decor=(q==='low'||q==='ultralow')?0:q==='medium'?0.6:1;
  quad(g,ox,0,oz,ox+C,0,oz,ox+C,0,oz+C,ox,0,oz+C,0,1,0,[.76,.73,.66],-1,0,-1,0,0,0);
  const rain=[];const palm=[];const coll=[];const cb=[];const stalls=[];
  if(d){
@@ -229,7 +229,12 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
   t:new Float32Array(rain),tp:new Float32Array(palm),st:new Float32Array(stalls),coll:new Float32Array(coll),cb:new Float32Array(cb),nb:(d&&d.b||[]).length};}
 let busy=false;const q=[];
 onmessage=e=>{const m=e.data;if(m.type==='init'){BASE=m.base;return;}if(m.type==='build'){q.push(m);pump();}};
-async function pump(){if(busy)return;busy=true;while(q.length){const m=q.shift();
+async function pump(){if(busy)return;busy=true;
+ // fetch the packs for every queued chunk up front — nearest first, since
+ // the queue is distance-sorted by focus() — so pack downloads run in
+ // parallel with chunk builds instead of one slow fetch per build in turn.
+ for(const m of q)getPack(Math.floor(m.cx/m.P),Math.floor(m.cy/m.P));
+ while(q.length){const m=q.shift();
  const pk=await getPack(Math.floor(m.cx/m.P),Math.floor(m.cy/m.P));const d=pk[m.cx+'_'+m.cy];
  const r=build(m.cx,m.cy,d,m.C,m.q);
  postMessage({type:'chunk',cx:m.cx,cy:m.cy,r},[r.p.buffer,r.n.buffer,r.c.buffer,r.u.buffer,r.k.buffer,r.i.buffer,r.t.buffer,r.tp.buffer,r.st.buffer,r.coll.buffer,r.cb.buffer]);}

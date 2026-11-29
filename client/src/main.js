@@ -456,7 +456,7 @@ function feed(text, cls) {
 function catchFeel(involved) {
   sound.cue('hit');
   if (!involved) return;
-  if (world.quality === 'low' || REDUCED_MOTION) return;
+  if (world.quality === 'low' || world.quality === 'ultralow' || REDUCED_MOTION) return;
   ctl.catchHit();
   const f = $('catchflash');
   f.style.transition = 'none'; f.style.opacity = '0.55';
@@ -753,15 +753,15 @@ world.scene.onBeforeRenderObservable.add(() => {
     voice.update(peers, { x: ctl.x, z: ctl.z });
   }
   // area ambience (~2x/s): sample the zone under the player and crossfade
-  // the beds. Skipped on low quality (a few nodes + one timer saved).
+  // the beds. Skipped on low and ultra-low quality (a few nodes + one timer saved).
   if (tick % 30 === 0) {
-    if (world.quality === 'low') sound.ambientStop();
+    if (world.quality === 'low' || world.quality === 'ultralow') sound.ambientStop();
     else { sound.ambientStart(); const zm = zones.sample(ctl.x, ctl.z); G.surface = zm.surface; sound.ambientSet(zm); }
   }
-  // character LOD: remote players further than ~40 m (25 m on low quality)
-  // lose their creator accessories until they come closer — cheaper on phones.
+  // character LOD: remote players further than ~40 m (25 m on low, 20 m on
+  // ultra-low quality) lose their creator accessories until they come closer.
   if (tick % 30 === 0 && G.match) {
-    const lodD = world.quality === 'low' ? 25 : 40, cam = world.camera.position;
+    const lodD = world.quality === 'ultralow' ? 20 : world.quality === 'low' ? 25 : 40, cam = world.camera.position;
     for (const a of G.avatars.values()) {
       const dx = a.root.position.x - cam.x, dz = a.root.position.z - cam.z;
       a.setDetail(dx * dx + dz * dz > lodD * lodD);

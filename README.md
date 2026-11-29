@@ -6,7 +6,7 @@ Multiplayer **infection hide & seek** on a real 3D map of Dhaka, in the browser.
 
 Create a room, press **লিংক কপি** and send the link to friends. They land straight in your room, for example `https://dhaoa.onrender.com/?room=ABCD`. The server runs on Render's free plan, so the first visit after a quiet period can take about a minute to wake it up — the game shows a friendly **"সার্ভার জাগছে…"** screen with progress while it wakes, and the connection retries automatically.
 
-One player starts as the **Hunter**. Everyone else hides. A Hunter catches a Hider by touching them, and the Hider becomes a Hunter. When a catch happens, the Hunter gives the caught player a playful kick to the backside — a short (~0.9 s) animation, visual only; the rules do not change. The catch also has a "moment": the Hunter and the caught Hider feel a short camera shake, a ~0.4 s slow-motion on the character animations, a hit sound and a small screen flash — again visual/audio only, never slowing the server. Other players see the kick and the ring burst but get no shake or flash. On the low graphics level (or with prefers-reduced-motion) the shake, slow-mo and flash are skipped; the hit sound still plays. Once Hunters reach 25% of the starting players, anyone caught after that is eliminated instead. A PUBG-style safe zone shrinks four times. When a Hunter is within 30 m, a Hider hears a heartbeat and slows down. The closer the Hunter, the faster the heartbeat — very close, the camera shakes, the Hider's character trembles, and a "শিকারি খুব কাছে!" warning appears.
+One player starts as the **Hunter**. Everyone else hides. A Hunter catches a Hider by touching them, and the Hider becomes a Hunter. When a catch happens, the Hunter gives the caught player a playful kick to the backside — a short (~0.9 s) animation, visual only; the rules do not change. The catch also has a "moment": the Hunter and the caught Hider feel a short camera shake, a ~0.4 s slow-motion on the character animations, a hit sound and a small screen flash — again visual/audio only, never slowing the server. Other players see the kick and the ring burst but get no shake or flash. On the low or ultra-low graphics level (or with prefers-reduced-motion) the shake, slow-mo and flash are skipped; the hit sound still plays. Once Hunters reach 25% of the starting players, anyone caught after that is eliminated instead. A PUBG-style safe zone shrinks four times. When a Hunter is within 30 m, a Hider hears a heartbeat and slows down. The closer the Hunter, the faster the heartbeat — very close, the camera shakes, the Hider's character trembles, and a "শিকারি খুব কাছে!" warning appears.
 
 **Background music:** a slow synthesised ambient pad loop (A minor, Am–F–C–G) plays from the first click — calm in the lobby, tenser in a match, and it tightens a little more as the Hunter closes in (following the heartbeat level). It is always quiet under the heartbeat, hit and capture cues. Browsers block audio before any interaction, so the music only starts after the first click/tap. The **সাউন্ড: চালু/বন্ধ** button (lobby footer, and in the HUD during a match) mutes everything — music, heartbeat and cues — and the choice is remembered in the browser. Audio pauses while the tab is hidden, and the music stops when the match ends.
 
@@ -54,18 +54,21 @@ Bots run on the server and follow exactly the same rules as people: the same spe
 All sound is synthesised in the browser (WebAudio) — no audio files. The **সাউন্ড** button silences everything (music, heartbeat, cues, voice, ambience, footsteps) and the choice is remembered.
 
 - **Voice chat (PUBG-style, proximity):** inside a match, hold **T** (desktop) or hold the 🎙 button (phone) to talk. Only players within ~30 m hear you, louder when close; the mic button in the HUD (**মাইক**) turns the mic on/off and remembers the choice. The browser asks for microphone permission once — if you refuse, voice stays off and the game plays on. Voice is peer-to-peer (WebRTC mesh, one public STUN server, no TURN, no extra service); the game server only relays the connection setup messages, never the audio. The speaking player's name shows in the HUD. Bots have no voice. Eliminated players cannot talk to the living (no ghosting).
-- **Area-wise ambience:** the map sounds different as you move — traffic hum near main roads, market murmur near bazaars and tea stalls, birdsong near parks and trees, water shimmer near ponds and rivers, and a faint wind bed everywhere. Crossfades smoothly between areas; skipped on low graphics.
+- **Area-wise ambience:** the map sounds different as you move — traffic hum near main roads, market murmur near bazaars and tea stalls, birdsong near parks and trees, water shimmer near ponds and rivers, and a faint wind bed everywhere. Crossfades smoothly between areas; skipped on low or ultra-low graphics.
 - **Footsteps:** your own steps follow your real movement (walk / run / sprint / crouch, quieter when crouched, softer on grass). Other players' steps are computed from the snapshots already streaming at 15 Hz — no extra network traffic — and fade out past ~20 m. A Hunter's steps are louder and heavier, so a nearby Hunter is scary.
 
 ## Graphics
 
-The lobby has a quality setting. **Auto** starts on High on desktop and steps down if the frame rate drops.
+The lobby has a quality setting. **Auto** starts on High on desktop (Medium on phones, Ultra-low on weak devices with 2 GB RAM or fewer, or 2 CPU cores or fewer) and steps down if the frame rate drops — a struggling device drops straight to Ultra-low after the first second. A manual pick always sticks.
 
 | Level | What you get |
 |---|---|
 | High | 1.5× resolution, 4× MSAA, bloom, sharpening, tone mapping, colour grading |
 | Medium | 1.25× resolution, FXAA, sharpening, tone mapping, colour grading |
 | Low | native resolution, no post-processing, shorter view distance |
+| Ultra-low | 0.75× resolution, no post-processing, shortest view distance, no decoration |
+
+Map packs for the chunks nearest to you are fetched first, so the ground and buildings around you appear quickly instead of waiting for the whole area.
 
 On every level the city uses one custom shader. It draws:
 
@@ -90,7 +93,7 @@ The streets are dressed further, all generated deterministically from the same m
 - **Water tanks** — black or white plastic tanks on the roofs of taller buildings.
 - **Banners and cables** — cloth banners strung across streets on sagging cables, plus small banners hanging from electric poles.
 
-On the **low** graphics level the decoration is thinned out (no banners, cross-street cables or roof tanks) to save draw time — but trees, stalls and bins are never removed, because the server still blocks those spots and an invisible obstacle would be unfair. The quality setting applies to chunks streamed after it is changed.
+On the **low** and **ultra-low** graphics levels the decoration is thinned out (no banners, cross-street cables or roof tanks) to save draw time — but trees, stalls and bins are never removed, because the server still blocks those spots and an invisible obstacle would be unfair. The quality setting applies to chunks streamed after it is changed.
 
 There is also a sky dome with a sun glow. The characters are lit by an outdoor environment map and have soft contact shadows.
 
@@ -113,7 +116,7 @@ All looks are built on realistic rigged bodies instead of the old Mixamo X Bot m
 
 > **Jimmy loads from his public URL:** the male base (100 Avatars "Jimmy", CC-BY 4.0) is fetched at runtime from the Polygonal Mind repo, so there is no file to upload — the old manual `jimmy.glb` upload is no longer needed. If that host is ever down, male looks fall back to the old mannequin body. Jimmy is stylised flat colours rather than photoreal; a truly photoreal male would need a Mixamo character downloaded and uploaded by hand — see [`client/public/characters/CREDITS.md`](client/public/characters/CREDITS.md).
 
-Far-away players (> 40 m, or > 25 m on low quality) lose their creator accessories (hair, beard, hats, cloth pieces) until they come closer, which keeps mid-range Android phones smooth.
+Far-away players (> 40 m, or > 25 m on low quality and > 20 m on ultra-low) lose their creator accessories (hair, beard, hats, cloth pieces) until they come closer, which keeps mid-range Android phones smooth.
 
 The older ready-made roster (Michelle, Jimmy, Soldier, Robot and the colour variants) is still in the code as a fallback. To add models, see [`client/public/characters/CREDITS.md`](client/public/characters/CREDITS.md).
 

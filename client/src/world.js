@@ -197,29 +197,36 @@ export class World {
       this.mat.setVector2('fogR', this.fogR);
     });
     this.quality = null; this.pipes = [];
-    this.fps = []; this.autoQ = false;
+    this.fps = []; this.autoQ = false; this.fpsEarlyDone = false;
     this.engine.runRenderLoop(() => { scene.render(); this.#watchFps(); });
     addEventListener('resize', () => this.engine.resize());
   }
 
-  // quality: 'low' | 'medium' | 'high' | 'auto' (starts high on desktop, steps down if the frame rate is low)
+  // quality: 'ultralow' | 'low' | 'medium' | 'high' | 'auto' (auto picks a
+  // starting level from the device — weak devices start ultra-low — then
+  // steps down if the frame rate is low; a manual pick sticks)
   setQuality(q) {
     this.autoQ = q === 'auto';
+    if (this.autoQ) { this.fpsEarlyDone = false; this.fps = []; }
     const mobile = matchMedia('(hover:none)').matches;
-    const level = q === 'auto' ? (mobile ? 'medium' : 'high') : q;
+    // weak device: 2 GB RAM or fewer, or 2 CPU cores or fewer (both are
+    // missing on some browsers — then the FPS watch below still catches it)
+    const weak = (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
+    const level = q === 'auto' ? (weak ? 'ultralow' : mobile ? 'medium' : 'high') : q;
     this.#apply(level);
   }
 
   #apply(level) {
     if (level === this.quality) return;
     this.quality = level;
-    // facade detail for the city shader: 0 = plain (low), 0.6 = medium, 1 = full (high)
-    this.mat.setFloat('detail', level === 'low' ? 0 : level === 'medium' ? 0.6 : 1);
+    // facade detail for the city shader: 0 = plain (low / ultra-low), 0.6 = medium, 1 = full (high)
+    this.mat.setFloat('detail', level === 'low' || level === 'ultralow' ? 0 : level === 'medium' ? 0.6 : 1);
     for (const p of this.pipes) p.dispose();
     this.pipes = [];
     const dpr = window.devicePixelRatio || 1, scene = this.scene, cam = this.camera;
-    this.engine.setHardwareScalingLevel(1 / Math.min(dpr, level === 'high' ? 1.5 : level === 'medium' ? 1.25 : 1));
-    if (level === 'low') { this.fogBase = [140, 520]; this.setFog(...this.fogBase); return; }
+    // ultra-low renders at 0.75x resolution on top of the shorter fog
+    this.engine.setHardwareScalingLevel(1 / Math.min(dpr, level === 'high' ? 1.5 : level === 'medium' ? 1.25 : level === 'ultralow' ? 0.75 : 1));
+    if (level === 'low' || level === 'ultralow') { this.fogBase = level === 'ultralow' ? [100, 380] : [140, 520]; this.setFog(...this.fogBase); return; }
     this.fogBase = level === 'high' ? [200, 760] : [170, 640];
     this.setFog(...this.fogBase);
     const dp = new DefaultRenderingPipeline('dp', true, scene, [cam]);
@@ -239,11 +246,21 @@ export class World {
   #watchFps() {
     if (!this.autoQ) return;
     this.fps.push(this.engine.getFps());
+    // early check: after the first ~1 s, a genuinely struggling device drops
+    // straight to ultra-low instead of stepping down one level every ~4 s
+    if (!this.fpsEarlyDone && this.fps.length >= 60) {
+      this.fpsEarlyDone = true;
+      const avg = this.fps.reduce((a, b) => a + b, 0) / this.fps.length;
+      this.fps = [];
+      if (avg < 18 && this.quality !== 'ultralow') this.#apply('ultralow');
+      return;
+    }
     if (this.fps.length < 240) return;
     const avg = this.fps.reduce((a, b) => a + b, 0) / this.fps.length;
     this.fps = [];
     if (avg < 34 && this.quality === 'high') this.#apply('medium');
     else if (avg < 26 && this.quality === 'medium') this.#apply('low');
+    else if (avg < 20 && this.quality === 'low') this.#apply('ultralow');
   }
 
   #makeTree() {
