@@ -107,12 +107,13 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #teams small { color: var(--dim); margin-left: 3px; }
 #teams .hunt b { color: #ff7a6b; } #teams .hide b { color: #7cc4ff; }
 /* side icon column (PUBG-style): one small row of icon buttons by the
-   minimap — map, mic, others' voices, master sound, music. Desktop: the row
-   sits at the top, left of the top-right minimap, aligned with the
-   minimap's top edge (top 76 clears the teams pill, which ends ~62); phones:
-   left of the top-right minimap (see the coarse query). Icon-only, so the
-   row stays short; state is shown by colour, not text. z-index 7 lifts it
-   above the drag-to-look layer, which covers the right 55% of the screen. */
+   minimap — map, mic, sound (ONE sound button; everything sound-related
+   lives in the pop-up behind it). Desktop: the row sits at the top, left
+   of the top-right minimap, aligned with the minimap's top edge (top 76
+   clears the teams pill, which ends ~62); phones: left of the top-right
+   minimap (see the coarse query). Icon-only, so the row stays short;
+   state is shown by colour, not text. z-index 7 lifts it above the
+   drag-to-look layer, which covers the right 55% of the screen. */
 #sidecol { position: fixed; top: 76px; right: calc(14px + 210px + 8px); bottom: auto; z-index: 7; display: flex; gap: 6px; pointer-events: auto; }
 #sidecol button.icon { width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 50%; font-size: 17px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); display: grid; place-items: center; color: #fff; }
 /* inline SVG icons (currentColor) — no emoji font dependency: the 🗺 glyph
@@ -123,18 +124,23 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #bmute2.muted .ic-off { display: block; }
 #bmute2.muted .ic-on { display: none; }
 #speaking svg.ic { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; }
-/* volume pop-up: the two sliders (others' voices + music) live here. It
-   opens downward from the icon row on both desktop and phones (the row is
-   at the top now). Each slider carries its own pill background, so when
-   both are hidden the pop-up collapses to nothing and shows no stray box —
-   and a slider can never expand over the minimap (the pop-up's right edge
-   stays ~50px left of it). */
-#volpop { position: absolute; top: calc(100% + 8px); bottom: auto; left: 0; display: flex; flex-direction: column; gap: 6px; }
-#volpop input[type=range] { width: 140px; padding: 6px 10px; background: var(--glass); border: 1px solid var(--line); border-radius: 999px; accent-color: var(--gold); pointer-events: auto; }
+/* sound pop-up: EVERY sound control lives here, behind the ONE speaker
+   button in the icon row — master mute toggle on top, then the music
+   slider, then the others'-voices slider + its mute toggle. It opens
+   downward from the icon row, right-aligned to the row: the row's right
+   edge sits 232px from the screen edge while the minimap starts at 224px,
+   so the pop-up's right edge (2px inside the row) stays 10px clear of it.
+   Hidden until the speaker is tapped; tapping anywhere outside the side
+   column closes it again. */
+#volpop { position: absolute; top: calc(100% + 8px); bottom: auto; right: 2px; left: auto; display: flex; flex-direction: column; gap: 8px; width: 280px; padding: 10px 12px; background: var(--glass); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(8px); }
+#volpop[hidden] { display: none; }
+#volpop .volrow { margin-top: 0; }
+#volpop input[type=range] { flex: 1 1 auto; min-width: 0; padding: 0; background: none; border: 0; border-radius: 0; accent-color: var(--gold); pointer-events: auto; }
+#volpop #bmaster { width: 100%; }
+#bvoicetoggle.off { opacity: .5; }
 #bmic.muted { opacity: .5; }
 #bmic.on { background: rgba(111,209,111,.9); color: #08130a; border-color: #b8e6b0; }
 #bmic.speaking { background: rgba(255,197,61,.92); color: #1a1205; border-color: #ffe39a; animation: micpulse 1s ease-in-out infinite alternate; }
-#bvoice.off { opacity: .5; }
 @keyframes micpulse { from { box-shadow: 0 0 0 0 rgba(255,197,61,.5); } to { box-shadow: 0 0 0 6px rgba(255,197,61,0); } }
 /* zone timer pill (reference style: dark pill, ⚠, white mm:ss): centred
    directly under the minimap on both desktop and phones — right-aligned
@@ -287,8 +293,8 @@ tr.me td { font-weight: 700; color: var(--gold); }
 /* phones and tablets: compact HUD that leaves the thumbs free.
    Top bar is one flex row (role · clock · teams) so the pills can never
    overlap each other or the minimap; on narrow portrait screens the teams
-   pill wraps to a second row. The mic / speaker / sound / music icons live
-   in one small row left of the minimap (PUBG-style); the zone timer pill
+   pill wraps to a second row. The mic and sound icons live in one small
+   row left of the minimap (PUBG-style); the zone timer pill
    sits directly under the minimap. */
 @media (pointer: coarse) {
   #hud .pill, #clock, #bars, #mini { backdrop-filter: none; }
@@ -343,10 +349,12 @@ tr.me td { font-weight: 700; color: var(--gold); }
      the minimap nor the clock. */
   #sidecol { top: calc(94px + env(safe-area-inset-top)); right: calc(112px + env(safe-area-inset-right)); bottom: auto; left: auto; }
   #sidecol button.icon { width: 32px; height: 32px; font-size: 16px; }
-  /* volume pop-up: opens below the icon row, shifted left so its right edge
-     stays clear of the zone pill (left edge ≈673px at 844px wide). */
-  #volpop { top: calc(100% + 8px); bottom: auto; left: -24px; }
-  #volpop input[type=range] { width: 130px; }
+  /* volume pop-up: opens below the icon row, shifted 28px left of the
+     row's right edge so it stays clear of the zone pill — the pill is
+     centred under the minimap and its left edge can reach ~113px from the
+     screen edge with a long timer + 3-digit distance, so the pop-up's
+     right edge sits 140px out. */
+  #volpop { top: calc(100% + 8px); bottom: auto; right: 28px; left: auto; }
   /* exit: below the one-row top bar, clear of the status bars (top 105px). */
   #bexit { top: calc(66px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); min-height: 32px; }
   #lockhint { display: none !important; }
@@ -372,7 +380,7 @@ tr.me td { font-weight: 700; color: var(--gold); }
      there is no room left of the minimap in portrait (bars on the left,
      minimap on the right). The volume pop-up opens below the row. */
   #sidecol { top: calc(321px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); }
-  #volpop { left: 0; }
+  #volpop { right: 2px; left: auto; }
   /* exit: below the two-row top bar, clear of the status bars (top 155px). */
   #bexit { top: calc(110px + env(safe-area-inset-top)); }
   #mini { top: calc(155px + env(safe-area-inset-top)); width: 116px; height: 116px; }

@@ -13,7 +13,34 @@ import {
   LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { paintBody, paintVariant, buildHead, buildHips, BoneFollower } from './look.js';
+import { paintBody, paintVariant, buildHead, buildHips, BoneFollower, TEXAVG } from './look.js';
+
+// Per-vertex albedo texel tables (see look.js paintRegions): the baked
+// textures carry strong colours that plain vertex paint cannot override,
+// so the paint divides the picked colour by the texel at each vertex.
+// Tables live in characters/<base>-tex.json (generated from the model
+// files; regenerate if a .glb/.vrm changes). Cached per base file; a
+// missing table falls back to the per-region averages in TEXAVG.
+const texCache = new Map();
+async function loadTexel(file) {
+  const key = /michelle/i.test(file || '') ? 'michelle' : /jimmy/i.test(file || '') ? 'jimmy' : null;
+  if (!key) return { v: null, avg: null };
+  if (!texCache.has(key)) {
+    texCache.set(key, (async () => {
+      try {
+        const j = await fetch(BASE + key + '-tex.json').then(r => r.json());
+        const v = new Map();
+        for (const [name, b64] of Object.entries(j)) {
+          const bin = atob(b64), arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          v.set(name, arr);
+        }
+        return { v, avg: TEXAVG[key] };
+      } catch { return { v: null, avg: TEXAVG[key] }; }
+    })());
+  }
+  return texCache.get(key);
+}
 
 const BASE = 'characters/';
 
@@ -232,8 +259,9 @@ export class CharacterLib {
     // warm/dark on him. One value per base file, tuned from the measured
     // texture averages — change here if the live render is still off.
     const texLevel = /michelle/i.test(def.file || '') ? 1.6 : /jimmy/i.test(def.file || '') ? 1.15 : 1;
-    if (look) paintBody(meshes, inst.skeletons[0], look, texLevel);
-    else if (def.skin || def.top || def.bot) paintVariant(meshes, inst.skeletons[0], def, texLevel);
+    const tex = await loadTexel(def.file);
+    if (look) paintBody(meshes, inst.skeletons[0], look, texLevel, tex);
+    else if (def.skin || def.top || def.bot) paintVariant(meshes, inst.skeletons[0], def, texLevel, tex);
     else if (def.tint) {
       const tint = Color3.FromHexString(def.tint);
       for (const m of meshes) {
@@ -270,7 +298,22 @@ export class CharacterLib {
     const ci = new CharacterInstance(this.scene, holder, meshes, anims, def, body, bones);
     if (look) {
       const head = find('Head'), headTop = find('HeadTop_End'), hips = find('Hips');
+      // face shape (look.face): the base models have one baked face each, so
+      // the choice is the head's proportions — a small Head-bone scale reads
+      // as a different face (PUBG's face grid). Applied before the followers
+      // are built, so the hair follows the new head shape. Mixamo clips carry
+      // no scale keys, so the animation never overwrites it.
+      if (head) {
+        const FACE_SCALE = [[1, 1, 1], [1.08, 0.96, 1.04], [0.94, 1.08, 0.96], [1.10, 1.00, 1.08]][look.face || 0] || [1, 1, 1];
+        head.scaling.set(FACE_SCALE[0], FACE_SCALE[1], FACE_SCALE[2]);
+      }
       if (look.g === 1) { const chest = find('Spine2'); if (chest) chest.scaling.x *= 0.9; }
+      // The Head bone the skinning uses is a different object from the
+      // TransformNode above — Skeleton.prepare() copies the node's scale
+      // into the bone, but only when it runs (once per frame in the game).
+      // Sync it now so the face shape is already right in the first frame
+      // (and in any headless check that reads the bone matrices).
+      for (const sk of inst.skeletons) sk.prepare(true);
       body.computeWorldMatrix(true);
       for (const n of body.getChildTransformNodes(false)) n.computeWorldMatrix(true);
       const dist = (a, b) => (a && b ? Vector3.Distance(a.getAbsolutePosition(), b.getAbsolutePosition()) : 0);

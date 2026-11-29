@@ -49,7 +49,8 @@ export class BotBrain {
     this.preyId = null;    // hider id currently being chased
     this.preyD = 1e9;
     this.fleeAngle = null; // flee direction when the threat is heard, not seen
-    this.stuckX = 0; this.stuckZ = 0; this.stuckChecked = 0;
+    this.fleeThreatX = null; this.fleeThreatZ = null; // where the hunter was last seen (flee angle is recomputed from here)
+    this.stuckChecked = 0; this.odometer = 0; this.stuckOdometer = 0; // total metres walked, for the stuck check below
     this.sweepSeen = [];   // recently visited sweep nodes (avoid immediate revisit)
     this.hideSpot = null;
     // direct steering (see toZone/#move): a point to walk straight at with
@@ -518,6 +519,19 @@ export class BotBrain {
     return blocked / total;
   }
 
+  // How long to stay crouched in a hiding spot (game seconds): a spot
+  // that is really covered earns a long wait; open ground earns almost
+  // none — a bot crouched in the middle of a road for 50 s is not hiding,
+  // it is a statue (measured: 28.7 s standing still in the open with the
+  // hunter far away). Cover 0.25 means only ~4 of 16 sampled points are
+  // inside a building — still exposed from most angles.
+  hideWait() {
+    const c = this.coverAt(this.p.x, this.p.z);
+    if (c < 0.25) return 6 + rnd() * 6;      // open ground: re-pick soon
+    if (c < 0.5) return 12 + rnd() * 8;      // partial cover
+    return 20 + rnd() * 20;                  // genuinely covered
+  }
+
   // Escape routes from a graph node: street degree + nearby nodes within 25 m.
   // A dead end (degree 1, nothing nearby) is a trap, not a hiding spot.
   escapeAt(node) {
@@ -667,19 +681,36 @@ export class BotBrain {
   // only runs on the three best cheap candidates.
   pickFleeTarget(threat, safe, ctx, t) {
     const p = this.p;
-    let angle = this.fleeAngle;
+    let angle;
     if (threat) {
       const ax = p.x - threat.x, az = p.z - threat.z, L = Math.hypot(ax, az) || 1;
       angle = Math.atan2(az, ax);
       this.fleeAngle = angle;
-    } else if (angle == null) {
+      // remember where the hunter was last seen: the angle is recomputed
+      // from here when the hunter slips out of sight, so the escape
+      // direction stays "away" as the bot moves
+      this.fleeThreatX = threat.x; this.fleeThreatZ = threat.z;
+    } else if (this.fleeThreatX != null) {
+      // heartbeat only, no eyes on the hunter: run away from where it was
+      // last seen, recomputed from where we are NOW. A stored compass
+      // angle goes stale as the bot moves — the old code ran 70 m on it
+      // and could loop back past the hunter it was fleeing.
+      const ax = p.x - this.fleeThreatX, az = p.z - this.fleeThreatZ, L = Math.hypot(ax, az) || 1;
+      angle = Math.atan2(az, ax);
+      this.fleeAngle = angle;
+    } else if (this.fleeAngle == null) {
       angle = rnd() * Math.PI * 2;
       this.fleeAngle = angle;
+    } else {
+      angle = this.fleeAngle;
     }
+    // no eyes on the hunter: a shorter hop, so the bot re-checks sooner
+    // instead of committing to a 70 m run in a guessed direction
+    const hop = threat ? 70 : 30;
     const cands = [];
     for (let i = 0; i < 12; i++) {
       const jitter = (rnd() - 0.5) * 0.9; // fan out around the flee direction
-      const tx = p.x + Math.cos(angle + jitter) * 70, tz = p.z + Math.sin(angle + jitter) * 70;
+      const tx = p.x + Math.cos(angle + jitter) * hop, tz = p.z + Math.sin(angle + jitter) * hop;
       const node = this.g.randomIn(tx, tz, 40, rnd);
       if (node < 0 || !this.inMain(node)) continue;
       const x = this.g.x[node], z = this.g.z[node];
@@ -870,22 +901,46 @@ export class BotBrain {
       const seen = this.visibleHunters(ctx);
       const threat = seen.length ? seen[0].k : null;
       const td = seen.length ? seen[0].d : 1e9;
-      if (threat || hb > 0.25) {
-        // FLEE — re-aim about twice a second so the escape adapts if cut off.
-        // The heartbeat is the early warning: run before the hunter is seen,
-        // not after.
-        if (this.mode !== 'flee' || this.think <= 0) {
+      // FLEE COMMITMENT: a bot already running an escape route keeps
+      // running it even if the hunter flickers out of sight for a tick.
+      // visibleHunters only sees 40 m, so a hunter at ~40 m flips in and
+      // out of sight as the bot takes single steps — and every flip
+      // replaced the path (flee beeline one tick, hide-spot route the
+      // next), so the bot took one step west, one step east, and netted
+      // ~0 m for seconds while standing in the open road in front of the
+      // hunter (measured: 0.3 m in 3.5 s, mode flipping flee/relocate,
+      // pickFleeTarget called every ~0.1 s). The route is only abandoned
+      // when it ends, or when the threat closes to <6 m (re-aim below).
+      if (threat || hb > 0.25 || (this.mode === 'flee' && (this.path.length || this.steer))) {
+        // FLEE — but COMMIT to one escape route. Re-aiming every 0.7 s
+        // with a fresh random node made the bot shuffle between waypoints
+        // and never get anywhere (measured: 0.4 m in 40 s in flee mode
+        // with the hunter 4 m behind it, path 3-11 waypoints the whole
+        // time — it looked idle while "fleeing"). Re-aim only when the
+        // route is gone. (The old extra trigger — re-aim when the threat
+        // closed to <6 m — was removed: a winding street route can bring
+        // the bot within 6 m of the hunter mid-escape, and re-aiming then
+        // reset the route before it was finished, trapping the bot in a
+        // ~6 m pocket. A close threat makes the bot sprint along its
+        // current route instead — see `close` below — and the odometer
+        // stuck check still rescues a bot that truly stops moving.)
+        if (this.mode !== 'flee' || (!this.path.length && !this.steer)) {
           this.pickFleeTarget(threat, safe, ctx, t);
-          this.mode = 'flee'; this.think = 0.7;
+          this.mode = 'flee'; this.think = 2.0;
         }
         const close = (threat && td < 12) || hb > 0.55;
-        sprint = close && p.stamina > 20;
+        // sprint threshold is 5, not 20: at >20 the bot chattered on the
+        // boundary (sprint one tick, drain to 19, no regen for a second
+        // because staminaAt kept refreshing) and its stamina pinned at
+        // ~19-20 for the whole chase, so it could never actually sprint.
+        sprint = close && p.stamina > 5;
         speed = sprint ? CFG.speed.sprint : CFG.speed.run;
       } else if (hb > 0.15) {
         // hunter close but unseen — the heartbeat is the warning: freeze in
         // cover, or creep to nearby cover if standing in the open
         if (this.coverAt(p.x, p.z) > 0.25) {
           p.crouch = true; speed = 0; this.mode = 'hidden'; this.path = [];
+          this.waitUntil = m.elapsed + this.hideWait();
         } else {
           if (this.mode !== 'creep' || this.think <= 0) {
             this.pickCreepCover(t);
@@ -901,27 +956,47 @@ export class BotBrain {
                  (this.mode === 'hidden' && m.elapsed > this.waitUntil)) {
         // pick a genuinely good hiding spot (cover + escape routes, away from others)
         this.fleeAngle = null;
-        if (!this.pickHideSpot(safe, ctx, t)) this.pickSpreadPoint(safe, ctx);
-        this.mode = 'relocate';
-        speed = phase.key === 'hide' ? CFG.speed.run : CFG.speed.walk + 1;
+        this.fleeThreatX = null; this.fleeThreatZ = null;
+        this.pickHideSpot(safe, ctx, t) || this.pickSpreadPoint(safe, ctx);
+        if (!this.path.length && !this.steer) {
+          // no route anywhere (pocket, or every sampled spot failed): nudge
+          // to a nearby node with the escape ladder instead of claiming to
+          // relocate with an empty path — the old code set mode='relocate'
+          // with no path, the relocate branch sent it straight back to
+          // 'hidden' with a fresh 6-40 s wait, and the bot stood in the
+          // open re-picking the same failed spots for a whole match
+          const n = this.g.randomIn(p.x, p.z, 30, rnd);
+          if (n >= 0) this.goTo(n, true);
+        }
+        if (this.path.length || this.steer) {
+          this.mode = 'relocate';
+          speed = phase.key === 'hide' ? CFG.speed.run : CFG.speed.walk + 1;
+        } else {
+          // still nowhere to go: stay hidden but retry soon, not in 40 s
+          this.mode = 'hidden'; this.path = [];
+          this.waitUntil = m.elapsed + 2 + rnd() * 2;
+          p.crouch = true; speed = 0;
+        }
       } else if (this.mode === 'relocate' || this.mode === 'zone') {
         // keep walking to the chosen point instead of freezing mid-path:
         // a bot that stops wherever it happens to be may be standing on a
         // road that cuts through a building footprint (or in the open)
-        if (!this.path.length) {
+        // (an active steer counts as still travelling — dropping to hidden
+        // here would strand the escape steer the bot is riding)
+        if (!this.path.length && !this.steer) {
           if (this.mode === 'zone') this.mode = 'idle'; // arrived in the zone: pick a hiding spot next
           // waits are GAME time, not wall time: at 20x harness speed a
           // 20 s wall wait is 400 game-s and the bot never wakes, while
           // at 1x live play the two are identical
           // a bot that arrived in the OPEN re-picks soon: standing in the
           // middle of a road for a minute is not hiding
-          else { this.mode = 'hidden'; this.waitUntil = m.elapsed + (this.coverAt(p.x, p.z) < 0.12 ? 8 + rnd() * 7 : 20 + rnd() * 30); }
+          else { this.mode = 'hidden'; this.waitUntil = m.elapsed + this.hideWait(); }
         }
         speed = phase.key === 'hide' ? CFG.speed.run : CFG.speed.walk + 1;
       } else {
         // hidden: stay crouched and still (game-time wait — see above)
         // ...unless the spot turned out to be open ground: re-pick soon
-        if (this.mode !== 'hidden') { this.mode = 'hidden'; this.path = []; this.waitUntil = m.elapsed + (this.coverAt(p.x, p.z) < 0.12 ? 8 + rnd() * 7 : 15 + rnd() * 40); }
+        if (this.mode !== 'hidden') { this.mode = 'hidden'; this.path = []; this.waitUntil = m.elapsed + this.hideWait(); }
         p.crouch = true; speed = 0;
       }
     } else {
@@ -1062,18 +1137,31 @@ export class BotBrain {
     // (walls and corners no longer trap a bot for the rest of the match).
     // Game time, like the waits above: a 2.5 s wall check is 50 game-s
     // at 20x, during which a stuck bot takes fatal zone damage.
+    // "Progress" is TOTAL metres walked (odometer), not net displacement:
+    // a bot faithfully following a winding street route can double back
+    // and net <1 m in 2.5 s while walking 10 m of road — the old net-
+    // displacement check called that "stuck", cleared the path, and the
+    // flee branch re-aimed a fresh route, so the bot re-aimed every ~2 s
+    // and oscillated in a ~6 m pocket in front of the hunter (measured:
+    // 7.1 m in 40 s in flee mode, path 17-23 waypoints the whole time).
+    // Only a bot that is truly not moving at all is stuck.
     if (speed > 0 && this.path.length && this.mode !== 'ambush' && this.mode !== 'hidden') {
       if (m.elapsed - this.stuckChecked > 2.5) {
-        if (D(p.x, p.z, this.stuckX, this.stuckZ) < 1) {
+        if ((this.odometer || 0) - (this.stuckOdometer || 0) < 1) {
           this.path = [];
-          const n = this.g.randomIn(p.x, p.z, 20, rnd);
-          if (n >= 0) this.goTo(n, true); // escaping a stuck spot beats a clean route
+          // a stuck FLEEING bot re-aims a fresh escape (away from the
+          // threat) instead of wandering to a random nearby node — the
+          // random node could be back toward the hunter
+          if (this.mode !== 'flee') {
+            const n = this.g.randomIn(p.x, p.z, 20, rnd);
+            if (n >= 0) this.goTo(n, true);
+          }
           this.think = 0;
         }
-        this.stuckX = p.x; this.stuckZ = p.z; this.stuckChecked = m.elapsed;
+        this.stuckOdometer = this.odometer || 0; this.stuckChecked = m.elapsed;
       }
     } else if (m.elapsed - this.stuckChecked > 2.5) {
-      this.stuckX = p.x; this.stuckZ = p.z; this.stuckChecked = m.elapsed;
+      this.stuckOdometer = this.odometer || 0; this.stuckChecked = m.elapsed;
     }
 
     this.#move(dt, speed, sprint, t);
@@ -1112,6 +1200,7 @@ export class BotBrain {
       else { p.x += dx / d * budget; p.z += dz / d * budget; moved += budget; p.yaw = Math.atan2(dx, dz); budget = 0; }
     }
     if (moved > 0.01 && this.path.length) { const [tx, tz] = this.path[0]; p.yaw = Math.atan2(tx - p.x, tz - p.z); }
+    this.odometer = (this.odometer || 0) + moved;
     p.sprint = sprint && moved > 0;
     if (p.sprint) { p.stamina = Math.max(0, p.stamina - CFG.stamina.drain * dt); p.staminaAt = t; }
     p.y = 0;
@@ -1152,6 +1241,7 @@ export class BotBrain {
     p.sprint = sprint && moved > 0;
     if (p.sprint) { p.stamina = Math.max(0, p.stamina - CFG.stamina.drain * dt); p.staminaAt = t; }
     p.y = 0;
+    this.odometer = (this.odometer || 0) + moved;
     if (D(p.x, p.z, this.steerStuckX, this.steerStuckZ) > 2) {
       // making real progress: reset the stall anchor (a bot shuffling
       // back and forth in a corner moves every tick but goes nowhere —

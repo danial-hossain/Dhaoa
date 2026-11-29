@@ -75,9 +75,10 @@ document.addEventListener('keydown', ensureMusic);
 function updateMuteUI() {
   const m = store.get('dhaoa.muted') === '1';
   const a = $('bmute'); if (a) a.textContent = m ? 'সাউন্ড: বন্ধ' : 'সাউন্ড: চালু';
-  // the HUD button is an icon now (it lives in the side column): the
-  // speaker / speaker-x SVGs swap via the .muted class, no emoji.
-  const b = $('bmute2'); if (b) { b.classList.toggle('muted', m); b.setAttribute('aria-label', m ? 'সাউন্ড বন্ধ' : 'সাউন্ড চালু'); }
+  // the HUD speaker is ONE sound button now (it opens the sound pop-up):
+  // the speaker / speaker-x SVGs swap via the .muted class, no emoji.
+  const b = $('bmute2'); if (b) { b.classList.toggle('muted', m); b.setAttribute('aria-label', 'সাউন্ড সেটিংস'); }
+  const c = $('bmaster'); if (c) c.textContent = m ? 'সাউন্ড: বন্ধ' : 'সাউন্ড: চালু';
 }
 function toggleMute() {
   const m = store.get('dhaoa.muted') !== '1';
@@ -88,16 +89,23 @@ function toggleMute() {
   toast(m ? 'সাউন্ড বন্ধ' : 'সাউন্ড চালু');
 }
 $('bmute').onclick = toggleMute;
-$('bmute2').onclick = toggleMute;
+// the HUD speaker is the ONE sound button: tap = open/close the sound
+// pop-up (master mute, music volume, others' voices all live inside it).
+// The master mute itself is the toggle at the top of the pop-up; tapping
+// anywhere outside the side column closes the pop-up again.
+$('bmute2').onclick = () => { const p = $('volpop'); if (p) p.hidden = !p.hidden; };
+const _bm = $('bmaster'); if (_bm) _bm.onclick = toggleMute;
+document.addEventListener('pointerdown', e => {
+  const p = $('volpop'); if (!p || p.hidden) return;
+  if (!e.target.closest || !e.target.closest('#sidecol')) p.hidden = true;
+});
 sound.setMuted(store.get('dhaoa.muted') === '1');
 updateMuteUI();
 
 // ---- music volume (music bus only; heartbeat/cues/voice/steps unaffected)
 // 0–100 in localStorage as dhaoa.musicVol, default 100 (= the original
-// loudness). Both sliders (lobby footer + side icon column) write the same
-// value and stay in sync; the HUD slider hides in the volume pop-up below
-// the icon row, so it can never cover the minimap. 0% = music silent,
-// everything else still audible.
+// loudness). Both sliders (lobby footer + sound pop-up) write the same
+// value and stay in sync. 0% = music silent, everything else audible.
 function readMusicVol() {
   const v = parseInt(store.get('dhaoa.musicVol') || '100', 10);
   return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 100;
@@ -108,12 +116,11 @@ function applyMusicVol(v, save) {
   sound.setMusicVol(v / 100);
   for (const id of ['bmusvol', 'bmusvol2']) { const el = $(id); if (el) el.value = String(v); }
   const t = $('bmusvoltxt'); if (t) t.textContent = v + '%';
+  const t2 = $('bmusvol2txt'); if (t2) t2.textContent = v + '%';
 }
 const _mv1 = $('bmusvol'), _mv2 = $('bmusvol2');
 if (_mv1) _mv1.addEventListener('input', () => applyMusicVol(parseInt(_mv1.value, 10) || 0, true));
 if (_mv2) _mv2.addEventListener('input', () => applyMusicVol(parseInt(_mv2.value, 10) || 0, true));
-const _mvb = $('bmusvolbtn');
-if (_mvb) _mvb.onclick = () => { const s = $('bmusvol2'); if (s) s.hidden = !s.hidden; };
 applyMusicVol(readMusicVol(), false);
 // pause all audio while the tab is hidden (music, heartbeat, cues)
 document.addEventListener('visibilitychange', () => {
@@ -121,6 +128,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) sound.ctx.suspend().catch(() => {});
   else sound.ctx.resume().catch(() => {});
 });
+// UI click: one quiet blip on any button tap (delegated, so it covers every
+// button without touching each handler). cue() is a no-op before unlock.
+document.addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('button')) sound.cue('click'); });
 
 // ---- install as an app (PWA): service worker + install prompt
 // The service worker caches the app shell and the map packs so repeat
@@ -207,22 +217,22 @@ async function setPTT(on) {
 addEventListener('keydown', e => { if (e.code === 'KeyT' && G.match && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) setPTT(true); });
 addEventListener('keyup', e => { if (e.code === 'KeyT') setPTT(false); });
 
-// ---- others' voices: how loud nearby players sound (people icon + slider)
-// Tap the people icon = stop/start hearing other players (persisted as
-// dhaoa.othersMuted) and show the volume slider, like the music control;
-// the slider sets their loudness (0% = silent, same as muted) and is
-// persisted as dhaoa.voiceVol. Only remote voices go through this gain —
-// your own mic, heartbeat and cues are untouched. Master mute ("সাউন্ড:
-// বন্ধ") still silences everything.
+// ---- others' voices: how loud nearby players sound (in the sound
+// pop-up, under the master mute + music rows). The small toggle stops /
+// starts hearing other players (persisted as dhaoa.othersMuted) and the
+// slider sets their loudness (0% = silent, same as muted, persisted as
+// dhaoa.voiceVol). Only remote voices go through this gain — your own mic,
+// heartbeat and cues are untouched. Master mute still silences everything.
 function readVoiceVol() {
   const v = parseInt(store.get('dhaoa.voiceVol') || '100', 10);
   return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 100;
 }
 function updateVoiceUI() {
-  const b = $('bvoice'); if (!b) return;
+  const b = $('bvoicetoggle'); if (!b) return;
   const audible = !voice.othersMuted && voice.othersVol > 0;
-  // the icon is fixed (people = other players); the dimmed state shows "off"
+  // the toggle dims when others are off
   b.classList.toggle('off', !audible);
+  b.textContent = audible ? 'শুনছি' : 'বন্ধ';
   b.setAttribute('aria-label', audible ? 'অন্যদের কথা শোনা যাচ্ছে' : 'অন্যদের কথা বন্ধ');
 }
 function applyVoiceVol(v, save) {
@@ -235,15 +245,15 @@ function applyVoiceVol(v, save) {
   }
   voice.setOthersVol(v / 100);
   const el = $('bvoicevol'); if (el) el.value = String(v);
+  const t = $('bvoicevoltxt'); if (t) t.textContent = v + '%';
   updateVoiceUI();
 }
 voice.setOthersVol(readVoiceVol() / 100);
 voice.setOthersMuted(store.get('dhaoa.othersMuted') === '1');
 const _vv = $('bvoicevol');
 if (_vv) _vv.addEventListener('input', () => applyVoiceVol(parseInt(_vv.value, 10) || 0, true));
-const _vb = $('bvoice');
-if (_vb) _vb.onclick = () => {
-  const s = $('bvoicevol'); if (s) s.hidden = !s.hidden; // expand the slider, like ♪
+const _vt = $('bvoicetoggle');
+if (_vt) _vt.onclick = () => {
   const muted = !voice.othersMuted;
   voice.setOthersMuted(muted);
   store.set('dhaoa.othersMuted', muted ? '1' : '0');
@@ -303,16 +313,111 @@ function arrow(g, x, y, a, r, col) {
 }
 function drawZones(g, toS, scale) {
   const s = G.snap; if (!s) return;
-  if (s.next) { const p = toS(s.next.x, s.next.z); g.beginPath(); g.arc(p[0], p[1], s.next.r / MS * scale, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke(); }
-  const p = toS(s.zone.x, s.zone.z); g.beginPath(); g.arc(p[0], p[1], s.zone.r / MS * scale, 0, 7); g.strokeStyle = '#2d6bff'; g.lineWidth = 3; g.stroke();
+  // NOTE: the end angle must be a full turn (2π). 7 rad is more than 2π,
+  // which is fine clockwise, but counterclockwise it normalises to a
+  // 7 − 2π ≈ 41° arc — the shade hole then misses a wedge and a diagonal
+  // band of shade stays inside the zone (that was the stripe on the map).
+  const TAU = Math.PI * 2;
+  if (s.next) { const p = toS(s.next.x, s.next.z); g.beginPath(); g.arc(p[0], p[1], s.next.r / MS * scale, 0, TAU); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke(); }
+  const p = toS(s.zone.x, s.zone.z); g.beginPath(); g.arc(p[0], p[1], s.zone.r / MS * scale, 0, TAU); g.strokeStyle = '#2d6bff'; g.lineWidth = 3; g.stroke();
   // shade outside of zone
-  g.save(); g.beginPath(); g.rect(0, 0, g.canvas.width, g.canvas.height); g.arc(p[0], p[1], s.zone.r / MS * scale, 0, 7, true); g.fillStyle = 'rgba(45,107,255,.18)'; g.fill(); g.restore();
+  g.save(); g.beginPath(); g.rect(0, 0, g.canvas.width, g.canvas.height); g.arc(p[0], p[1], s.zone.r / MS * scale, 0, TAU, true); g.fillStyle = 'rgba(45,107,255,.18)'; g.fill(); g.restore();
 }
 function teammates() {
   const out = []; const s = G.snap; if (!s || !G.alive) return out;
   const myTeam = G.role === 'hunter' ? 1 : 0;
   for (const r of s.pl) if (r[0] !== G.id && r[5] === myTeam) out.push(r);
   return out;
+}
+
+// ---------------------------------------------------------------- pack detail for the maps
+// The overview (320 KB) only carries the main roads, so in fringe areas it
+// has no streets at all — although the 3D world, built from the 26 MB
+// chunk packs, has streets and buildings there. That is why the fullscreen
+// map could look blank where the player was standing on a street. The
+// maps draw the packs covering the visible area on top of the overview:
+// streets and building blocks, PUBG-style. Packs are fetched on demand
+// (the browser cache already holds the ones the 3D worker fetched) and
+// the detail appears on the next redraw — the big map redraws while open
+// and the minimap every few ticks — so opening the map never waits on it.
+// Packs are cached whole: dropping a pack (when the player moves far
+// away) also forgets it, so it can be fetched again if they come back.
+const CK = OV.chunk; // chunk size in metres (500)
+const detailPacks = new Map(); // pack key -> 'pending' | Map(chunk key -> { roads: [{ w, pts }], blds: [[x, z, ...]] })
+function detailChunkCount() { let n = 0; for (const v of detailPacks.values()) if (v instanceof Map) n += v.size; return n; }
+function detailEnsure(x0, z0, x1, z1) {
+  const cx0 = Math.max(0, Math.floor(x0 / CK)), cx1 = Math.min(OV.ncx - 1, Math.floor(x1 / CK));
+  const cz0 = Math.max(0, Math.floor(z0 / CK)), cz1 = Math.min(OV.ncy - 1, Math.floor(z1 / CK));
+  for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
+    const pk = Math.floor(cx / OV.pack) + '_' + Math.floor(cz / OV.pack);
+    if (detailPacks.has(pk)) continue;
+    detailPacks.set(pk, 'pending');
+    fetch('map/packs/p_' + pk + '.json').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+      .then(pack => {
+        const chunks = new Map();
+        for (const [ck, cv] of Object.entries(pack)) {
+          // pack keys are GLOBAL chunk indices (e.g. p_0_1 holds 0_4..3_7)
+          const [gx, gz] = ck.split('_').map(Number), ox = gx * CK, oz = gz * CK;
+          const roads = [];
+          for (const r of cv.r || []) {
+            const a = r[3]; if (!a || a.length < 4) continue;
+            const pts = [];
+            for (let i = 0; i < a.length; i += 2) pts.push(ox + a[i] / 10, oz + a[i + 1] / 10);
+            roads.push({ w: r[1] / 10, pts });
+          }
+          const blds = [];
+          for (const b of cv.b || []) {
+            const a = b[2]; if (!a || a.length < 6) continue;
+            const pts = [];
+            for (let i = 0; i < a.length; i += 2) pts.push(ox + a[i] / 10, oz + a[i + 1] / 10);
+            blds.push(pts);
+          }
+          chunks.set(gx + '_' + gz, { roads, blds });
+        }
+        detailPacks.set(pk, chunks);
+        if (detailChunkCount() > 96) { // prune packs far from the player once they move on
+          const ds = [];
+          for (const [k, v] of detailPacks) {
+            if (!(v instanceof Map)) continue;
+            const [px, py] = k.split('_').map(Number);
+            ds.push([((px + 0.5) * OV.pack * CK - ctl.x) ** 2 + ((py + 0.5) * OV.pack * CK - ctl.z) ** 2, k, v.size]);
+          }
+          ds.sort((a, b) => a[0] - b[0]);
+          let n = detailChunkCount();
+          for (let i = ds.length - 1; i >= 0 && n > 64; i--) { detailPacks.delete(ds[i][1]); n -= ds[i][2]; }
+        }
+      });
+  }
+}
+function detailGet(cx, cz) {
+  const pk = detailPacks.get(Math.floor(cx / OV.pack) + '_' + Math.floor(cz / OV.pack));
+  return pk instanceof Map ? pk.get(cx + '_' + cz) : undefined;
+}
+function drawDetail(g, toS, scale, x0, z0, x1, z1) {
+  const cx0 = Math.floor(x0 / CK), cx1 = Math.floor(x1 / CK), cz0 = Math.floor(z0 / CK), cz1 = Math.floor(z1 / CK);
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (let pass = 0; pass < 2; pass++) {
+    for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
+      const ch = detailGet(cx, cz); if (!ch) continue;
+      for (const r of ch.roads) {
+        const w = Math.max(1, r.w / MS * scale);
+        g.beginPath();
+        for (let i = 0; i < r.pts.length; i += 2) { const p = toS(r.pts[i], r.pts[i + 1]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }
+        if (pass === 0) { g.strokeStyle = 'rgba(0,0,0,.20)'; g.lineWidth = w + 1; }
+        else { g.strokeStyle = r.w >= 8 ? '#f6b55a' : r.w >= 5 ? '#f2cf6e' : '#fff'; g.lineWidth = w; }
+        g.stroke();
+      }
+    }
+  }
+  g.fillStyle = '#cfc8b8';
+  for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
+    const ch = detailGet(cx, cz); if (!ch) continue;
+    for (const b of ch.blds) {
+      g.beginPath();
+      for (let i = 0; i < b.length; i += 2) { const p = toS(b[i], b[i + 1]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }
+      g.closePath(); g.fill();
+    }
+  }
 }
 const mc = $('mc'), mctx = mc.getContext('2d');
 function drawMini() {
@@ -321,6 +426,9 @@ function drawMini() {
   mctx.fillStyle = '#ebe7de'; mctx.fillRect(0, 0, mc.width, mc.height);
   mctx.drawImage(off, px - vw / 2, py - vh / 2, vw, vh, 0, 0, mc.width, mc.height);
   const toS = (x, z) => [mc.width / 2 + (x / MS - px) * sc, mc.height / 2 + ((MH - z) / MS - py) * sc];
+  const hw = vw / 2 * MS + 100, hh = vh / 2 * MS + 100;
+  detailEnsure(ctl.x - hw, ctl.z - hh, ctl.x + hw, ctl.z + hh);
+  drawDetail(mctx, toS, sc, ctl.x - hw, ctl.z - hh, ctl.x + hw, ctl.z + hh);
   drawZones(mctx, toS, sc);
   for (const r of teammates()) { const p = toS(r[1], r[3]); mctx.beginPath(); mctx.arc(p[0], p[1], 6, 0, 7); mctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; mctx.fill(); mctx.strokeStyle = '#fff'; mctx.lineWidth = 2; mctx.stroke(); }
   arrow(mctx, mc.width / 2, mc.height / 2, ctl.yaw, 13, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
@@ -335,6 +443,9 @@ function drawBig() {
   bctx.fillStyle = '#e9e5dc'; bctx.fillRect(0, 0, W, H);
   bctx.save(); bctx.translate(W / 2 - cx * scale, H / 2 - cy * scale); bctx.scale(scale, scale); bctx.drawImage(off, 0, 0); bctx.restore();
   const toS = (x, zz) => [W / 2 + (x / MS - cx) * scale, H / 2 + ((MH - zz) / MS - cy) * scale];
+  const hw = W / scale / 2 * MS + 100, hh = H / scale / 2 * MS + 100;
+  detailEnsure(z.x - hw, z.z - hh, z.x + hw, z.z + hh);
+  drawDetail(bctx, toS, scale, z.x - hw, z.z - hh, z.x + hw, z.z + hh);
   drawZones(bctx, toS, scale);
   bctx.font = '600 13px "Anek Bangla", "Hind Siliguri", sans-serif'; bctx.textAlign = 'center';
   for (const p of OV.places) {
@@ -646,8 +757,8 @@ function onEvent(e) {
   switch (e.k) {
     case 'phase':
       if (e.first) break;
-      if (e.key === 'hunt' && e.n === 1) { center('শিকার শুরু!', G.role === 'hunter' ? 'খুঁজে ছুঁয়ে দিন' : 'লুকিয়ে থাকুন, হার্টবিট শুনুন', 2600); }
-      else if (e.key === 'shrink') center(e.final ? 'শেষ জোন ছোট হচ্ছে' : 'জোন ছোট হচ্ছে', 'সাদা বৃত্তের ভেতরে চলে যান', 2600);
+      if (e.key === 'hunt' && e.n === 1) { center('শিকার শুরু!', G.role === 'hunter' ? 'খুঁজে ছুঁয়ে দিন' : 'লুকিয়ে থাকুন, হার্টবিট শুনুন', 2600); sound.cue('countdown'); }
+      else if (e.key === 'shrink') { center(e.final ? 'শেষ জোন ছোট হচ্ছে' : 'জোন ছোট হচ্ছে', 'সাদা বৃত্তের ভেতরে চলে যান', 2600); sound.cue('alarm'); }
       else if (e.key === 'hunt' && e.final) center('শেষ শিকার', 'সময় শেষ পর্যন্ত টিকে থাকুন', 2600);
       sound.cue('phase');
       break;
@@ -659,6 +770,7 @@ function onEvent(e) {
       const hunter = avatarOf(e.by); if (hunter) hunter.kick();
       const victim = avatarOf(e.id); if (victim) victim.stumble();
       catchFeel(e.by === G.id || mine); // shake + flash + slow-mo for the two involved
+      sound.cue('sting'); // convert sting for everyone watching
       if (e.by === G.id) { center('ধরেছেন!', `${e.name} এখন আপনার দলে`, 1800); sound.cue('capture'); }
       // a bystander only got a feed line before — make the infection
       // impossible to miss: a centre banner as well (the victim's own
@@ -818,6 +930,14 @@ world.scene.onBeforeRenderObservable.add(() => {
   const hunterWaiting = G.alive && G.role === 'hunter' && phase && phase.key === 'hide';
   ctl.frozen = hunterWaiting || bigOpen;
   ctl.update(dt);
+  // jump / land sounds (own player only): y is height above the ground
+  if (G.alive && ctl.mode === 'play') {
+    if (G.prevY !== undefined) {
+      if (G.prevY <= 0.001 && ctl.y > 0.08) sound.cue('jump');
+      else if (G.prevY > 0.15 && ctl.y <= 0.001) sound.cue('land');
+    }
+    G.prevY = ctl.y;
+  }
   // own footsteps: distance-based cadence (walk / run / sprint / crouch),
   // quieter when crouched. Only while actually moving in play mode.
   if (G.alive && ctl.mode === 'play' && ctl.speed > 0.5) {
@@ -898,7 +1018,12 @@ world.scene.onBeforeRenderObservable.add(() => {
     // counts as 0, so the panic effects never get stuck on)
     const hb = G.alive && G.role === 'hider' && Date.now() - G.snapAt < 2000 ? me.hb || 0 : 0;
     sound.heartbeat(hb);
-    sound.musicTension(hb); // music tightens as the Hunter closes in
+    // music tension: the Hunter closing in, or the zone shrinking / about to
+    // shrink (last 15 s) — the tense drone fades in, and out when safe.
+    const shrinking = s.next && s.next.sh;
+    const shrinkSoon = s.next && !s.next.sh && pl > 0 && pl < 15;
+    const zt = shrinking ? 0.7 : (phase && phase.key === 'shrink') ? 0.55 : shrinkSoon ? 0.35 : 0;
+    sound.musicTension(Math.max(hb, zt));
     if (!(hb > 0.02)) $('vignette').style.opacity = 0;
     $('hbeat').hidden = !(G.alive && G.role === 'hider');
     if (G.alive && G.role === 'hider') {

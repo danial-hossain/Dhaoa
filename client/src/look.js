@@ -15,6 +15,14 @@ const C = hex => Color3.FromHexString(hex);
 const mix = (a, b, t) => new Color3(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t);
 
 // ---- body paint from skin weights ----
+// Measured per-region average albedo texels (from the model files) — fallback
+// when a model's per-vertex texel table is unavailable (see paintRegions).
+// Michelle's texture is the problem child: yellow pants, dark grey top.
+const TEXAVG = {
+  michelle: { head: [0.41, 0.19, 0.14], hand: [0.44, 0.32, 0.25], forearm: [0.39, 0.24, 0.15], upperarm: [0.32, 0.21, 0.14], torso: [0.37, 0.33, 0.31], hips: [0.41, 0.33, 0.20], thigh: [0.89, 0.80, 0.29], shin: [0.50, 0.42, 0.21], foot: [0.55, 0.52, 0.52] },
+  jimmy: { head: [0.82, 0.66, 0.54], hand: [1.00, 0.79, 0.55], forearm: [0.83, 0.66, 0.46], upperarm: [1.00, 0.79, 0.54], torso: [1.00, 0.79, 0.54], hips: [0.83, 0.66, 0.47], thigh: [0.52, 0.44, 0.33], shin: [0.76, 0.61, 0.44], foot: [0.62, 0.62, 0.62] },
+};
+export { TEXAVG };
 function region(name) {
   const n = name.replace(/^.*:/, '');
   if (/Head|Neck|Eye/.test(n)) return 'head';
@@ -40,17 +48,25 @@ function region(name) {
 // uniform. One material covers the whole body (single-mesh models), so the
 // roughness is a compromise — 0.62, soft sheen instead of dead matte.
 //
-// texLevel lifts the baked diffuse texture: the vertex paint multiplies
-// the texture, and the textures are far from white — Michelle's is dark
-// (median texel ~0.3, so picked colours rendered muddy and dark, white
-// rendered grey) while Jimmy's is a light tan (~0.8). The level scales
-// the texture toward neutral so the painted outfit shows as picked; the
-// face keeps its features because its dark lines (eyes, mouth) stay dark
-// relative to the lifted skin. Values were measured from the model files
-// (per-region texture averages); tune them in characters.js if the live
-// render is still off — the real fix for Michelle is a lighter baked
-// texture, which needs a new .glb upload.
-function paintRegions(meshes, skeleton, colors, texLevel = 1) {
+// NEUTRALIZATION — why the paint alone could not fix the outfits: the baked
+// textures carry strong colours of their own (Michelle: bright yellow pants,
+// dark grey top, black sneakers; measured per-region averages in TEXAVG).
+// render = vertexColour x texel x texLevel, so a grey vertex colour on the
+// yellow pants rendered mustard-yellow, and the picked top colour washed
+// out to white on the torso. The fix: divide the picked colour by the texel
+// at each vertex (vertexColour = target / max(texel x texLevel, floor)),
+// so the rendered product equals the picked colour. The texel comes from
+// `tex` — { v: Map(mesh -> Uint8Array rgb per vertex), avg: {region: [r,g,b]} }
+// built from the per-vertex tables in characters/<base>-tex.json (generated
+// from the model files; regenerate if a .glb/.vrm changes). Without texel
+// data the paint falls back to the plain target colour, as before.
+// Two guards keep the face real: dark texels are floored (0.30, so eyes,
+// lashes and lips stay dark instead of being boosted to skin), and the
+// model's own hair — dark texels on the back/top of the head, which used to
+// render as grey puffs — is painted the picked hair colour instead of skin
+// (colors.hair; the front of the face is never reclassified, so the
+// features stay where they belong).
+function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
   const names = skeleton.bones.map(b => region(b.name));
   for (const m of meshes) {
     m.makeGeometryUnique();
@@ -58,17 +74,57 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1) {
     const pos = m.getVerticesData(VertexBuffer.PositionKind);
     if (!idx || !w) continue;
     const n = m.getTotalVertices(), cols = new Float32Array(n * 4);
+    const tv = tex?.v?.get(m.name);
+    const hasTexel = tv && tv.length === n * 3;
+    // head centre (mesh-local) for the hair test: mean of head-region vertices
+    let hx = 0, hy = 0, hz = 0, hn = 0;
+    if (hasTexel && colors.hair) {
+      for (let i = 0; i < n; i++) {
+        let best = 0, bw = -1;
+        for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
+        if (names[best] === 'head' && pos) { hx += pos[i * 3]; hy += pos[i * 3 + 1]; hz += pos[i * 3 + 2]; hn++; }
+      }
+      if (hn) { hx /= hn; hy /= hn; hz /= hn; }
+    }
     for (let i = 0; i < n; i++) {
       let best = 0, bw = -1;
       for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
-      const c = colors[names[best]] || colors.torso;
+      const reg = names[best];
+      let c = colors[reg] || colors.torso;
+      // the model's own hair: dark texels on the back/top of the head are
+      // hair, not skin — paint them the picked hair colour
+      let floor = 0.30;
+      if (hasTexel) {
+        const tr = tv[i * 3] / 255, tg = tv[i * 3 + 1] / 255, tb = tv[i * 3 + 2] / 255;
+        if (colors.hair && reg === 'head' && hn) {
+          const lum = 0.3 * tr + 0.5 * tg + 0.2 * tb;
+          const back = pos[i * 3 + 2] < hz - 0.005, top = pos[i * 3 + 1] > hy + 0.07;
+          if (lum < 0.35 && (back || top)) { c = colors.hair; floor = 0.15; }
+          // face skin is dark and red-dominant (texel ~0.25,0.11,0.07), so a
+          // 0.30 floor leaves it a dark tan while the hands render exact.
+          // 0.18 lifts the face most of the way; any lower and the iris —
+          // whose texel (0.2,0.1,0.05) is nearly the same hue — washes out
+          // to skin tone and the eyes vanish. The baked face texture is the
+          // ceiling here; a re-textured .glb is the real fix.
+          else if (tr > 1.5 * tg && tr > 1.8 * tb) floor = 0.18; // face: compromise — skin lifts, iris stays brown (see note below)
+        } else if (tr > 1.5 * tg && tr > 1.8 * tb) floor = 0.12; // dark skin texels anywhere (face, arms, legs under a skirt)
+      }
+      let cr = c.r, cg = c.g, cb = c.b;
+      if (hasTexel) {
+        const d = [Math.max(tv[i * 3] / 255 * texLevel, floor), Math.max(tv[i * 3 + 1] / 255 * texLevel, floor), Math.max(tv[i * 3 + 2] / 255 * texLevel, floor)];
+        cr = Math.min(5.0, cr / d[0]); cg = Math.min(5.0, cg / d[1]); cb = Math.min(5.0, cb / d[2]);
+      } else if (tex?.avg?.[reg]) {
+        const a = tex.avg[reg];
+        const d = [Math.max(a[0] * texLevel, floor), Math.max(a[1] * texLevel, floor), Math.max(a[2] * texLevel, floor)];
+        cr = Math.min(5.0, cr / d[0]); cg = Math.min(5.0, cg / d[1]); cb = Math.min(5.0, cb / d[2]);
+      }
       let jitter;
       if (c === colors.head) { // skin: smooth mottling, not flat plastic
         const px = pos ? pos[i * 3] : 0, py = pos ? pos[i * 3 + 1] : 0, pz = pos ? pos[i * 3 + 2] : 0;
         jitter = 0.94 + 0.06 * (0.5 + 0.5 * Math.sin(px * 43 + py * 29 + pz * 37 + (i % 5) * 0.9));
-      } else if (names[best] === 'foot') jitter = 1; // shoes: uniform
+      } else if (reg === 'foot') jitter = 1; // shoes: uniform
       else jitter = 0.94 + 0.06 * ((i * 2654435761) % 997) / 997; // cloth: faint weave
-      cols[i * 4] = c.r * jitter; cols[i * 4 + 1] = c.g * jitter; cols[i * 4 + 2] = c.b * jitter; cols[i * 4 + 3] = 1;
+      cols[i * 4] = cr * jitter; cols[i * 4 + 1] = cg * jitter; cols[i * 4 + 2] = cb * jitter; cols[i * 4 + 3] = 1;
     }
     m.setVerticesData(VertexBuffer.ColorKind, cols, false, 4);
     m.useVertexColors = true;
@@ -80,15 +136,16 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1) {
   }
 }
 
-export function paintBody(meshes, skeleton, look, texLevel = 1) {
+export function paintBody(meshes, skeleton, look, texLevel = 1, tex = null) {
   const skin = C(OPTIONS.skin[look.skin]), top = C(OPTIONS.cloth[look.tc]), bot = C(OPTIONS.cloth[look.bc]), shoe = C(OPTIONS.shoe[look.shoe]);
+  const hair = C(OPTIONS.hc[look.hc]);
   const f = look.g === 1;
   const sleeveLong = f ? look.top !== 1 && look.top !== 3 : look.top === 1 || look.top === 2;
   const sleeveless = !f && look.top === 3;
   const shorts = !f && look.bot === 1;
-  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe };
+  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe, hair };
   if (f && look.bot >= 2) bare.shin = skin; // skirts: bare legs under the skirt mesh
-  paintRegions(meshes, skeleton, bare, texLevel);
+  paintRegions(meshes, skeleton, bare, texLevel, tex);
 }
 
 // Roster variants (no creator look): the same region paint, but the colours
@@ -97,9 +154,9 @@ export function paintBody(meshes, skeleton, look, texLevel = 1) {
 // reads as a real person in different clothes, instead of one flat colour
 // over the whole body (the old whole-body "tint" turned faces red, blue,
 // gold… like a plastic doll).
-export function paintVariant(meshes, skeleton, def, texLevel = 1) {
+export function paintVariant(meshes, skeleton, def, texLevel = 1, tex = null) {
   const skin = C(def.skin || '#c98f63'), top = C(def.top || '#f4f2ec'), bot = C(def.bot || '#1b1d22'), shoe = C(def.shoe || '#141414');
-  paintRegions(meshes, skeleton, { head: skin, hand: skin, forearm: skin, upperarm: skin, torso: top, hips: bot, thigh: bot, shin: bot, foot: shoe }, texLevel);
+  paintRegions(meshes, skeleton, { head: skin, hand: skin, forearm: skin, upperarm: skin, torso: top, hips: bot, thigh: bot, shin: bot, foot: shoe, hair: new Color3(0.16, 0.11, 0.07) }, texLevel, tex);
 }
 
 // ---- accessories ----
@@ -161,7 +218,10 @@ export function buildHead(scene, frame, look, H) {
       case 0: cap(1.04); box(scene, frame, S(0.18, 0.3, 0.04), P(0, 0.0, -0.08), hair); for (const sx of [-1, 1]) box(scene, frame, S(0.03, 0.2, 0.08), P(sx * 0.085, 0.04, -0.02), hair); break;
       case 1: cap(1.02); ball(0.07, P(0, 0.05, -0.12), V(0.8, 2.4, 0.8), hair, { seg: 8, spec: 0.32 }); break;
       case 2: cap(1.02); ball(0.09, P(0, 0.16, -0.09), null, hair, { seg: 10, spec: 0.32 }); break;
-      case 3: cap(1.06); ball(0.25, P(0, 0.06, -0.005), V(0.82, 0.9, 1.0), hair, { slice: 0.66, rot: V(-0.3, 0, 0), seg: 18, spec: 0.32 }); break;
+      case 3: cap(1.04); // bob: flat back volume hugging the skull + side strands framing the face (was one giant ball)
+        ball(0.21, P(0, 0.03, -0.05), V(0.85, 0.8, 0.95), hair, { slice: 0.7, rot: V(-0.25, 0, 0), seg: 16, spec: 0.32 });
+        for (const sx of [-1, 1]) ball(0.085, P(sx * 0.085, -0.03, -0.01), V(0.7, 1.5, 0.9), hair, { seg: 8, spec: 0.32 });
+        break;
       case 4: cap(1.02); for (let i = 0; i < 6; i++) ball(0.05 - i * 0.004, P(0, 0.05 - i * 0.05, -0.1 - i * 0.004), V(1, 1.3, 0.9), hair, { seg: 8, spec: 0.32 }); break;
       default: { // hijab: covers head, ears and neck, opening for the face; drape over the shoulders
         const hc = C(OPTIONS.cloth[(look.tc + 3) % OPTIONS.cloth.length]);
@@ -185,20 +245,48 @@ export function buildHead(scene, frame, look, H) {
 }
 
 // hips frame: origin at the Hips bone, +Y up, +Z forward. legLen = hip to ankle, hipW = hip joint spacing
+// Garments are lathed profiles, not straight cones: a real kameez / skirt
+// follows the body — close at the waist, easing out over the hip, a gentle
+// A-line to the hem — instead of a rigid bucket. The top radius is wide
+// enough to cover the base model's baggy legs (Michelle's thighs reach
+// ~0.21 m from the centre line at the knee), so the default bottom never
+// pokes out of a skirt or kameez; the legs underneath are painted skin /
+// the picked bottom colour, so anything that does peek reads as leg, not
+// as the old yellow pants.
+function garment(scene, parent, profile, col) {
+  // profile: [[y, radius], ...] top to bottom, y measured from the hips frame
+  const shape = profile.map(([y, r]) => new Vector3(r, y, 0));
+  const g = MeshBuilder.CreateLathe('g', { shape, tessellation: 28, cap: Mesh.NO_CAP, sideOrientation: Mesh.DOUBLESIDE }, scene);
+  g.parent = parent; g.material = mat(scene, col); g.isPickable = false; return g;
+}
 export function buildHips(scene, frame, look, legLen, hipW) {
   const top = C(OPTIONS.cloth[look.tc]), bot = C(OPTIONS.cloth[look.bc]);
-  const f = look.g === 1, waist = hipW * 1.15;
+  const f = look.g === 1, waist = hipW * 1.15, L = legLen;
   // hem: a thin darker band at the bottom edge, so a garment reads as
   // finished cloth instead of a cut cone. tube() spans [y-h, y].
-  const hem = (r, bottomY, col) => tube(scene, frame, r * 1.01, r * 1.02, legLen * 0.045, bottomY + legLen * 0.045, mix(col, new Color3(0, 0, 0), 0.28));
-  if ((!f && look.top === 2) || (f && look.top === 0)) { tube(scene, frame, waist * 0.97, waist * 1.12, legLen * (f ? 0.6 : 0.55), hipW * 0.25, top); hem(waist * 1.12, hipW * 0.25 - legLen * (f ? 0.6 : 0.55), top); }   // panjabi / kameez
-  if (!f && look.bot === 2) {                                                                                                                         // lungi with a check stripe
-    tube(scene, frame, waist * 1.02, waist * 1.12, legLen * 0.92, hipW * 0.15, bot);
-    tube(scene, frame, waist * 1.04, waist * 1.04, legLen * 0.05, hipW * 0.1, mix(bot, new Color3(1, 1, 1), 0.35));
-    hem(waist * 1.12, hipW * 0.15 - legLen * 0.92, bot);
+  const hem = (r, bottomY, col) => tube(scene, frame, r * 1.01, r * 1.02, L * 0.045, bottomY + L * 0.045, mix(col, new Color3(0, 0, 0), 0.28));
+  if ((!f && look.top === 2) || (f && look.top === 0)) { // panjabi / kameez: knee-length, straight with a slight A-line
+    const prof = f ? [[0.03, waist * 1.04], [-0.25 * L, waist * 1.08], [-0.5 * L, waist * 1.10], [-0.72 * L, waist * 1.12]]
+      : [[0.03, waist * 1.04], [-0.25 * L, waist * 1.07], [-0.68 * L, waist * 1.10]];
+    garment(scene, frame, prof, top);
+    hem(prof[prof.length - 1][1], prof[prof.length - 1][0], top);
   }
-  if (f && look.bot === 2) { tube(scene, frame, waist, waist * 1.45, legLen * 0.5, hipW * 0.15, bot); hem(waist * 1.45, hipW * 0.15 - legLen * 0.5, bot); }                                                   // skirt
-  if (f && look.bot === 3) { tube(scene, frame, waist, waist * 1.5, legLen * 0.95, hipW * 0.15, bot); hem(waist * 1.5, hipW * 0.15 - legLen * 0.95, bot); }                                                   // long skirt
+  if (!f && look.bot === 2) { // lungi with a check stripe
+    const prof = [[0.03, waist * 1.06], [-0.3 * L, waist * 1.12], [-0.6 * L, waist * 1.16], [-0.92 * L, waist * 1.20]];
+    garment(scene, frame, prof, bot);
+    tube(scene, frame, waist * 1.08, waist * 1.08, L * 0.05, 0.025 * L, mix(bot, new Color3(1, 1, 1), 0.35));
+    hem(prof[prof.length - 1][1], prof[prof.length - 1][0], bot);
+  }
+  if (f && look.bot === 2) { // skirt: knee-length A-line
+    const prof = [[0.03, waist * 1.12], [-0.2 * L, waist * 1.20], [-0.5 * L, waist * 1.34]];
+    garment(scene, frame, prof, bot);
+    hem(prof[prof.length - 1][1], prof[prof.length - 1][0], bot);
+  }
+  if (f && look.bot === 3) { // long skirt: ankle-length A-line
+    const prof = [[0.03, waist * 1.12], [-0.25 * L, waist * 1.20], [-0.5 * L, waist * 1.30], [-0.8 * L, waist * 1.40], [-0.95 * L, waist * 1.44]];
+    garment(scene, frame, prof, bot);
+    hem(prof[prof.length - 1][1], prof[prof.length - 1][0], bot);
+  }
 }
 
 // Keeps an accessory frame glued to a bone: world = rest offset * bone world (removes the glTF mirror)

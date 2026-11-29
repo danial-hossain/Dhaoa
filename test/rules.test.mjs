@@ -86,19 +86,19 @@ await test('lobby: host + join by code, mode selection, non-host cannot start', 
   bots.forEach(b => b.close());
 });
 
-await test('8 players: one hunter, cap 2, infection then elimination at capacity, hunters win', async () => {
+await test('8 players: one hunter, cap 4, infection then elimination at capacity, hunters win', async () => {
   const bots = await makeRoom(S1.url, 8);
   bots[0].send({ t: 'start' });
   assert.ok(await waitFor(() => bots.every(b => b.start), 2000), 'all got start');
   const hunters = bots.filter(b => b.start.you.role === 'hunter');
   assert.equal(hunters.length, 1, 'exactly one initial hunter');
-  assert.equal(bots[0].start.cap, 2, 'cap = floor(8*0.25)');
+  assert.equal(bots[0].start.cap, 4, 'cap = floor(8*0.5)');
   // hunter frozen during hiding
   const h = hunters[0];
   h.move(h.x + 2, h.z);
   await sleep(150);
   assert.ok(h.corr >= 1, 'hunter movement rejected during hiding');
-  // wait for hunt phase (30 s / 10 = 3 s)
+  // wait for hunt phase (15 s / 10 = 1.5 s)
   assert.ok(await waitFor(() => bots[0].events.some(e => e.k === 'phase' && e.key === 'hunt'), 5000), 'hunt phase starts');
   // hunters chase whoever is nearest until match ends
   const chase = setInterval(() => {
@@ -115,14 +115,51 @@ await test('8 players: one hunter, cap 2, infection then elimination at capacity
   const end = bots[0].end;
   assert.equal(end.winner, 'hunters');
   assert.equal(end.survivingHiders, 0);
-  assert.equal(end.totalHunters, 2, 'hunter count capped at 2');
+  assert.equal(end.totalHunters, 4, 'hunter count capped at 4');
   assert.ok(!bots.some(b => b.capViolation), 'hc never above cap in any snapshot');
   const conv = bots[0].events.filter(e => e.k === 'convert').length;
   const elim = bots[0].events.filter(e => e.k === 'elim' && e.cause === 'captured').length;
-  assert.equal(conv, 1, 'exactly one infection');
-  assert.equal(elim, 6, 'remaining six captured hiders eliminated');
+  assert.equal(conv, 3, 'exactly three infections');
+  assert.equal(elim, 4, 'remaining four captured hiders eliminated');
   assert.equal(end.captured, 7);
   assert.equal(end.results.length, 8);
+  bots.forEach(b => b.close());
+});
+
+await test('6 players: hide phase is 15 s, cap 3 — first two captures convert, third eliminates', async () => {
+  const bots = await makeRoom(S1.url, 6);
+  bots[0].send({ t: 'start' });
+  assert.ok(await waitFor(() => bots.every(b => b.start), 2000), 'all got start');
+  // the hunter waits exactly 15 s while the hiders run and hide
+  assert.equal(bots[0].start.phases[0].key, 'hide');
+  assert.equal(bots[0].start.phases[0].dur, 15, 'hide phase is 15 s');
+  assert.equal(bots[0].start.cap, 3, 'cap = floor(6*0.5)');
+  const hunter = bots.find(b => b.start.you.role === 'hunter');
+  hunter.move(hunter.x + 2, hunter.z);
+  await sleep(150);
+  assert.ok(hunter.corr >= 1, 'hunter movement rejected during the 15 s wait');
+  assert.ok(await waitFor(() => bots[0].events.some(e => e.k === 'phase' && e.key === 'hunt'), 5000), 'hunt phase starts');
+  const chase = setInterval(() => {
+    const s = bots[0].snap; if (!s) return;
+    for (const b of bots) {
+      if (!b.snap || b.snap.me.role !== 'hunter') continue;
+      let best = null, bd = 1e9;
+      for (const r of b.snap.pl) if (r[5] === 0) { const d = Math.hypot(r[1] - b.x, r[3] - b.z); if (d < bd) { bd = d; best = [r[1], r[3]]; } }
+      if (best) chaseStep(b, best);
+    }
+  }, 50);
+  // first two catches convert (hunters 1 -> 3, the cap)
+  assert.ok(await waitFor(() => bots[0].events.filter(e => e.k === 'convert').length >= 2, 20000), 'two infections');
+  assert.ok(await waitFor(() => bots[0].snap && bots[0].snap.hc === 3, 3000), 'three hunters at the cap');
+  // the third catch eliminates instead of converting
+  assert.ok(await waitFor(() => bots[0].events.some(e => e.k === 'elim' && e.cause === 'captured'), 20000), 'third catch eliminates');
+  assert.equal(bots[0].events.filter(e => e.k === 'convert').length, 2, 'no third infection past the cap');
+  assert.ok(await waitFor(() => bots[0].end, 20000), 'match ended');
+  clearInterval(chase);
+  const end = bots[0].end;
+  assert.equal(end.winner, 'hunters');
+  assert.equal(end.totalHunters, 3, 'hunter count capped at 3');
+  assert.ok(!bots.some(b => b.capViolation), 'hc never above cap in any snapshot');
   bots.forEach(b => b.close());
 });
 
@@ -361,7 +398,7 @@ await test('quick play: public room auto-starts, bots fill to 6, bots play a ful
   assert.ok(await waitFor(() => h.start, 4000), 'auto-started');
   assert.equal(h.start.roster.length, 6, 'filled with bots to 6');
   assert.equal(h.start.roster.filter(r => r.bot).length, 5);
-  assert.equal(h.start.cap, 1);
+  assert.equal(h.start.cap, 3, 'cap = floor(6*0.5)');
   // the human just stays in the zone centre; bots must move and the match must finish cleanly
   const moved = {};
   const iv = setInterval(() => { const s = h.snap; if (!s) return; for (const r of s.pl) { const m = moved[r[0]] || (moved[r[0]] = { x: r[1], z: r[3], d: 0 }); m.d += Math.hypot(r[1] - m.x, r[3] - m.z); m.x = r[1]; m.z = r[3]; } }, 100);

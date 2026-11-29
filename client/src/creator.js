@@ -76,6 +76,10 @@ export class Creator {
     cam.useAutoRotationBehavior = true; cam.autoRotationBehavior.idleRotationSpeed = 0.35; cam.autoRotationBehavior.idleRotationWaitTime = 2500;
     const h = new HemisphericLight('h', new Vector3(0, 1, 0), scene); h.intensity = 0.55; h.groundColor = new Color3(0.3, 0.28, 0.26);
     const d = new DirectionalLight('d', new Vector3(-0.4, -0.7, -0.6), scene); d.intensity = 1.5; d.diffuse = new Color3(1, 0.93, 0.82);
+    // fill from the camera side: without it the side facing away from the key
+    // light falls into shadow and the picked colours read grey/olive as the
+    // preview auto-rotates (that is how the beige kameez photographed grey).
+    const f2 = new DirectionalLight('f', new Vector3(0.5, -0.2, 0.8), scene); f2.intensity = 0.55; f2.diffuse = new Color3(0.95, 0.97, 1);
     const disc = MeshBuilder.CreateDisc('pad', { radius: 0.75, tessellation: 48 }, scene);
     disc.rotation.x = Math.PI / 2; disc.position.y = 0.1;
     const dm = new StandardMaterial('padm', scene); dm.diffuseColor = new Color3(0.9, 0.75, 0.3); dm.emissiveColor = new Color3(0.25, 0.18, 0.05); dm.alpha = 0.55; disc.material = dm;
@@ -112,6 +116,7 @@ export class Creator {
     const hijab = L.g === 1 && L.hair === 5;
     const rows = [
       ['লিঙ্গ', chips('g', OPTIONS.g)],
+      ['মুখের গড়ন', chips('face', OPTIONS.face)],
       ['গায়ের রং', sw('skin', OPTIONS.skin)],
       [L.g ? 'চুল / হিজাব' : 'চুল', chips('hair', OPTIONS.hair[g])],
       hijab ? null : ['চুলের রং', sw('hc', OPTIONS.hc)],

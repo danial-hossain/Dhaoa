@@ -15,9 +15,9 @@ const timeline = (hide, h1, s1, h2, s2, h3, s3, h4) => [
 ];
 
 export const MODES = {
-  quick:    { name: 'Quick Match',    total: 360, announce: 20, phases: timeline(30, 75, 20, 75, 20, 60, 20, 60) },
-  classic:  { name: 'Classic Match',  total: 600, announce: 30, phases: timeline(30, 120, 30, 120, 30, 120, 30, 120) },
-  extended: { name: 'Extended Match', total: 900, announce: 45, phases: timeline(45, 180, 45, 195, 45, 180, 45, 165) },
+  quick:    { name: 'Quick Match',    total: 360, announce: 20, phases: timeline(15, 90, 20, 75, 20, 60, 20, 60) },
+  classic:  { name: 'Classic Match',  total: 600, announce: 30, phases: timeline(15, 135, 30, 120, 30, 120, 30, 120) },
+  extended: { name: 'Extended Match', total: 900, announce: 45, phases: timeline(15, 210, 45, 195, 45, 180, 45, 165) },
 };
 export const DEFAULT_MODE = 'classic';
 
@@ -31,7 +31,7 @@ export const CFG = {
   snapshotHz: 15,
   minPlayers: 2,
   maxPlayers: 24,
-  hunterShare: 0.25,          // max hunters = floor(starting players * 0.25), at least 1
+  hunterShare: 0.5,           // max hunters = floor(starting players * 0.5), at least 1
   // safe zone radii (metres) for zone stages 0..3, and damage per second outside each stage.
   // These are the defaults / test values: a real match rolls its own radii
   // from ZONE_RADIUS_RANGE (see rollZoneRadii) so no two matches play the same.
@@ -92,16 +92,22 @@ export function rollZoneRadii(rnd = Math.random) {
 }
 
 // Vary each phase length by up to ±25%, then rescale so the phases still
-// add up exactly to the mode's total length. Returns a new phase list.
+// add up exactly to the mode's total length — except the opening hide phase,
+// which is the hunter's fixed 15 s wait and must stay exactly 15 s (hiders
+// get the same 15 s to run and hide; the freed seconds went to hunt1 in MODES).
 export function jitterPhases(phases, total, rnd = Math.random) {
-  const js = phases.map(p => ({ ...p, dur: Math.max(5, Math.round(p.dur * (0.75 + rnd() * 0.5))) }));
+  const hide = phases[0];
+  const rest = phases.slice(1);
+  const restTotal = total - hide.dur;
+  const js = rest.map(p => ({ ...p, dur: Math.max(5, Math.round(p.dur * (0.75 + rnd() * 0.5))) }));
   const sum = js.reduce((a, p) => a + p.dur, 0);
   let acc = 0;
-  for (let i = 0; i < js.length; i++) {
-    js[i].dur = i === js.length - 1 ? total - acc : Math.max(5, Math.round(js[i].dur * total / sum));
-    acc += js[i].dur;
-  }
-  return js;
+  const out = js.map((p, i) => {
+    const dur = i === js.length - 1 ? restTotal - acc : Math.max(5, Math.round(p.dur * restTotal / sum));
+    acc += dur;
+    return { ...p, dur };
+  });
+  return [hide, ...out];
 }
 
 export function proximityFactor(dist) {

@@ -20,6 +20,7 @@ export class Sound {
     this.musicVol = 1; // 0..1, music-bus volume only (heartbeat/cues/voice/steps unaffected)
     this.musicTimer = null; this.musicMode_ = null; this.musicChord = 0;
     this.musicNext = 0; this.musicTension_ = 0; this.musicFilter = null; this.musicGain = null;
+    this.tension_ = null; // tense drone nodes (created lazily, killed by musicStop)
     // area ambience + footsteps (all synthesised, no files)
     this.amb = null; this.noiseBuf = null; this.stepAlt = 0;
   }
@@ -71,19 +72,49 @@ export class Sound {
     this.musicMode_ = mode;
   }
 
-  // 0..1 (the heartbeat level). Opens the pad filter a little as the
-  // Hunter closes in. Cheap: only touches the filter when it moved.
+  // 0..1 (the heartbeat level, or zone tension from the caller). Opens the
+  // pad filter a little as the Hunter closes in, and fades in a low tense
+  // drone under the pad — the drone lives on the music bus (through the
+  // same filter/gain), so the music slider and mute control it, and it
+  // stops with musicStop(). Cheap: only touches nodes when it moved.
   musicTension(level) {
     if (!this.musicFilter || !this.ctx) return;
     level = Math.max(0, Math.min(1, level || 0));
     if (Math.abs(level - this.musicTension_) < 0.03) return;
     this.musicTension_ = level;
     this.musicFilter.frequency.setTargetAtTime(380 + 1400 * level, this.ctx.currentTime, 0.5);
+    // tense drone: two detuned low saws through a dark lowpass, gain follows
+    // tension. Only in a match; created lazily, killed by musicStop().
+    if (this.musicMode_ === 'match') {
+      if (level > 0.02 && !this.tension_) {
+        const c = this.ctx;
+        const g = c.createGain(); g.gain.value = 0;
+        const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 160; f.Q.value = 0.8;
+        const o1 = c.createOscillator(), o2 = c.createOscillator();
+        o1.type = 'sawtooth'; o1.frequency.value = 55; o2.type = 'sawtooth'; o2.frequency.value = 55.7;
+        // slow breathing swell on the drone gain
+        const lfo = c.createOscillator(), lg = c.createGain();
+        lfo.type = 'sine'; lfo.frequency.value = 0.45; lg.gain.value = 0.02;
+        lfo.connect(lg); lg.connect(g.gain);
+        o1.connect(f); o2.connect(f); f.connect(g); g.connect(this.musicFilter);
+        o1.start(); o2.start(); lfo.start();
+        this.tension_ = { o1, o2, lfo, g };
+      }
+      if (this.tension_) this.tension_.g.gain.setTargetAtTime(0.085 * level, this.ctx.currentTime, 0.6);
+    } else if (this.tension_) this._tensionStop();
+  }
+
+  _tensionStop() {
+    if (!this.tension_) return;
+    for (const o of [this.tension_.o1, this.tension_.o2, this.tension_.lfo]) { try { o.stop(); o.disconnect(); } catch {} }
+    try { this.tension_.g.disconnect(); } catch {}
+    this.tension_ = null;
   }
 
   musicStop() {
     if (this.musicTimer) { clearInterval(this.musicTimer); this.musicTimer = null; }
     this.musicMode_ = null;
+    this._tensionStop();
   }
 
   _musicTick() {
@@ -244,6 +275,7 @@ export class Sound {
   }
 
   thump(t, freq, gain) {
+    if (!this.ctx) return;
     const c = this.ctx, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
     o.type = 'sine'; o.frequency.setValueAtTime(freq * 1.6, t); o.frequency.exponentialRampToValueAtTime(freq, t + 0.08);
     f.type = 'lowpass'; f.frequency.value = 180;
@@ -279,6 +311,22 @@ export class Sound {
     }
   }
 
+  // schedule a short sequence of notes: steps = [[freq, dur, vol, type, gap]]
+  // gap = silence after this note before the next starts (default 0). All
+  // through the master gain (SFX path): master mute silences them, the
+  // music slider does not touch them.
+  _seq(steps) {
+    if (!this.ctx) return;
+    let t = this.ctx.currentTime;
+    for (const [f, d, v, type, gap] of steps) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = type || 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g); g.connect(this.master); o.start(t); o.stop(t + d + 0.02);
+      t += d + (gap || 0);
+    }
+  }
+
   cue(kind) {
     switch (kind) {
       case 'infect': return this.tone([220, 165, 110], 0.18, 'sawtooth', 0.2);
@@ -286,8 +334,31 @@ export class Sound {
       case 'capture': return this.tone([523, 784], 0.1, 'triangle', 0.25);
       case 'zone': return this.tone([880, 0, 880, 0, 880], 0.09, 'square', 0.12);
       case 'phase': return this.tone([392, 523, 659], 0.12, 'triangle', 0.2);
-      case 'win': return this.tone([523, 659, 784, 1046], 0.16, 'triangle', 0.25);
-      case 'lose': return this.tone([392, 330, 262], 0.22, 'triangle', 0.22);
+      case 'win': return this.tone([523, 659, 784, 1046, 1318], 0.16, 'triangle', 0.25);
+      case 'lose': return this.tone([392, 330, 262, 196], 0.22, 'triangle', 0.22);
+      case 'countdown': // hunt starts: 3 short beeps + a higher go beep
+        return this._seq([[880, 0.09, 0.2, 'triangle', 0.13], [880, 0.09, 0.2, 'triangle', 0.13], [880, 0.09, 0.2, 'triangle', 0.13], [1318, 0.28, 0.25, 'triangle', 0]]);
+      case 'alarm': // zone starts shrinking: two-tone siren, quiet
+        return this._seq([[660, 0.16, 0.1, 'square', 0.05], [520, 0.16, 0.1, 'square', 0.05], [660, 0.16, 0.1, 'square', 0.05], [520, 0.16, 0.1, 'square', 0]]);
+      case 'sting': { // capture/convert sting: rising arpeggio + low punch
+        if (!this.ctx) return;
+        this.thump(this.ctx.currentTime, 75, 0.7);
+        return this._seq([[392, 0.1, 0.2, 'triangle', 0], [523, 0.1, 0.2, 'triangle', 0], [659, 0.1, 0.2, 'triangle', 0], [784, 0.18, 0.22, 'triangle', 0]]);
+      }
+      case 'click': // UI button tap: one very short, very quiet blip
+        return this._seq([[1400, 0.035, 0.06, 'triangle', 0]]);
+      case 'jump': { // soft whoosh up: noise through a rising bandpass
+        if (!this.ctx) return;
+        const c = this.ctx, t = c.currentTime;
+        const s = c.createBufferSource(); s.buffer = this._noiseBuf();
+        const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8;
+        f.frequency.setValueAtTime(380, t); f.frequency.exponentialRampToValueAtTime(950, t + 0.16);
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.09, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+        s.connect(f); f.connect(g); g.connect(this.master); s.start(t); s.stop(t + 0.2);
+        return;
+      }
+      case 'land': { if (!this.ctx) return; this.thump(this.ctx.currentTime, 58, 0.55); return; }
       case 'hurt': return this.tone([140], 0.08, 'square', 0.12);
       case 'hit': { // catch impact: a low punch thump + a short click (synthesised, no file)
         if (!this.ctx) return;
