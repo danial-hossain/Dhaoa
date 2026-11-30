@@ -52,9 +52,18 @@
       <div class="mechar" hidden><div><span class="lbl">আপনার চরিত্র</span><b id="lookdesc"></b></div><button id="bcreator" class="ghost sm" type="button">চরিত্র সাজান</button></div>
       <button id="bquick" class="cta" type="button"><span>দ্রুত খেলুন</span><small>অনলাইন খেলোয়াড় + বট · ১৫ সেকেন্ডে শুরু</small></button>
       <div class="or"><span>অথবা বন্ধুদের সাথে</span></div>
-      <div class="row2">
+      <div class="join-stack">
         <button id="bcreate" class="ghost" type="button">নতুন রুম বানান</button>
-        <div class="codejoin"><input id="code" maxlength="6" placeholder="রুম কোড" autocapitalize="characters" aria-label="রুম কোড"><button id="bjoin" class="ghost" type="button" disabled>যোগ দিন</button></div>
+        <div class="codejoin">
+          <input id="code" maxlength="4" inputmode="text" autocapitalize="characters" placeholder="রুম কোড (যেমন TLMR)" aria-label="রুম কোড">
+          <button id="bjoin" class="ghost" type="button" disabled>যোগ দিন</button>
+        </div>
+      </div>
+      <div id="srvstatus" class="srvstatus waking" role="status" aria-live="polite">
+        <span class="srv-spin" aria-hidden="true"></span>
+        <span id="srvtxt">সার্ভার জেগে উঠছে… সাধারণত ৩০-৬০ সেকেন্ড লাগে</span>
+        <span id="srvelapsed" class="srv-elapsed">০ সে.</span>
+        <button id="bretry" class="ghost sm" type="button" hidden>আবার চেষ্টা করুন</button>
       </div>
       <p id="jerr" class="err" role="alert"></p>
     </div>

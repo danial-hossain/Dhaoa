@@ -667,13 +667,30 @@ $('name').addEventListener('input', () => {
   store.set('dhaoa.name', v.trim());
   if (v.trim() && $('jerr').textContent === 'নাম দিন') $('jerr').textContent = '';
 });
-const urlRoom = new URLSearchParams(location.search).get('room');
-if (urlRoom) $('code').value = urlRoom.toUpperCase().slice(0, 6);
-const syncJoinBtn = () => {
-  const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-  if ($('code').value !== c) $('code').value = c;
-  $('bjoin').disabled = c.length === 0;
+let serverReady = false;
+const extractRoomCode = raw => {
+  const s = String(raw || '').trim();
+  const m = /[?&]room=([A-Za-z0-9]{1,6})/i.exec(s);
+  return (m ? m[1] : s).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 };
+const urlRoom = new URLSearchParams(location.search).get('room');
+if (urlRoom) $('code').value = extractRoomCode(urlRoom);
+const syncJoinBtn = () => {
+  const c = extractRoomCode($('code').value);
+  if ($('code').value !== c) $('code').value = c;
+  const valid = c.length === 4;
+  const canJoin = serverReady && valid;
+  $('bjoin').disabled = !canJoin;
+  $('bjoin').setAttribute('aria-disabled', String(!canJoin));
+  if (c.length > 0 && c.length < 4 && $('jerr').textContent === '') $('jerr').textContent = 'রুম কোড ৪ অক্ষরের হতে হবে';
+  else if ((c.length === 0 || valid) && $('jerr').textContent === 'রুম কোড ৪ অক্ষরের হতে হবে') $('jerr').textContent = '';
+};
+$('code').addEventListener('paste', e => {
+  const txt = e.clipboardData?.getData('text');
+  if (!txt) return;
+  const extracted = extractRoomCode(txt);
+  if (extracted) { e.preventDefault(); $('code').value = extracted; syncJoinBtn(); }
+});
 $('code').addEventListener('input', syncJoinBtn);
 syncJoinBtn();
 
@@ -707,10 +724,65 @@ setInterval(() => {
 if ($('bsettings')) $('bsettings').onclick = () => { $('settingsmodal').hidden = false; };
 if ($('bsettingsclose')) $('bsettingsclose').onclick = () => { $('settingsmodal').hidden = true; };
 if ($('settingsmodal')) $('settingsmodal').addEventListener('click', e => { if (e.target === $('settingsmodal')) $('settingsmodal').hidden = true; });
+function setPlayEnabled(ok) {
+  serverReady = ok;
+  for (const id of ['bquick', 'bcreate']) {
+    const el = $(id); if (!el) continue;
+    el.disabled = !ok;
+    el.setAttribute('aria-disabled', String(!ok));
+    el.title = ok ? '' : 'সার্ভার সংযুক্ত হচ্ছে…';
+  }
+  syncJoinBtn();
+}
+
+let wakeRunId = 0, wakeTimer = null;
+async function wakeServer() {
+  const myRun = ++wakeRunId;
+  clearInterval(wakeTimer);
+  const st = $('srvstatus'), txt = $('srvtxt'), elap = $('srvelapsed'), retry = $('bretry');
+  const t0 = Date.now();
+  setPlayEnabled(false);
+  if (st) st.className = 'srvstatus waking';
+  if (txt) txt.textContent = 'সার্ভার জেগে উঠছে… সাধারণত ৩০-৬০ সেকেন্ড লাগে';
+  if (retry) retry.hidden = true;
+  wakeTimer = setInterval(() => {
+    if (elap) elap.textContent = `${bn(Math.floor((Date.now() - t0) / 1000))} সে.`;
+  }, 500);
+
+  const delays = [2000, 4000, 8000, 10000, 10000, 10000, 10000, 10000, 10000, 10000];
+  for (let i = 0; i <= delays.length; i++) {
+    if (myRun !== wakeRunId) return;
+    try {
+      const r = await fetch('/healthz', { cache: 'no-store' });
+      if (r.ok) {
+        const d = await r.json();
+        clearInterval(wakeTimer);
+        if (typeof d.players === 'number' && $('onlinebadge')) {
+          $('onlinecount').textContent = bn(d.players);
+          $('onlinebadge').hidden = false;
+        }
+        if (st) st.className = 'srvstatus ok';
+        if (txt) txt.textContent = 'সংযুক্ত ✓';
+        if (retry) retry.hidden = true;
+        setPlayEnabled(true);
+        return;
+      }
+    } catch { }
+    if (i === delays.length || Date.now() - t0 >= 90000) break;
+    await new Promise(res => setTimeout(res, delays[i]));
+  }
+  if (myRun !== wakeRunId) return;
+  clearInterval(wakeTimer);
+  if (st) st.className = 'srvstatus err';
+  if (txt) txt.textContent = 'সার্ভারের সাথে সংযোগ হয়নি।';
+  if (retry) retry.hidden = false;
+}
+if ($('bretry')) $('bretry').onclick = () => wakeServer();
+
 async function pollOnline() {
-  if ($('lobby').hidden) return;
+  if ($('lobby').hidden || !serverReady) return;
   try {
-    const r = await fetch('/healthz');
+    const r = await fetch('/healthz', { cache: 'no-store' });
     if (r.ok) {
       const d = await r.json();
       if (typeof d.players === 'number' && $('onlinebadge')) {
@@ -720,7 +792,7 @@ async function pollOnline() {
     }
   } catch { }
 }
-pollOnline();
+wakeServer();
 setInterval(pollOnline, 30000);
 {
   const cl = $('cityload'), cb = $('citybar');
