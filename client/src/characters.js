@@ -261,6 +261,13 @@ export class CharacterLib {
     const body = new TransformNode('body', this.scene);
     body.parent = holder;
     for (const r of inst.rootNodes) r.parent = body;
+    // Normalize mixamorig_ -> mixamorig: so AnimatorAvatar retargets xbot.glb animations
+    for (const n of body.getChildTransformNodes(false)) {
+      if (n.name.startsWith('mixamorig_')) n.name = n.name.replace(/^mixamorig_/, 'mixamorig:');
+    }
+    for (const sk of inst.skeletons) {
+      for (const b of sk.bones) if (b.name.startsWith('mixamorig_')) b.name = b.name.replace(/^mixamorig_/, 'mixamorig:');
+    }
     // normalise height so feet sit on y = 0
     const meshes = body.getChildMeshes(false).filter(m => m.getTotalVertices() > 0);
     for (const sk of inst.skeletons) { sk.returnToRest(); sk.prepare(true); }
