@@ -219,6 +219,9 @@ export class CharacterLib {
       const opts = /\.vrm($|\?)/i.test(url) ? { pluginExtension: '.glb' } : undefined;
       const c = await LoadAssetContainerAsync(url, this.scene, opts);
       for (const g of c.animationGroups) g.stop();
+      if (location.search.includes('debug=1')) {
+        console.info('[char]', file, 'clips:', c.animationGroups.map(g => `${g.name}(${(g.to - g.from).toFixed(2)}s)`));
+      }
       return c;
     } catch (e) {
       if (file === this.manifest.animSource) throw e;
@@ -333,7 +336,11 @@ export class CharacterLib {
     for (const [k, g] of Object.entries(own)) { g.loopAnimation = true; g.weight = 0; g.play(true); anims[k] = g; }
     const retargeted = [];
     const nodeMap = new Map();
-    for (const n of body.getChildTransformNodes(false)) nodeMap.set(n.name, n);
+    for (const n of body.getChildTransformNodes(false)) {
+      nodeMap.set(n.name, n);
+      const short = n.name.replace(/^.*[:_]/, '');
+      if (short && !nodeMap.has(short)) nodeMap.set(short, n);
+    }
     const srcMap = new Map();
     for (const n of this.animSrc.rootNodes[0].getChildTransformNodes(false)) srcMap.set(n.name, n);
     const worldRestQ = (node, stopAt) => {
@@ -354,7 +361,8 @@ export class CharacterLib {
         for (const ta of g.targetedAnimations) {
           if (ta.animation.targetProperty !== 'rotationQuaternion') continue;
           const bName = ta.target?.name;
-          const tgt = bName && nodeMap.get(bName);
+          const shortName = bName && bName.replace(/^.*[:_]/, '');
+          const tgt = (bName && nodeMap.get(bName)) || (shortName && nodeMap.get(shortName));
           const src = bName && srcMap.get(bName);
           if (!tgt || !src) continue;
           const L_tgt0 = (tgt.rotationQuaternion ? tgt.rotationQuaternion : Quaternion.FromEulerVector(tgt.rotation)).clone();
@@ -597,10 +605,22 @@ export class CharacterInstance {
 
   // state from movement: speed m/s, crouch bool
   animate(speed, crouch, dt) {
-    dt *= CharacterInstance.timeScale; // catch slow-mo stretches the blend
+    dt = Math.min(0.1, dt) * CharacterInstance.timeScale; // clamp dt & stretch during catch slow-mo
     let target = speed < 0.3 ? 'idle' : speed < 4.2 ? 'walk' : 'run';
     if (!this.anims[target]) target = 'idle';
     this.animState = crouch ? `crouch-${target}` : target;
+    if (!Object.keys(this.anims).length) {
+      // Procedural fallback if a model has zero usable clips (never stay in T-pose)
+      this._procT = (this._procT || 0) + dt * (speed < 0.3 ? 2.2 : 4 + speed * 1.5);
+      const sw = speed < 0.3 ? 0.03 : Math.min(0.65, speed * 0.1);
+      const s = Math.sin(this._procT) * sw;
+      if (this.bones.lUp) this.bones.lUp.rotation.x = s;
+      if (this.bones.rUp) this.bones.rUp.rotation.x = -s;
+      if (this.bones.lArm) this.bones.lArm.rotation.x = -s * 0.7;
+      if (this.bones.rArm) this.bones.rArm.rotation.x = s * 0.7;
+      this.crouchW += ((crouch ? 1 : 0) - this.crouchW) * Math.min(1, dt * 10);
+      return;
+    }
     const k = Math.min(1, dt * 8);
     // crouch-walking blends walk with idle for short, careful steps
     const want = n => (crouch && target === 'walk') ? (n === 'walk' ? 0.55 : n === 'idle' ? 0.45 : 0) : (n === target ? 1 : 0);
