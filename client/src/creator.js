@@ -128,6 +128,9 @@ export class Creator {
         if (!inst) return; // superseded — the newer rebuild owns the preview now
         if (gen !== this.gen) { inst.dispose(); return; }
         if (this.inst) this.inst.dispose();
+        for (const n of this.scene.transformNodes.slice()) {
+          if (n !== inst.root && n.name.startsWith('char_preview')) try { n.dispose(false, true); } catch {}
+        }
         this.inst = inst;
       } catch (e) {
         // never leave a blank disc with no explanation: show the error and
