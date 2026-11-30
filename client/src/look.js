@@ -448,12 +448,14 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       // forearm keeps the average (its dark wrist bands would overshoot
       // per-vertex).
       let cr = c.r, cg = c.g, cb = c.b;
-      const cl = reg === 'head' ? (isSocket ? 300 : 6) : 2.2;
+      const cl = reg === 'head' ? (isSocket ? 300 : 2.2) : 1.35;
       if (raw) { cr = cg = cb = 1; }
       else if (hasTexel) {
-        const fl = SRGB2LIN(reg === 'head' ? floor : Math.max(floor, 0.30));
+        const fl = SRGB2LIN(reg === 'head' ? (c === colors.head ? 0.25 : floor) : Math.max(floor, 0.35));
         let a = null;
+        const nearEye = reg === 'head' && !isSocket && c === colors.head && hn && pos && (pos[i * 3 + 2] - hz) * fz > 0 && Math.abs(pos[i * 3] - hx) > 0.006 && Math.abs(pos[i * 3] - hx) < 0.048 && (pos[i * 3 + 1] - hy) > 0.005 && (pos[i * 3 + 1] - hy) < 0.052;
         if (isSocket && sockN) a = [sockR / sockN, sockG / sockN, sockB / sockN];
+        else if (nearEye && skinAvg.head && skinAvg.head[3]) { const s = skinAvg.head; a = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; }
         else if (c === colors.head && reg !== 'head' && reg !== 'thigh' && reg !== 'shin' && skinAvg[reg] && skinAvg[reg][3]) { const s = skinAvg[reg]; a = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; }
         else if (reg !== 'head' && !(c === colors.head && (reg === 'thigh' || reg === 'shin')) && tex?.avg?.[reg]) a = tex.avg[reg];
         const d = a
@@ -720,8 +722,8 @@ export function buildEyes(scene, frame, eyes) {
     // (round 6c) 0.040 — big enough to cover the baked eye disc and the
     // kaleidoscope streaks inside it; the paint underneath is only a dark
     // backdrop now, the mesh IS the eye. The iris is ~1/3 of the white.
-    sphere(scene, frame, 0.026, V(e.x, e.y, e.z - 0.002), V(1, 1, 0.45), white, { seg: 20, spec: 0.08, part: 'eye' });
-    sphere(scene, frame, 0.015, V(e.x, e.y, e.z + 0.001), V(1, 1, 0.5), dark, { seg: 14, spec: 0.08, part: 'iris' });
+    sphere(scene, frame, 0.021, V(e.x, e.y, e.z - 0.004), V(1.05, 0.88, 0.42), white, { seg: 20, spec: 0.08, part: 'eye' });
+    sphere(scene, frame, 0.012, V(e.x, e.y, e.z - 0.001), V(1, 1, 0.45), dark, { seg: 14, spec: 0.08, part: 'iris' });
     n += 2;
   }
   return n;
@@ -880,7 +882,7 @@ export function buildTorso(scene, frame, look, hipW, k) {
       [0.008 * k, 0.095, 0.126, 0.018],
     ], top, 'top');
     for (const sx of [-1, 1]) {
-      sphere(scene, frame, 0.098 * k, new Vector3(sx * 0.040, 0.055 * k, 0.102), new Vector3(0.95, 0.90, 0.92), top, { seg: 14, spec: 0.08, part: 'top' });
+      sphere(scene, frame, 0.092 * k, new Vector3(sx * 0.036, 0.055 * k, 0.095), new Vector3(1.05, 0.85, 0.72), top, { seg: 14, spec: 0.08, part: 'top' });
       box(scene, frame, new Vector3(0.015, 0.085 * k, 0.010), new Vector3(sx * 0.048, 0.122 * k, 0.078), top, new Vector3(0.48, 0, sx * -0.05), 0.08, 'top');
       box(scene, frame, new Vector3(0.015, 0.095 * k, 0.010), new Vector3(sx * 0.048, 0.105 * k, -0.046), top, new Vector3(-0.44, 0, sx * -0.04), 0.08, 'top');
     }
