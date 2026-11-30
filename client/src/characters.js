@@ -13,7 +13,7 @@ import {
   LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { paintBody, paintVariant, buildHead, buildHips, buildTorso, BoneFollower, measureHead, TEXAVG } from './look.js';
+import { paintBody, paintVariant, buildHead, buildEyes, measureEyeCentres, buildHips, buildTorso, buildShorts, recolorAccessories, BoneFollower, measureHead, TEXAVG } from './look.js';
 
 // Per-vertex albedo texel tables (see look.js paintRegions): the baked
 // textures carry strong colours that plain vertex paint cannot override,
@@ -233,14 +233,21 @@ export class CharacterLib {
   // opts.preview: the creator preview only needs the idle clip (it
   // auto-rotates the camera; walk/run are never played there), so skip
   // retargeting them — a preview rebuild drops from ~90 ms to ~30 ms.
+  // opts.isStale: a callback the creator passes so a rebuild superseded by
+  // a newer tap bails out BEFORE the expensive work (instantiate / paint /
+  // retarget) instead of running to completion and being thrown away — rapid
+  // chip taps used to queue several ~100 ms creates back-to-back, which is
+  // what made the creator feel very laggy. Returns null when stale.
   async create(id, name, look, opts = {}) {
     // The creator preview calls create() as its very first use of the lib,
     // so the manifest must be loaded BEFORE reading the creator mapping —
     // this.manifest is undefined until load() runs, and reading .creator
     // off undefined threw and left the preview as an empty disc.
     await this.load();
+    if (opts.isStale && opts.isStale()) return null;
     const baseId = look ? (look.g === 1 ? (this.manifest.creator?.f || 'michelle') : (this.manifest.creator?.m || 'jimmy')) : id;
     const t0 = await this.template(baseId);
+    if (opts.isStale && opts.isStale()) return null;
     const c = t0.c;
     const def = look ? { ...t0.def, id: 'custom', tint: null, height: look.g === 1 ? 1.62 : 1.74 } : t0.def;
     const inst = c.instantiateModelsToScene(n => n, true, { doNotInstantiate: true });
@@ -282,6 +289,16 @@ export class CharacterLib {
     // texture averages — change here if the live render is still off.
     const texLevel = /michelle/i.test(def.file || '') ? 1.6 : /jimmy/i.test(def.file || '') ? 1.15 : 1;
     const tex = await loadTexel(def.file);
+    // (round 5) stale-create bail-out: dispose the partially built instance
+    // and return null instead of painting / retargeting / building garments
+    // for a look the user has already moved on from.
+    const bail = () => {
+      try { holder.dispose(false, true); } catch {}
+      for (const g of inst.animationGroups) { try { g.dispose(); } catch {} }
+      for (const sk of inst.skeletons) { try { sk.dispose(); } catch {} }
+      return null;
+    };
+    if (opts.isStale && opts.isStale()) return bail();
     if (look) paintBody(meshes, inst.skeletons[0], look, texLevel, tex);
     else if (def.skin || def.top || def.bot) paintVariant(meshes, inst.skeletons[0], def, texLevel, tex);
     else if (def.tint) {
@@ -293,6 +310,7 @@ export class CharacterLib {
       }
     }
     // retarget the shared animation set
+    if (opts.isStale && opts.isStale()) return bail();
     const avatar = new AnimatorAvatar('av_' + name, inst.rootNodes[0], false, false);
     avatar.showWarnings = false;
     const anims = {};
@@ -323,6 +341,12 @@ export class CharacterLib {
       rUp: find('RightUpLeg'), rLeg: find('RightLeg'), rFoot: find('RightFoot'),
     };
     const ci = new CharacterInstance(this.scene, holder, meshes, anims, def, body, bones);
+    // (round 5) the repaint path needs the paint inputs and the body meshes
+    // (attachFollowers appends the accessory meshes to this.meshes later,
+    // and paintBody must only see the skinned body meshes).
+    ci._skeleton = inst.skeletons[0];
+    ci._texLevel = texLevel;
+    ci._tex = tex;
     if (look) {
       const head = find('Head'), headTop = find('HeadTop_End'), hips = find('Hips');
       // face shape (look.face): the base models have one baked face each, so
@@ -367,12 +391,32 @@ export class CharacterLib {
       // single H = def.height + 0.1 - headY, divided by 0.21, inflated the
       // hair 43% (Michelle) to 116% (Jimmy) in width.
       buildHead(this.scene, fh.node, look, measureHead(meshes, inst.skeletons[0]));
+      // real eyeballs (round 6): measured from the model's own socket
+      // texels in the head frame — the paint draws only a dark socket,
+      // these meshes supply the white sclera + dark iris (see buildEyes
+      // in look.js). If the measurement fails (no texel table), the
+      // anatomical default from the live render is used.
+      fh.update();
+      const headMesh = meshes.find(m => m._headData);
+      let eyes = headMesh ? measureEyeCentres(headMesh, fh.node, tex) : null;
+      if (!eyes) eyes = { left: { x: -0.032, y: 0.117, z: 0.117 }, right: { x: 0.032, y: 0.117, z: 0.117 } };
+      buildEyes(this.scene, fh.node, eyes);
       buildHips(this.scene, fp.node, look, legLen, hipW);
       // the upper garment is a fitted shell on the spine (see buildTorso):
       // it covers the torso, so a panjabi / kameez reads as one garment
       // instead of bare skin above a tube.
       buildTorso(this.scene, fs.node, look, hipW, def.height / 1.74);
-      ci.attachFollowers([fh, fp, fs], body);
+      // short fitted bottoms (round 5): real per-leg garment tubes that
+      // follow the UpLeg bones and cover the printed bars — see buildShorts.
+      const followers = [fh, fp, fs];
+      const isF = look.g === 1;
+      if (((!isF && look.bot === 1) || (isF && look.bot === 4)) && bones.lUp && bones.rUp) {
+        const flUp = new BoneFollower(this.scene, bones.lUp, holder);
+        const frUp = new BoneFollower(this.scene, bones.rUp, holder);
+        buildShorts(this.scene, flUp.node, frUp.node, look, legLen);
+        followers.push(flUp, frUp);
+      }
+      ci.attachFollowers(followers, body);
     }
     return ci;
   }
@@ -400,6 +444,9 @@ export class CharacterInstance {
 
   constructor(scene, holder, meshes, anims, def, body, bones) {
     this.scene = scene; this.root = holder; this.meshes = meshes; this.anims = anims; this.def = def;
+    // the skinned body meshes only (attachFollowers appends the accessory
+    // meshes to this.meshes later; paintBody must only see the body).
+    this.bodyMeshes = meshes.slice();
     this.body = body; this.bones = bones || {}; this.baseY = body ? body.position.y : 0;
     this.crouchW = 0;
     this.kickT = -1; this.stumbleT = -1; // one-shot catch animation timers (-1 = idle)
@@ -419,6 +466,20 @@ export class CharacterInstance {
     const rm = new StandardMaterial('ringm', scene);
     rm.emissiveColor = new Color3(1, 0.2, 0.15); rm.disableLighting = true; rm.alpha = 0.85;
     this.ring.material = rm; this.ring.parent = holder; this.ring.position.y = 0.17; this.ring.isPickable = false; this.ring.setEnabled(false);
+  }
+
+  // Re-paint the body and re-colour the accessories in place (round 5, lag
+  // fix): a colour-only look change (tc / bc / skin / hc / shoe) is ~5 ms
+  // instead of a full rebuild (~50–120 ms of instantiate + retarget +
+  // garment building on the main thread). Returns false if the instance
+  // cannot be repainted (the caller falls back to a full rebuild).
+  repaint(look) {
+    if (!look || !this.bodyMeshes || !this._skeleton) return false;
+    try {
+      paintBody(this.bodyMeshes, this._skeleton, look, this._texLevel || 1, this._tex || null);
+      recolorAccessories(this.followers, look);
+      return true;
+    } catch { return false; }
   }
 
   setRole(role) {

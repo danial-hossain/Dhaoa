@@ -19,10 +19,27 @@ export class Creator {
     document.getElementById('crsave').onclick = () => { this.onSave(sanitizeLook(this.look)); this.close(); };
     this.optsEl.addEventListener('click', e => {
       const b = e.target.closest('[data-k]'); if (!b) return;
-      const k = b.dataset.k, v = Number(b.dataset.v);
+      const k = b.dataset.k;
+      // "ডিফল্ট" (PUBG) chips: reset just this row to the PUBG default
+      // (small fitted top / short fitted bottoms) without touching the rest
+      // of the look — the user asked for an explicit default option in both
+      // clothing rows, not just the hidden migration.
+      if (k === 'topdef') { this.look.top = defaultLook(this.look.g).top; this.#render(); this.#rebuild(); return; }
+      if (k === 'botdef') { this.look.bot = defaultLook(this.look.g).bot; this.#render(); this.#rebuild(); return; }
+      const v = Number(b.dataset.v);
       this.look[k] = v;
       if (k === 'g') { this.look.hair = 0; if (v === 1) { this.look.beard = 0; this.look.hat = 0; } else if (this.look.bot >= OPTIONS.bot.m.length) this.look.bot = 1; }
-      this.#render(); this.#rebuild();
+      this.#render();
+      // colour-only changes (round 5, lag fix): re-paint in place instead
+      // of a full rebuild — the body paint is ~4 ms and the garment /
+      // hair colours update directly, so a swatch tap feels instant
+      // instead of blocking the preview for ~50–120 ms. Anything else
+      // (garment / hair / face / gender) changes the meshes, so rebuild.
+      if (k === 'tc' || k === 'bc' || k === 'skin' || k === 'hc' || k === 'shoe') {
+        if (this.inst && this.inst.repaint && this.inst.repaint({ ...this.look })) return;
+        this.#rebuild(); return;
+      }
+      this.#rebuild();
     });
     addEventListener('keydown', e => { if (e.key === 'Escape' && !this.el.hidden) this.close(); });
   }
@@ -102,7 +119,11 @@ export class Creator {
       try {
         // preview mode: only the idle clip is retargeted (see characters.js
         // create) — a rebuild is ~30 ms instead of ~90 ms, so clicks feel instant.
-        const inst = await this.lib.create('xbot', 'preview' + gen, { ...this.look }, { preview: true });
+        // isStale (round 5): a newer tap bails the superseded create out
+        // before the expensive work, instead of queueing several ~100 ms
+        // creates back-to-back while the user taps through the chips.
+        const inst = await this.lib.create('xbot', 'preview' + gen, { ...this.look }, { preview: true, isStale: () => gen !== this.gen });
+        if (!inst) return; // superseded — the newer rebuild owns the preview now
         if (gen !== this.gen) { inst.dispose(); return; }
         if (this.inst) this.inst.dispose();
         this.inst = inst;
@@ -117,9 +138,13 @@ export class Creator {
   }
 
   #render() {
-    const L = this.look, g = L.g ? 'f' : 'm';
+    const L = this.look, g = L.g ? 'f' : 'm', def = defaultLook(L.g);
     const chips = (k, labels) => `<div class="chips">${labels.map((t, i) => `<button type="button" class="chip" data-k="${k}" data-v="${i}" aria-pressed="${L[k] === i}">${esc(t)}</button>`).join('')}</div>`;
     const sw = (k, cols) => `<div class="sw">${cols.map((c, i) => `<button type="button" class="swatch" data-k="${k}" data-v="${i}" aria-pressed="${L[k] === i}" style="--c:${c}" aria-label="রং ${i + 1}"></button>`).join('')}</div>`;
+    // the explicit PUBG "ডিফল্ট" option for each clothing row: tapping it
+    // restores just that row to the PUBG default (vest / shorts), so the
+    // user can always get back to the default look with one tap.
+    const defChip = (k, cur, dflt) => `<button type="button" class="chip" data-k="${k}" data-v="0" aria-pressed="${cur === dflt}">ডিফল্ট</button>`;
     const hijab = L.g === 1 && L.hair === 5;
     const rows = [
       ['লিঙ্গ', chips('g', OPTIONS.g)],
@@ -129,8 +154,8 @@ export class Creator {
       hijab ? null : ['চুলের রং', sw('hc', OPTIONS.hc)],
       L.g ? null : ['দাড়ি-গোঁফ', chips('beard', OPTIONS.beard)],
       L.g ? null : ['টুপি', chips('hat', OPTIONS.hat)],
-      ['উপরের পোশাক', chips('top', OPTIONS.top[g]) + sw('tc', OPTIONS.cloth)],
-      ['নিচের পোশাক', chips('bot', OPTIONS.bot[g]) + sw('bc', OPTIONS.cloth)],
+      ['উপরের পোশাক', chips('top', OPTIONS.top[g]) + defChip('topdef', L.top, def.top) + sw('tc', OPTIONS.cloth)],
+      ['নিচের পোশাক', chips('bot', OPTIONS.bot[g]) + defChip('botdef', L.bot, def.bot) + sw('bc', OPTIONS.cloth)],
       ['জুতা', sw('shoe', OPTIONS.shoe)],
     ].filter(Boolean);
     this.optsEl.innerHTML = rows.map(([t, h]) => `<div class="crrow"><span class="lbl">${t}</span>${h}</div>`).join('');

@@ -25,8 +25,12 @@ const TEXAVG = {
 export { TEXAVG };
 // Real-eye targets (round 3): the baked face textures carry no white
 // sclera — the whole eye socket is dark brown — so the paint must draw the
-// eye. Sclera near-white, iris dark brown; neutralization makes the render
-// equal these targets.
+// eye. (round 6) The paint draws ONLY the dark socket now: the white
+// sclera is a real eyeball mesh (see buildEyes), because the paint's huge
+// vertex-colour lifts (up to ~450) across the sharp red-disc boundary
+// interpolate into a green kaleidoscope, and the broad socket box painted
+// the brows white. The socket target is dark brown; the eyeball mesh
+// supplies the white + the iris.
 const EYE_SCLERA = new Color3(0.96, 0.96, 0.93);
 const EYE_IRIS = new Color3(0.12, 0.08, 0.06);
 // sRGB -> linear (round 4): the PBR shader sRGB-decodes the albedo texture
@@ -162,7 +166,22 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
     // hair-classified vertex back onto an ellipsoid just outside the skull,
     // so the hair hugs the head and the added cap / styles shape it.
     // faceHW / faceDepth are also used by the paint loop's side-hair rule.
+    // (round 6b) two more averages, measured here so the paint loop can
+    // use uniform divisors: socketAvg — the mean texel of the socket
+    // candidates (the socket paint divides by this, not the per-vertex
+    // texel, so neighbouring socket verts share one vertex colour and
+    // the shader cannot interpolate a kaleidoscope between them);
+    // skinAvg[reg] — the mean texel of the skin-like texels per region
+    // (the skin paint divides by this: the whole-region TEXAVG is grey
+    // for the torso and yellow for the shin, so the belly rendered
+    // orange and the shins pale yellow — the skin-like average matches
+    // the texels actually being neutralized).
     let faceHW = 0, faceDepth = 0, eyeCX = 0, eyeCY = 0.032, eyeCN = 0;
+    let sockR = 0, sockG = 0, sockB = 0, sockN = 0;
+    const skinAvg = {};
+    // collapsedFlag[i] (round 6c): set by the collapse below, read by the
+    // paint loop — declared here so both see it.
+    let collapsedFlag = null;
     if (hasTexel && colors.hair && hn) {
       for (let i = 0; i < n; i++) {
         let best = 0, bw = -1;
@@ -175,24 +194,48 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
           if (dz > faceDepth) faceDepth = dz;
         }
         // eye centre, measured from the data: the baked eye socket is the
-        // dark-brown texels in the eye band. The old hardcoded centre
-        // (dy 0.032) missed the real eyes (dy 0.022), so the iris disc
-        // never fired and the whole band neutralized to skin = orange lenses.
+        // dark-brown texels in the eye band (Michelle) or the near-white
+        // eye whites (Jimmy, whose texture draws big white eyes). The mean
+        // is clamped to the anatomical eye position — brow / nose texels
+        // pull it, so it is not trusted beyond ~0.38 x face half-width
+        // and the socket height. (round 6) The old warm-only mean missed
+        // Jimmy entirely (his eye texels are white, not warm brown).
         if (dz > 0 && dy > 0.005 && dy < 0.06) {
           const ax = Math.abs(dx);
           if (ax > 0.005 && ax < 0.06) {
             const tr = tv[i * 3] / 255, tg = tv[i * 3 + 1] / 255, tb = tv[i * 3 + 2] / 255;
             const lum = 0.3 * tr + 0.5 * tg + 0.2 * tb;
-            if (lum < 0.45 && tr > tg && tg > tb) { eyeCX += ax; eyeCY += dy; eyeCN++; } // dark brown socket (warm is too strict: eye texels have r-g 0.08-0.14)
+            // striped texels are HAIR, not socket (round 6c): Jimmy's
+            // temple spike is dark-warm, so it qualified as a socket
+            // candidate and pulled the eye centre — and the max-z — out
+            // to the spike. The socket texels (dark red/green/brown,
+            // white) are never striped.
+            const striped = (tr - tg > 0.28) || (tg - tb > 0.15) || (tr > 0.65 && tg > 0.55 && tb < 0.4);
+            const socket = !striped && ((lum < 0.45 && ((tr > tg && tg > tb) || (tg > tr && tg > tb))) || (tr > 0.85 && tg > 0.85 && tb > 0.85));
+            if (socket) { eyeCX += ax; eyeCY += dy; eyeCN++; sockR += tr; sockG += tg; sockB += tb; sockN++; }
           }
         }
       }
+      // skinAvg is accumulated after the splits (below): only the verts
+      // that will actually be skin-painted count, or the grey chest
+      // texels drag the torso average grey and the belly renders orange.
       if (!faceHW) faceHW = 0.085;
       if (!faceDepth) faceDepth = 0.13;
       if (eyeCN) { eyeCX /= eyeCN; eyeCY /= eyeCN; }
-      else { eyeCX = faceHW * 0.32; eyeCY = 0.032; }
+      else { eyeCX = faceHW * 0.38; eyeCY = 0.022; }
+      eyeCX = Math.max(faceHW * 0.28, Math.min(faceHW * 0.5, eyeCX));
+      eyeCY = Math.max(0.008, Math.min(0.035, eyeCY));
+      // Stash the measured head frame for the eyeball placement
+      // (characters.js reads it after the paint): the eye centre in
+      // mesh-local coords, the face size, and the head centre.
+      m._headData = { hx, hy, hz, fz, faceHW, faceDepth, eyeCX, eyeCY };
       const rx = faceHW + 0.012, ry = (faceHW + faceDepth) / 2 + 0.02, rz = faceDepth + 0.012;
       let collapsed = 0;
+      // collapsedFlag[i]: this vert was pulled onto the skull — the paint
+      // loop colours it hair (round 6c). Needed for skin-toned hair
+      // geometry (Jimmy's temple spike): its texel is skin, so no texel
+      // test ever classifies it as hair, but its position gives it away.
+      collapsedFlag = new Uint8Array(n);
       for (let i = 0; i < n; i++) {
         let best = 0, bw = -1;
         for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
@@ -200,18 +243,37 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
         const tr = tv[i * 3] / 255, tg = tv[i * 3 + 1] / 255, tb = tv[i * 3 + 2] / 255;
         const lum = 0.3 * tr + 0.5 * tg + 0.2 * tb;
         const warm = tr - tg > 0.2 && tg - tb > 0.1;
+        // striped hair (round 6): the models' hair is striped red / yellow
+        // / green / tan in the texture, and 'warm' misses the yellow and
+        // tan strands — they rendered as skin (the gold arc on top of the
+        // cap, the tan spikes). Skin texels are warm brown with
+        // tr-tg <= 0.22 and tg-tb <= 0.12, so these thresholds never
+        // catch skin.
+        const striped = (tr - tg > 0.28) || (tg - tb > 0.15) || (tr > 0.65 && tg > 0.55 && tb < 0.4);
         const dx = pos[i * 3] - hx, dy = pos[i * 3 + 1] - hy, dz = (pos[i * 3 + 2] - hz) * fz;
         const back = dz < -0.005, top = dy > 0.07, side = Math.abs(dx) > faceHW + 0.008;
-        if ((lum < 0.35 || warm) && (back || top || side)) {
-          const nx = dx / rx, ny = dy / ry, nz = dz / rz;
-          const q = Math.sqrt(nx * nx + ny * ny + nz * nz);
-          if (q > 1) {
-            const s = 1 / q;
-            pos[i * 3] = hx + dx * s;
-            pos[i * 3 + 1] = hy + dy * s;
-            pos[i * 3 + 2] = hz + (pos[i * 3 + 2] - hz) * s;
-            collapsed++;
-          }
+        // temple (round 6b): Jimmy's spiky hair sticks out at the temples
+        // — front-side, at eye height — where back/top/side never catch
+        // it, so the spikes rendered as tan skin. Striped texels there
+        // are unambiguously hair (skin is never striped), so only the
+        // striped test reaches the temple zone; the cheeks and jaw stay
+        // put because their texels are skin, not striped.
+        const temple = Math.abs(dx) > 0.055 && dy > -0.02 && dy < 0.08 && dz > -0.02;
+        const nx = dx / rx, ny = dy / ry, nz = dz / rz;
+        const q = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        // (round 6c) a vert FAR outside the skull (q > 1.15) in a hair
+        // zone is hair whatever its texel is — the face itself is inside
+        // the ellipsoid (q < 1) and the ears sit at q ~1.0-1.05, so this
+        // cannot catch face or ears. This is what finally gets Jimmy's
+        // skin-toned temple spike (q ~2.5).
+        const hairTex = (lum < 0.35 || warm || striped);
+        if (q > 1 && ((hairTex && (back || top || side)) || (striped && temple) || (q > 1.15 && (back || top || side || temple)))) {
+          const s = 1 / q;
+          pos[i * 3] = hx + dx * s;
+          pos[i * 3 + 1] = hy + dy * s;
+          pos[i * 3 + 2] = hz + (pos[i * 3 + 2] - hz) * s;
+          collapsed++;
+          collapsedFlag[i] = 1;
         }
       }
       if (collapsed) m.setVerticesData(VertexBuffer.PositionKind, pos);
@@ -230,16 +292,45 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
         if (names[best] === 'torso') { if (y < tMin) tMin = y; if (y > tMax) tMax = y; }
         else if (names[best] === 'thigh') { if (y < thMin) thMin = y; if (y > thMax) thMax = y; }
       }
-      if (colors.vest && tMax > tMin) torsoSplitY = tMin + 0.5 * (tMax - tMin);
-      // Shorts end at the knee (round 4), not mid-thigh: the model's pants
-      // texture carries printed cyan stripes at the knee (y ≈ thMin) that
-      // per-vertex colours cannot cancel cleanly — the exact neutralization
-      // fringes pink at the stripe edge and a blurred divisor leaves the
-      // stripes solid blue on bare skin (the "small blue marks"). Covering
-      // the whole thigh with the shorts hides them; the shins below stay
-      // bare skin. On the dark green cloth the stripe edge only tints the
-      // green slightly, it does not read as a mark.
-      if (colors.shorts && thMax > thMin) thighSplitY = thMin;
+      // The vest garment ends just under the bust (~0.62 of the torso from
+      // the waist), so the paint's cloth region must end there too — at the
+      // old 0.5 split the body's torso below the vest hem was still painted
+      // with the top colour, and it rendered darker than the vest garment
+      // (PBR body vs flat garment material): a dark bib hanging under the
+      // vest. The split sits just above the garment hem, so no painted
+      // cloth ever shows below the vest.
+      if (colors.vest && tMax > tMin) torsoSplitY = tMin + 0.62 * (tMax - tMin);
+      // Shorts (round 6): the shorts are a real garment mesh now
+      // (buildShorts) — two fitted tubes per leg that end at mid-thigh.
+      // The paint only needs cloth above the tube hem (hidden under the
+      // tubes) and skin below, so no painted cloth shows at the knee
+      // under the tube hem. The split sits just above the hem (0.55: the
+      // hem is ~0.41-0.52 of the thigh from the knee, depending on the
+      // model), so a sliver of cloth paint never shows below the hem.
+      if (colors.shorts && thMax > thMin) thighSplitY = thMin + 0.55 * (thMax - thMin);
+    }
+    // skin-like texel average per region (round 6b/6c): warm,
+    // mid-luminance texels — the skin being neutralized. Grey cloth
+    // texels and cyan bars are excluded, so the average matches the
+    // visible skin. (round 6c) Only the verts that will actually be
+    // SKIN-painted count: the torso above the vest split is cloth (grey
+    // baked top), and it dragged the torso average grey so the belly
+    // rendered orange. Torso counts only below the vest split, thigh
+    // only below the shorts split.
+    if (hasTexel && pos) {
+      for (let i = 0; i < n; i++) {
+        let best = 0, bw = -1;
+        for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
+        const r = names[best];
+        if (r === 'torso' && colors.vest && pos[i * 3 + 1] >= torsoSplitY) continue;
+        if (r === 'thigh' && colors.shorts && pos[i * 3 + 1] >= thighSplitY) continue;
+        const tr = tv[i * 3] / 255, tg = tv[i * 3 + 1] / 255, tb = tv[i * 3 + 2] / 255;
+        const lum = 0.3 * tr + 0.5 * tg + 0.2 * tb;
+        if (tr > tg && tg > tb && lum > 0.25 && lum < 0.8) {
+          const a = skinAvg[r] || (skinAvg[r] = [0, 0, 0, 0]);
+          a[0] += tr; a[1] += tg; a[2] += tb; a[3]++;
+        }
+      }
     }
     for (let i = 0; i < n; i++) {
       let best = 0, bw = -1;
@@ -252,11 +343,12 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       if (colors.shorts && reg === 'thigh' && pos && pos[i * 3 + 1] < thighSplitY) c = colors.head;
       let floor = c === colors.head ? 0.08 : 0.30; // skin renders true; cloth keeps the 0.30 guard
       let raw = false; // vertex colour stays 1: the texel renders as-is
-      let isEye = false; // this vert is inside an eye socket (needs a low divisor floor + high clamp)
+      let isSocket = false; // this vert is inside an eye socket (uniform divisor, see below)
       if (hasTexel) {
         const tr = tv[i * 3] / 255, tg = tv[i * 3 + 1] / 255, tb = tv[i * 3 + 2] / 255;
         const lum = 0.3 * tr + 0.5 * tg + 0.2 * tb;
         const warm = tr - tg > 0.2 && tg - tb > 0.1; // orange hair / brows, not skin (skin is r-g ~0.14)
+        const striped = (tr - tg > 0.28) || (tg - tb > 0.15) || (tr > 0.65 && tg > 0.55 && tb < 0.4); // red / yellow / tan striped hair, not skin (see the collapse pre-pass)
         if (colors.hair && reg === 'head' && hn) {
           const dx = pos[i * 3] - hx, dy = pos[i * 3 + 1] - hy, dz = (pos[i * 3 + 2] - hz) * fz;
           const back = dz < -0.005, top = dy > 0.07;
@@ -265,15 +357,25 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
           // so the hair rule's "top" test would otherwise catch it and
           // paint the brows the hair colour (under a hijab, the hijab colour).
           const inBrow = dy > 0.05 && dy < 0.09 && ax > 0.01 && ax < 0.06 && dz > 0;
-          // real eyes (round 3): the baked texture has no white sclera —
-          // the whole eye socket is dark brown, so neutralizing it to skin
-          // erases the eyes and the live render reads them as orange
-          // lenses. Paint the eye socket as an eye instead: a dark iris disc
-          // in the middle of each eye, white sclera around it. The centre
-          // is measured from the socket texels (see the pre-pass), and only
-          // socket texels are painted — the skin around the eyes stays skin,
-          // so no white/orange rectangle forms.
-          const inSocket = (lum < 0.45 && tr > tg && tg > tb) && dz > 0 && dy > 0.005 && dy < 0.06 && ax > 0.005 && ax < 0.06;
+          // real eyes (round 6): the socket is a tight ELLIPSE around the
+          // measured eye centre — the old broad box (dy/ax < 0.06) caught
+          // the brows and the forehead and painted them white sclera (the
+          // white forehead patch), and the huge vertex-colour lifts the
+          // white target needs across the sharp red-disc boundary
+          // interpolate into a green kaleidoscope. So the paint draws
+          // ONLY a dark socket here (small lifts, no overshoot); the white
+          // sclera + dark iris are real eyeball meshes (see buildEyes).
+          // The ellipse is the eye: 0.016 x 0.012 around the centre, so
+          // the dark ring reads as eyeliner around the eyeball.
+          // (round 6b) the socket still kaleidoscoped INSIDE the ellipse:
+          // socket verts at the edge render tan with VC ~10 while the
+          // centre renders dark with VC ~0.2, and the shader interpolates
+          // green streaks between them. So the socket divides by the
+          // SOCKET AVERAGE texel (see the pre-pass), not the per-vertex
+          // texel — one uniform vertex colour across the socket, no
+          // interpolation overshoot possible.
+          const exn = (ax - eyeCX) / 0.016, eyn = (dy - eyeCY) / 0.012;
+          const inSocket = (exn * exn + eyn * eyn) < 1 && dz > 0;
           // Striped hair framing the face (round 4): the fringe / side
           // strands are orange- and green-striped in the texture and the
           // back/top/side rule never caught them. Warm/green texels at the
@@ -283,19 +385,32 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
           // fringe hanging there renders as a black band down the nose.
           // Face skin is neither warm nor green-dominant, so the cheeks
           // and nose stay skin. Very dark texels at the sides (the black
-          // parts of the side strands) are hair too.
-          const frameHair = (warm || (tg > tr && tg > tb)) && dz > 0 && dy > -0.06 && dy < 0.08 && (dy > 0.05 || ax > 0.035);
+          // parts of the side strands) are hair too. (round 6) striped
+          // texels — the yellow / tan hairline strands that rendered as
+          // the gold arc — are hair here too.
+          const frameHair = (warm || striped || (tg > tr && tg > tb)) && dz > 0 && dy > -0.06 && dy < 0.08 && (dy > 0.05 || ax > 0.035);
           const sideDarkHair = lum < 0.09 && ax > 0.06 && dz > 0 && dy > -0.06 && dy < 0.08;
+          const templeHair = striped && ax > 0.055 && dy > -0.02 && dy < 0.08 && dz > -0.02; // spiky hair at the temples (round 6b, see the collapse)
           if (inSocket) {
-            isEye = true;
-            const ex = (ax - eyeCX) / 0.02, ey = (dy - eyeCY) / 0.02;
-            const ed = Math.sqrt(ex * ex + ey * ey);
-            c = ed < 0.55 ? EYE_IRIS : EYE_SCLERA; floor = 0.08;
+            isSocket = true;
+            c = EYE_IRIS; floor = 0.08; // dark socket under the eyeball mesh
           } else if (inBrow && (warm || lum < 0.35)) { c = colors.brow || colors.hair; floor = 0.15; } // brow band
-          else if ((lum < 0.35 || warm) && (back || top || (faceHW && ax > faceHW + 0.008)) && !inBrow) { c = colors.hair; floor = 0.15; } // the model's own hair
+          else if (collapsedFlag && collapsedFlag[i]) { c = colors.hair; floor = 0.15; } // pulled onto the skull by the collapse (round 6c): hair, whatever its texel is
+          else if (((lum < 0.35 || warm || striped) && (back || top || (faceHW && ax > faceHW + 0.008)) && !inBrow) || (templeHair && !inBrow)) { c = colors.hair; floor = 0.15; } // the model's own hair
           else if ((frameHair || sideDarkHair) && !inBrow) { c = colors.hair; floor = 0.15; } // striped hair framing the face
-          else if (tr > 0.85 && tg > 0.85 && tb > 0.85) raw = true; // sclera / teeth stay white
-          else if (lum < 0.09 && ((dy > 0.005 && dy < 0.06 && ax > 0.005 && ax < 0.06 && dz > 0) || (dy > -0.04 && dy < -0.025 && ax < 0.02 && dz > 0))) raw = true; // pupils, liner, lashes and the mouth slit stay dark — but NOT the nose/chin skin (round 4: the nose texels are near-black and the old blanket rule left them raw, so the whole lower face rendered a black blob)
+          else if (tr > 0.85 && tg > 0.85 && tb > 0.85 && dz > 0 && dy > -0.045 && dy < -0.005 && ax < 0.05) {
+            // near-white texels stay white ONLY as teeth — and only the
+            // central teeth (ax < 0.012). The baked textures also carry
+            // white on the forehead and the eye whites; the old blanket
+            // rule rendered those as white patches and giant cartoon eyes
+            // (Jimmy's whole eye ring, his forehead). Outside the mouth
+            // they are painted skin. The outer teeth (ax 0.012-0.05) become
+            // lips, so the grin narrows to a thin white line instead of a
+            // wide white block with a gold outline.
+            if (ax < 0.012) raw = true; // central teeth
+            else { c = colors.lips || colors.head; floor = 0.15; }
+          }
+          else if (lum < 0.09 && ((dy > 0.005 && dy < 0.06 && ax > 0.005 && ax < 0.06 && dz > 0) || (dy > -0.06 && dy < -0.02 && ax < 0.05 && dz > 0))) raw = true; // pupils, liner, lashes and the mouth slit stay dark — but NOT the nose/chin skin (round 4: the nose texels are near-black and the old blanket rule left them raw, so the whole lower face rendered a black blob). (round 6b) the slit is the whole mouth width (ax < 0.05, was 0.02): the dark mouth corners were skin-painted with VC ~77, and the shader interpolated a glowing yellow arc between them and the teeth. (round 6c) the window is dy -0.06..-0.02 (was -0.04..-0.025): Jimmy's mouth sits lower (dy ~-0.05) and his slit escaped it, so the yellow arc survived.
           else if (dy > -0.05 && dy < -0.005 && ax < 0.04 && lum > 0.45 && lum < 0.75 && tr - tg < 0.25 && tg - tb < 0.12) { c = colors.lips || colors.head; floor = 0.15; } // lips: pale pink, not yellow skin
         } else if (lum < 0.09) raw = true; // dark details on skin anywhere (nails, nipples) stay dark
       }
@@ -308,19 +423,48 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       // shading. The clamp is 300, not 5.0: a very dark texel needs a
       // large vertex colour to reach a bright target (the eye's blue
       // channel needs ~110) — the shader multiplies it back down, so the
-      // render stays the target. Eye sockets get a lower floor (0.002
-      // linear) so the sclera renders white, not warm.
+      // render stays the target.
+      // (round 6) non-head regions use the REGION AVERAGE texel as the
+      // divisor, not the per-vertex texel: the baked textures carry
+      // saturated bands (cyan knee bars, wrist / ankle bands) whose
+      // per-vertex lifts differ 3-9x from their neighbours, and the
+      // shader's interpolation between them renders glowing orange
+      // halos at the knees, wrists and ankles. A uniform divisor per
+      // region makes the vertex colours smooth, so the render equals the
+      // target times (texel / average) — the bars read as faint lines,
+      // not glowing patches. The face keeps per-vertex texels (the
+      // features need them).
+      // (round 6b) two refinements of the divisor: the socket divides by
+      // the socket average (uniform across the socket — the kaleidoscope
+      // inside the eye was per-vertex socket lifts interpolating); a
+      // SKIN target divides by the skin-like average of its region (the
+      // whole-region average is grey for the torso and yellow for the
+      // shin, which rendered the belly orange and the shins pale yellow).
+      // Cloth targets keep the whole-region average.
+      // (round 6c) skin on the THIGH and SHIN divides by the per-vertex
+      // texel instead: their texels are the yellow pants texture, smooth
+      // except for the knee bars (covered by the shorts), so the average
+      // leaves bright-yellow verts rendering pale yellow-white. The
+      // forearm keeps the average (its dark wrist bands would overshoot
+      // per-vertex).
       let cr = c.r, cg = c.g, cb = c.b;
+      const cl = 300;
       if (raw) { cr = cg = cb = 1; }
       else if (hasTexel) {
-        const fl = isEye ? 0.002 : SRGB2LIN(floor);
-        const d = [Math.max(SRGB2LIN(tv[i * 3] / 255) * texLevel, fl), Math.max(SRGB2LIN(tv[i * 3 + 1] / 255) * texLevel, fl), Math.max(SRGB2LIN(tv[i * 3 + 2] / 255) * texLevel, fl)];
-        cr = Math.min(300, SRGB2LIN(cr) / d[0]); cg = Math.min(300, SRGB2LIN(cg) / d[1]); cb = Math.min(300, SRGB2LIN(cb) / d[2]);
+        const fl = SRGB2LIN(floor);
+        let a = null;
+        if (isSocket && sockN) a = [sockR / sockN, sockG / sockN, sockB / sockN];
+        else if (c === colors.head && reg !== 'head' && reg !== 'thigh' && reg !== 'shin' && skinAvg[reg] && skinAvg[reg][3]) { const s = skinAvg[reg]; a = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; }
+        else if (reg !== 'head' && !(c === colors.head && (reg === 'thigh' || reg === 'shin')) && tex?.avg?.[reg]) a = tex.avg[reg];
+        const d = a
+          ? [Math.max(SRGB2LIN(a[0]) * texLevel, fl), Math.max(SRGB2LIN(a[1]) * texLevel, fl), Math.max(SRGB2LIN(a[2]) * texLevel, fl)]
+          : [Math.max(SRGB2LIN(tv[i * 3] / 255) * texLevel, fl), Math.max(SRGB2LIN(tv[i * 3 + 1] / 255) * texLevel, fl), Math.max(SRGB2LIN(tv[i * 3 + 2] / 255) * texLevel, fl)];
+        cr = Math.min(cl, SRGB2LIN(cr) / d[0]); cg = Math.min(cl, SRGB2LIN(cg) / d[1]); cb = Math.min(cl, SRGB2LIN(cb) / d[2]);
       } else if (tex?.avg?.[reg]) {
         const a = tex.avg[reg];
         const fl = SRGB2LIN(floor);
         const d = [Math.max(SRGB2LIN(a[0]) * texLevel, fl), Math.max(SRGB2LIN(a[1]) * texLevel, fl), Math.max(SRGB2LIN(a[2]) * texLevel, fl)];
-        cr = Math.min(300, SRGB2LIN(cr) / d[0]); cg = Math.min(300, SRGB2LIN(cg) / d[1]); cb = Math.min(300, SRGB2LIN(cb) / d[2]);
+        cr = Math.min(cl, SRGB2LIN(cr) / d[0]); cg = Math.min(cl, SRGB2LIN(cg) / d[1]); cb = Math.min(cl, SRGB2LIN(cb) / d[2]);
       }
       let jitter;
       if (raw) jitter = 1;
@@ -424,8 +568,13 @@ export function measureHead(meshes, skeleton) {
 }
 
 // ---- accessories ----
-// spec: specular highlight strength. Hair and beard get a real sheen (0.32)
-// so they read as hair instead of a matte plastic ball; cloth stays dull (0.1).
+// spec: specular highlight strength. (round 5) Hair and beard used to get a
+// real sheen (0.32) so they would read as hair instead of a matte plastic
+// ball — but the hard highlight on a black cap / bun reads as a helmet and
+// as a small orange tip on top of the head (the warm key light's specular
+// spot). Hair is matte now (0.08): a faint sheen, no hard highlight.
+// part: a tag for the lag fix — recolorAccessories() re-colours the tagged
+// meshes in place on a colour-only look change, instead of a full rebuild.
 function mat(scene, col, rough = 0.85, spec = 0.1) {
   const m = new StandardMaterial('acc', scene);
   m.diffuseColor = col; m.specularColor = new Color3(spec, spec * 0.95, spec * 0.9);
@@ -434,16 +583,16 @@ function mat(scene, col, rough = 0.85, spec = 0.1) {
 function sphere(scene, parent, d, pos, scale, col, opts = {}) {
   const s = MeshBuilder.CreateSphere('s', { diameter: d, segments: opts.seg || 12, slice: opts.slice, sideOrientation: opts.double ? Mesh.DOUBLESIDE : undefined }, scene);
   s.parent = parent; s.position.copyFrom(pos); if (scale) s.scaling.copyFrom(scale); if (opts.rot) s.rotation.copyFrom(opts.rot);
-  s.material = mat(scene, col, opts.rough, opts.spec); s.isPickable = false; return s;
+  s.material = mat(scene, col, opts.rough, opts.spec); s.isPickable = false; if (opts.part) s.metadata = { part: opts.part }; return s;
 }
-function box(scene, parent, size, pos, col, rot, spec = 0.32) {
+function box(scene, parent, size, pos, col, rot, spec = 0.08, part) {
   const b = MeshBuilder.CreateBox('b', { width: size.x, height: size.y, depth: size.z }, scene);
-  b.parent = parent; b.position.copyFrom(pos); if (rot) b.rotation.copyFrom(rot); b.material = mat(scene, col, 0.85, spec); b.isPickable = false; return b;
+  b.parent = parent; b.position.copyFrom(pos); if (rot) b.rotation.copyFrom(rot); b.material = mat(scene, col, 0.85, spec); b.isPickable = false; if (part) b.metadata = { part }; return b;
 }
-function tube(scene, parent, rTop, rBot, h, y, col, zScale = 1) {
+function tube(scene, parent, rTop, rBot, h, y, col, zScale = 1, part) {
   const t = MeshBuilder.CreateCylinder('t', { diameterTop: rTop * 2, diameterBottom: rBot * 2, height: h, tessellation: 28, cap: Mesh.NO_CAP }, scene);
   t.parent = parent; t.position.y = y - h / 2; if (zScale !== 1) t.scaling.z = zScale;
-  t.material = mat(scene, col); t.isPickable = false; return t;
+  t.material = mat(scene, col); t.isPickable = false; if (part) t.metadata = { part }; return t;
 }
 const V = (x, y, z) => new Vector3(x, y, z);
 
@@ -476,41 +625,51 @@ export function buildHead(scene, frame, look, hs) {
   // painted face), and pasted-on spheres on top of that read as a doll.
   // Hair, beard and hats below are still separate meshes, as before.
 
-  // hair: a cap over the skull, tilted back so the forehead shows
-  const cap = (scale = 1, slice = 0.55, tilt = -0.4) => ball(0.29 * scale, P(0, 0.086, -0.004), V(0.76, 0.9, 0.93), hair, { slice, rot: V(tilt, 0, 0), seg: 22, spec: 0.32 });
+  // hair: a cap over the skull, tilted back so the forehead shows.
+  // (round 5) the cap is matte (spec 0.08, not 0.32) and flatter
+  // (y 0.8, not 0.9): a shiny smooth dome reads as a helmet, and the
+  // hard specular spot on a black bun reads as an orange tip on top of
+  // the head. The cap hugs the skull instead of ballooning over it.
+  // (round 6) the measured cap was still 0.144 half-width against a
+  // ~0.105 face (Michelle's faceHW is 1.24x the X Bot reference, so the
+  // old 0.76 x-scale was far too wide) — narrowed to 0.64 so it hugs
+  // the skull, and raised (y 0.10) so the model's own hair top no
+  // longer pokes through it as a gold arc.
+  const cap = (scale = 1, slice = 0.55, tilt = -0.4) => ball(0.29 * scale, P(0, 0.10, -0.004), V(0.64, 0.80, 0.90), hair, { slice, rot: V(tilt, 0, 0), seg: 22, spec: 0.08, part: 'hair' });
   if (!f) {
     switch (look.hair) {
-      case 0: cap(); break;
-      case 1: cap(); box(scene, frame, S(0.11, 0.022, 0.05), P(0.02, 0.17, 0.085), hair, V(0.35, 0, 0.22)); break;
+      case 0: cap(); for (const sx of [-1, 1]) ball(0.05, P(sx * 0.088, -0.02, 0.01), V(0.6, 1.6, 0.8), hair, { seg: 8, spec: 0.08, part: 'hair' }); break; // short: slim side locks at the temples break the bowl silhouette — a bare cap reads as a helmet
+      case 1: cap(); box(scene, frame, S(0.11, 0.022, 0.05), P(0.02, 0.17, 0.085), hair, V(0.35, 0, 0.22), undefined, 'hair'); break;
       case 2: cap(0.97, 0.55, -0.5); break;
       case 3: cap(1.06, 0.55, -0.45); break; // curly: a fuller cap, NO separate balls — the 14-ball ring read as a bunch of grapes / a cactus on top of the head and the user asked for it to be removed ("etare sorao"). A clean cap is the only safe curly look with this rig.
-      case 4: cap(1.03); box(scene, frame, S(0.16, 0.17, 0.035), P(0, 0.05, -0.085), hair); break;
+      case 4: cap(1.03); box(scene, frame, S(0.16, 0.17, 0.035), P(0, 0.05, -0.085), hair, undefined, undefined, 'hair'); break;
       default: break; // bald
     }
     // beard: masses around the chin and jaw that poke out of the face
     const bc = mix(hair, skin, 0.08);
-    if (look.beard === 1) ball(0.15, P(0, 0.005, 0.066), V(1.0, 0.62, 0.8), mix(skin, hair, 0.5), { seg: 14, spec: 0.32 });
-    if (look.beard === 2) ball(0.155, P(0, 0.0, 0.07), V(1.02, 0.7, 0.86), bc, { seg: 14, spec: 0.32 });
-    if (look.beard === 3) { ball(0.17, P(0, -0.012, 0.07), V(1.04, 0.82, 0.9), bc, { seg: 14, spec: 0.32 }); ball(0.07, P(0, -0.05, 0.11), V(1.1, 1, 0.8), bc, { seg: 10, spec: 0.32 }); }
-    if (look.beard >= 2 && look.beard <= 4) box(scene, frame, S(0.056, 0.011, 0.014), P(0, 0.032, 0.133), bc);
-    if (look.beard >= 2 && look.beard <= 3) for (const sx of [-1, 1]) box(scene, frame, S(0.012, 0.06, 0.03), P(sx * 0.078, 0.05, 0.04), bc);
+    if (look.beard === 1) ball(0.15, P(0, 0.005, 0.066), V(1.0, 0.62, 0.8), mix(skin, hair, 0.5), { seg: 14, spec: 0.08, part: 'beardLight' });
+    if (look.beard === 2) ball(0.155, P(0, 0.0, 0.07), V(1.02, 0.7, 0.86), bc, { seg: 14, spec: 0.08, part: 'beard' });
+    if (look.beard === 3) { ball(0.17, P(0, -0.012, 0.07), V(1.04, 0.82, 0.9), bc, { seg: 14, spec: 0.08, part: 'beard' }); ball(0.07, P(0, -0.05, 0.11), V(1.1, 1, 0.8), bc, { seg: 10, spec: 0.08, part: 'beard' }); }
+    if (look.beard >= 2 && look.beard <= 4) box(scene, frame, S(0.056, 0.011, 0.014), P(0, 0.032, 0.133), bc, undefined, undefined, 'beard');
+    if (look.beard >= 2 && look.beard <= 3) for (const sx of [-1, 1]) box(scene, frame, S(0.012, 0.06, 0.03), P(sx * 0.078, 0.05, 0.04), bc, undefined, undefined, 'beard');
   } else {
     switch (look.hair) {
-      case 0: cap(1.04); box(scene, frame, S(0.18, 0.3, 0.04), P(0, 0.0, -0.08), hair); for (const sx of [-1, 1]) box(scene, frame, S(0.03, 0.2, 0.08), P(sx * 0.085, 0.04, -0.02), hair); break;
-      case 1: cap(1.02); ball(0.07, P(0, 0.05, -0.12), V(0.8, 2.4, 0.8), hair, { seg: 8, spec: 0.32 }); break;
-      case 2: cap(1.02); ball(0.09, P(0, 0.16, -0.09), null, hair, { seg: 10, spec: 0.32 }); break;
+      case 0: cap(1.04); box(scene, frame, S(0.18, 0.3, 0.04), P(0, 0.0, -0.08), hair, undefined, undefined, 'hair'); for (const sx of [-1, 1]) box(scene, frame, S(0.03, 0.2, 0.08), P(sx * 0.085, 0.04, -0.02), hair, undefined, undefined, 'hair'); break;
+      case 1: cap(1.02); ball(0.07, P(0, 0.05, -0.12), V(0.8, 2.4, 0.8), hair, { seg: 8, spec: 0.08, part: 'hair' }); break;
+      case 2: cap(1.05); // খোঁপা (round 5): the bun sits at the BACK of the head (y 0.05, z -0.13), flattened — not a crest on top (the old y 0.16 ball's specular spot was the orange tip). The cap is a touch bigger (1.05) so the model's own hair never pokes through it.
+        ball(0.09, P(0, 0.05, -0.13), V(0.9, 0.8, 0.7), hair, { seg: 10, spec: 0.08, part: 'hair' }); break;
       case 3: cap(1.04); // bob: flat back volume hugging the skull + side strands framing the face (was one giant ball)
-        ball(0.21, P(0, 0.03, -0.05), V(0.85, 0.8, 0.95), hair, { slice: 0.7, rot: V(-0.25, 0, 0), seg: 16, spec: 0.32 });
-        for (const sx of [-1, 1]) ball(0.085, P(sx * 0.085, -0.03, -0.01), V(0.7, 1.5, 0.9), hair, { seg: 8, spec: 0.32 });
+        ball(0.21, P(0, 0.03, -0.05), V(0.85, 0.8, 0.95), hair, { slice: 0.7, rot: V(-0.25, 0, 0), seg: 16, spec: 0.08, part: 'hair' });
+        for (const sx of [-1, 1]) ball(0.085, P(sx * 0.085, -0.03, -0.01), V(0.7, 1.5, 0.9), hair, { seg: 8, spec: 0.08, part: 'hair' });
         break;
-      case 4: cap(1.02); for (let i = 0; i < 6; i++) ball(0.05 - i * 0.004, P(0, 0.05 - i * 0.05, -0.1 - i * 0.004), V(1, 1.3, 0.9), hair, { seg: 8, spec: 0.32 }); break;
+      case 4: cap(1.02); for (let i = 0; i < 6; i++) ball(0.05 - i * 0.004, P(0, 0.05 - i * 0.05, -0.1 - i * 0.004), V(1, 1.3, 0.9), hair, { seg: 8, spec: 0.08, part: 'hair' }); break;
       default: { // hijab: covers head, ears and neck, opening for the face; a lathed drape over the shoulders (was a stiff cone)
         const hc = C(OPTIONS.cloth[(look.tc + 3) % OPTIONS.cloth.length]);
         // the sphere's missing bottom cap is turned to face forward: that is the face opening
-        ball(0.29, P(0, 0.07, 0.01), V(0.85, 0.95, 0.95), hc, { slice: 0.8, rot: V(-Math.PI / 2, 0, 0), seg: 24 });
+        ball(0.29, P(0, 0.07, 0.01), V(0.85, 0.95, 0.95), hc, { slice: 0.8, rot: V(-Math.PI / 2, 0, 0), seg: 24, part: 'hijab' });
         // drape: narrow at the chin, easing out over the shoulders — a
         // veil, not a cone. Profile in the head frame (y by ky, radius by kh).
-        garment(scene, frame, [[-0.02 * ky, 0.10 * kh], [-0.10 * ky, 0.13 * kh], [-0.18 * ky, 0.17 * kh], [-0.25 * ky, 0.21 * kh]], hc);
+        garment(scene, frame, [[-0.02 * ky, 0.10 * kh], [-0.10 * ky, 0.13 * kh], [-0.18 * ky, 0.17 * kh], [-0.25 * ky, 0.21 * kh]], hc, 'hijab');
       }
     }
   }
@@ -523,14 +682,126 @@ export function buildHead(scene, frame, look, hs) {
   // hats (men)
   if (!f && look.hat === 1) {
     const hc = C(OPTIONS.cloth[(look.tc + 5) % OPTIONS.cloth.length]);
-    ball(0.305, P(0, 0.092, -0.004), V(0.76, 0.84, 0.93), hc, { slice: 0.5, seg: 22 });
+    ball(0.305, P(0, 0.092, -0.004), V(0.76, 0.84, 0.93), hc, { slice: 0.5, seg: 22, part: 'hat' });
     const brim = MeshBuilder.CreateCylinder('brim', { diameter: 0.15 * kh, height: 0.008 * ky, tessellation: 20 }, scene);
-    brim.parent = frame; brim.position.copyFrom(P(0, 0.15, 0.12)); brim.scaling.z = 0.75; brim.rotation.x = 0.15; brim.material = mat(scene, hc); brim.isPickable = false;
+    brim.parent = frame; brim.position.copyFrom(P(0, 0.15, 0.12)); brim.scaling.z = 0.75; brim.rotation.x = 0.15; brim.material = mat(scene, hc); brim.isPickable = false; brim.metadata = { part: 'hat' };
   }
   if (!f && look.hat === 2) {
     const tupi = MeshBuilder.CreateCylinder('tupi', { diameterTop: 0.17 * kh, diameterBottom: 0.185 * kh, height: 0.05 * ky, tessellation: 24 }, scene);
-    tupi.parent = frame; tupi.position.copyFrom(P(0, 0.19, 0.0)); tupi.rotation.x = -0.12; tupi.material = mat(scene, new Color3(0.96, 0.96, 0.94)); tupi.isPickable = false;
+    tupi.parent = frame; tupi.position.copyFrom(P(0, 0.19, 0.0)); tupi.rotation.x = -0.12; tupi.material = mat(scene, new Color3(0.96, 0.96, 0.94)); tupi.isPickable = false; tupi.metadata = { part: 'hatWhite' };
   }
+}
+
+// Real eyeballs (round 6): the baked face textures carry no usable eyes —
+// Michelle's are solid red discs with a yellow stripe, Jimmy's are big
+// white rings — and painting them is what made the kaleidoscope: the
+// white sclera target needs vertex-colour lifts up to ~450, and across
+// the sharp red-disc boundary the shader's interpolation overshoots into
+// bright green. The paint now draws only a dark socket (see
+// paintRegions); the white + iris are real meshes, placed at the eye
+// centres measured from the model's own socket texels (see
+// measureEyeCentres). They are children of the head follower, so they
+// track the head, the face-shape scale and the animation. The eyeball
+// sits with its centre 4 mm behind the face surface, so only a ~22 mm
+// white cap shows; the iris is a small dark dome on its front. Matte
+// (spec 0.08) — a shiny eyeball reads as a plastic doll eye.
+export function buildEyes(scene, frame, eyes) {
+  if (!eyes || !eyes.left || !eyes.right) return 0;
+  let n = 0;
+  for (const e of [eyes.left, eyes.right]) {
+    const white = new Color3(0.97, 0.97, 0.95), dark = new Color3(0.10, 0.07, 0.05);
+    // (round 6c) 0.040 — big enough to cover the baked eye disc and the
+    // kaleidoscope streaks inside it; the paint underneath is only a dark
+    // backdrop now, the mesh IS the eye. The iris is ~1/3 of the white.
+    sphere(scene, frame, 0.040, V(e.x, e.y, e.z - 0.004), V(1, 1, 0.45), white, { seg: 20, spec: 0.08, part: 'eye' });
+    sphere(scene, frame, 0.012, V(e.x, e.y, e.z + 0.001), V(1, 1, 0.5), dark, { seg: 14, spec: 0.08, part: 'iris' });
+    n += 2;
+  }
+  return n;
+}
+
+// Measure the eye centres in the HEAD FOLLOWER frame, from the model's own
+// socket texels (the same candidates paintRegions uses: dark warm/green
+// socket texels, or near-white eye whites for Jimmy). The skinned vertex
+// positions (getPositionData(true, true)) already carry the face-shape
+// scale and the rest pose, so the result is exact in the frame buildHead
+// places things in. Returns {left, right} (follower-frame metres) or null
+// if the model has no texel table / no socket verts — the caller falls
+// back to the anatomical default. The mean is clamped to the anatomical
+// eye box: brow / nose texels pull it, so it is not trusted beyond it.
+export function measureEyeCentres(mesh, followerNode, tex) {
+  if (!mesh || !mesh.skeleton || !followerNode || !tex?.v) return null;
+  const hd = mesh._headData;
+  if (!hd || hd.hx === undefined) return null;
+  const tv = tex.v.get(mesh.name);
+  const n = mesh.getTotalVertices();
+  if (!tv || tv.length !== n * 3) return null;
+  const idx = mesh.getVerticesData(VertexBuffer.MatricesIndicesKind), w = mesh.getVerticesData(VertexBuffer.MatricesWeightsKind);
+  const pos = mesh.getVerticesData(VertexBuffer.PositionKind);
+  const skinned = mesh.getPositionData(true, true);
+  if (!idx || !w || !pos || !skinned) return null;
+  const names = mesh.skeleton.bones.map(b => region(b.name));
+  const { hx, hy, hz, fz } = hd;
+  // the caller updates the follower first (fh.update()), so the node's
+  // world matrix is the rest-pose head frame.
+  followerNode.computeWorldMatrix(true);
+  mesh.computeWorldMatrix(true);
+  const inv = followerNode.getWorldMatrix().clone().invert();
+  const wm = mesh.getWorldMatrix();
+  const acc = { L: { xs: [], ys: [], n: 0, zm: -9 }, R: { xs: [], ys: [], n: 0, zm: -9 } };
+  const tmp = new Vector3();
+  for (let i = 0; i < n; i++) {
+    let best = 0, bw = -1;
+    for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
+    if (names[best] !== 'head') continue;
+    const dx = pos[i * 3] - hx, dy = pos[i * 3 + 1] - hy, dz = (pos[i * 3 + 2] - hz) * fz;
+    if (dz <= 0 || dy <= 0.005 || dy >= 0.06) continue;
+    const ax = Math.abs(dx);
+    if (ax <= 0.005 || ax >= 0.06) continue;
+    const tr = tv[i * 3] / 255, tg = tv[i * 3 + 1] / 255, tb = tv[i * 3 + 2] / 255;
+    const lum = 0.3 * tr + 0.5 * tg + 0.2 * tb;
+    // striped texels are HAIR, not socket (round 6c): Jimmy's temple
+    // spike is dark-warm, so it qualified as a socket candidate and its
+    // z (0.239, far in front of the face) became the eye depth — the
+    // eyeballs floated in front of the face.
+    const striped = (tr - tg > 0.28) || (tg - tb > 0.15) || (tr > 0.65 && tg > 0.55 && tb < 0.4);
+    const socket = !striped && ((lum < 0.45 && ((tr > tg && tg > tb) || (tg > tr && tg > tb))) || (tr > 0.85 && tg > 0.85 && tb > 0.85));
+    if (!socket) continue;
+    tmp.set(skinned[i * 3], skinned[i * 3 + 1], skinned[i * 3 + 2]);
+    Vector3.TransformCoordinatesToRef(tmp, wm, tmp);
+    Vector3.TransformCoordinatesToRef(tmp, inv, tmp);
+    const a = acc[dx > 0 ? 'R' : 'L'];
+    a.xs.push(tmp.x); a.ys.push(tmp.y); a.n++;
+    // front-most point of the EYE DISC itself (within 0.02 of the measured
+    // centre): the cornea bulge. The mean z sits behind the eye surface
+    // (the socket is a bowl), so an eyeball placed at the mean is buried
+    // — Jimmy's rendered as a dark ring with a tan centre. The disc
+    // restriction keeps a temple spike out of the max (round 6b).
+    if (Math.abs(ax - hd.eyeCX) < 0.02 && Math.abs(dy - hd.eyeCY) < 0.015 && tmp.z > a.zm) a.zm = tmp.z;
+  }
+  const median = arr => { const s = arr.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+  const out = {};
+  let ok = true;
+  for (const s of ['L', 'R']) {
+    const a = acc[s];
+    if (!a.n) { ok = false; break; }
+    // Anatomical eye box in the head frame (measured from the live
+    // render): |x| 0.020–0.050, y 0.09–0.14. X/Y are MEDIANS (round 6c):
+    // the mean is pulled up by brow texels and inward by the nose-side
+    // dark verts, so the eyeballs sat high and inward — googly eyes
+    // floating above the dark discs. Z is the front-most socket point
+    // (the cornea), clamped wide — Jimmy's head is bigger and his
+    // Head bone sits deeper, so his eye front is further out than
+    // Michelle's.
+    const mx = median(a.xs), my = median(a.ys);
+    out[s === 'L' ? 'left' : 'right'] = {
+      x: Math.sign(mx || 1) * Math.max(0.02, Math.min(0.05, Math.abs(mx))),
+      y: Math.max(0.09, Math.min(0.14, my)),
+      z: Math.max(0.07, Math.min(0.26, a.zm > -9 ? a.zm : 0.11)),
+    };
+  }
+  if (!ok) return null;
+  return out;
 }
 
 // Garments are ELLIPTICAL tubes, not straight cones or circular lathes:
@@ -542,7 +813,7 @@ export function buildHead(scene, frame, look, hs) {
 // rx/rz are the ring's half-width / half-depth, cz its centre offset in
 // Z (the chest sits forward of the spine). Two entries give a plain tube;
 // rx=rz gives a circle. Double-sided so the inside reads as cloth too.
-function garment(scene, parent, profile, col) {
+function garment(scene, parent, profile, col, part) {
   const SEG = 28, rings = profile.length;
   const positions = [], uvs = [], indices = [];
   for (let i = 0; i < rings; i++) {
@@ -572,6 +843,7 @@ function garment(scene, parent, profile, col) {
   m.backFaceCulling = false;
   g.material = m;
   g.isPickable = false;
+  if (part) g.metadata = { part };
   return g;
 }
 
@@ -595,15 +867,22 @@ export function buildTorso(scene, frame, look, hipW, k) {
   // a vest / tank (top 3) is a SMALL top: it ends just under the bust, and
   // the midriff below it is bare skin (see the torso split in paintRegions).
   // Every other top runs full-length to the waist.
+  // (round 5) the female vest profile was a near-circular tube (rx 0.10,
+  // rz 0.11–0.12) while the chest is an ellipse the other way round
+  // (rx 0.087, rz 0.137): the vest was wider than the body at the sides
+  // and shallower than the chest front-to-back, so the chest poked out
+  // front and back and the vest read as a flat grey slab. The profile now
+  // follows the chest ellipse (rx < rz, deepest at the bust, cinched
+  // under it) and the collar sits on the neckline.
   const prof = look.top === 3 ? (f ? [
-    [0.10 * k, 0.101, 0.104, 0.017],
-    [0.05 * k, 0.100, 0.120, 0.027],
-    [0.02 * k, 0.096, 0.112, 0.022],
+    [0.10 * k, 0.092, 0.118, 0.018],
+    [0.05 * k, 0.095, 0.140, 0.025],
+    [-0.03 * k, 0.095, 0.140, 0.015],
   ] : [
     [0.20 * k, 0.142, 0.132, 0.02],
     [0.15 * k, 0.152, 0.145, 0.02],
     [0.10 * k, 0.172, 0.148, 0.02],
-    [0.05 * k, 0.175, 0.135, 0.015],
+    [0.0 * k, 0.175, 0.135, 0.015],
   ]) : f ? [
     [0.10 * k, 0.101, 0.104, 0.017],
     [0.02 * k, 0.099, 0.120, 0.028],
@@ -618,17 +897,20 @@ export function buildTorso(scene, frame, look, hipW, k) {
     [-0.05 * k, 0.178, 0.110, 0.01],
     [-0.15 * k, 0.172, 0.100, 0.005],
   ];
-  garment(scene, frame, prof, top);
-  // collar band at the top edge, so the neckline reads as finished cloth
+  garment(scene, frame, prof, top, 'top');
+  // collar band at the top edge, so the neckline reads as finished cloth.
+  // (round 6c) the band sits on the profile's TOP ring (tr[0]): the old
+  // hardcoded 0.11k put it in the middle of the male vest (whose top ring
+  // is at 0.20k), so a dark band crossed the chest.
   const tr = prof[0];
-  tube(scene, frame, tr[1] * 0.97, tr[1] * 0.98, 0.02 * k, 0.11 * k, mix(top, new Color3(0, 0, 0), 0.25), tr[2] / tr[1]);
+  tube(scene, frame, tr[1] * 0.97, tr[1] * 0.98, 0.02 * k, tr[0] + 0.01 * k, mix(top, new Color3(0, 0, 0), 0.25), tr[2] / tr[1], 'topDark');
 }
 export function buildHips(scene, frame, look, legLen, hipW) {
   const top = C(OPTIONS.cloth[look.tc]), bot = C(OPTIONS.cloth[look.bc]);
   const f = look.g === 1, L = legLen;
   // hem: a thin darker band at the bottom edge, so a garment reads as
   // finished cloth instead of a cut cone. tube() spans [y-h, y].
-  const hem = (rx, rz, bottomY, col) => tube(scene, frame, rx * 1.01, rx * 1.02, L * 0.045, bottomY + L * 0.045, mix(col, new Color3(0, 0, 0), 0.28), rz / rx);
+  const hem = (rx, rz, bottomY, col, part) => tube(scene, frame, rx * 1.01, rx * 1.02, L * 0.045, bottomY + L * 0.045, mix(col, new Color3(0, 0, 0), 0.28), rz / rx, part);
   // Lower garments follow the body the same way: narrow at the waist, then
   // a real A-line that eases out over the hips and thighs to the hem.
   // The two legs together are wide (the idle stance spreads them), so the
@@ -645,29 +927,93 @@ export function buildHips(scene, frame, look, legLen, hipW) {
     [0.03, 0.182, 0.142, 0.01], [-0.2 * L, 0.24, 0.15, 0.005], [-0.35 * L, 0.28, 0.15, 0], [-0.5 * L, 0.31, 0.15, 0],
   ];
   if ((!f && look.top === 2) || (f && look.top === 0)) { // panjabi / kameez: knee-length, fitted waist, real A-line to the hem
-    garment(scene, frame, KAM, top);
+    garment(scene, frame, KAM, top, 'top');
     const h0 = KAM[KAM.length - 1];
-    hem(h0[1], h0[2], h0[0], top);
+    hem(h0[1], h0[2], h0[0], top, 'topDark');
   }
   if (!f && look.bot === 2) { // lungi with a check stripe
     const prof = [[0.03, 0.182, 0.142, 0.01], [-0.3 * L, 0.24, 0.15, 0.005], [-0.6 * L, 0.28, 0.15, 0], [-0.92 * L, 0.32, 0.15, 0]];
-    garment(scene, frame, prof, bot);
-    tube(scene, frame, 0.182, 0.182, L * 0.05, 0.025 * L, mix(bot, new Color3(1, 1, 1), 0.35), 0.142 / 0.182);
+    garment(scene, frame, prof, bot, 'bot');
+    tube(scene, frame, 0.182, 0.182, L * 0.05, 0.025 * L, mix(bot, new Color3(1, 1, 1), 0.35), 0.142 / 0.182, 'botLight');
     const h0 = prof[prof.length - 1];
-    hem(h0[1], h0[2], h0[0], bot);
+    hem(h0[1], h0[2], h0[0], bot, 'botDark');
   }
   if (f && look.bot === 2) { // skirt: knee-length A-line
     const prof = [[0.03, 0.082, 0.102, 0.01], [-0.2 * L, 0.14, 0.11, 0.005], [-0.5 * L, 0.20, 0.12, 0]];
-    garment(scene, frame, prof, bot);
+    garment(scene, frame, prof, bot, 'bot');
     const h0 = prof[prof.length - 1];
-    hem(h0[1], h0[2], h0[0], bot);
+    hem(h0[1], h0[2], h0[0], bot, 'botDark');
   }
   if (f && look.bot === 3) { // long skirt: ankle-length A-line
     const prof = [[0.03, 0.082, 0.102, 0.01], [-0.25 * L, 0.13, 0.11, 0.005], [-0.5 * L, 0.17, 0.12, 0], [-0.8 * L, 0.21, 0.13, 0], [-0.95 * L, 0.23, 0.13, 0]];
-    garment(scene, frame, prof, bot);
+    garment(scene, frame, prof, bot, 'bot');
     const h0 = prof[prof.length - 1];
-    hem(h0[1], h0[2], h0[0], bot);
+    hem(h0[1], h0[2], h0[0], bot, 'botDark');
   }
+}
+
+// Short fitted bottoms (round 6b): a real garment per leg, not paint. The
+// base models' thigh texture carries printed cyan bars at the lower thigh
+// that per-vertex paint cannot cancel (they fall between vertices), so
+// painted "shorts" always showed blue marks on the bare thigh. Two short
+// fitted tubes — one per leg, following the UpLeg bones — cover the bars
+// and end just above the knee, so the shins below are bare skin. Fitted
+// (rx ~0.072 over the slimmed thigh, ~0.06 radius), not flared, so they
+// read as shorts, not a skirt or fat pants. The parent frames are the leg
+// followers (world-aligned at rest, rotating with the leg), so the tubes
+// swing with the legs in-game. Y is down the leg in the follower frame
+// (-Y at rest), so the tube runs from just above the hip joint (+0.02)
+// to just above the knee (-0.44 L). (round 6 had the hem at -0.26 L —
+// mid-thigh — but Michelle's cyan bars sit just above the knee at
+// Y 0.665-0.683, so they showed as blue stripes on the bare thigh below
+// the hem. The hem must reach the knee to cover them; the narrow tube
+// still reads as a fitted short, not capri.)
+export function buildShorts(scene, legFrameL, legFrameR, look, legLen) {
+  const bot = C(OPTIONS.cloth[look.bc]);
+  const L = legLen, hemY = -0.44 * L;
+  for (const frame of [legFrameL, legFrameR]) {
+    if (!frame) continue;
+    // (round 6c) a gentle flare to the hem: the knee is knobbier than the
+    // thigh, and the cyan bars sit on the knee's outer edge — the old
+    // straight 0.068 hem left the bars poking out sideways past the tube
+    // (blue rectangles on the thighs below the hem). The flare covers the
+    // knee; the hip stays fitted (0.072), so they still read as shorts.
+    garment(scene, frame, [[0.02, 0.072, 0.068, 0], [-0.22 * L, 0.075, 0.072, 0], [hemY, 0.085, 0.080, 0]], bot, 'bot');
+    tube(scene, frame, 0.086, 0.087, L * 0.04, hemY + L * 0.04, mix(bot, new Color3(0, 0, 0), 0.28), 0.080 / 0.085, 'botDark');
+  }
+}
+
+// Re-colour the accessory meshes in place (round 5, lag fix): a colour-only
+// look change (tc / bc / skin / hc / shoe) does not need a full character
+// rebuild — the body is re-painted (paintBody, ~4 ms) and the garment /
+// hair meshes (tagged with metadata.part when built) get their material
+// colour updated directly. Returns the number of meshes re-coloured (0 if
+// the instance has no tagged accessories — the caller falls back to a
+// rebuild). The part colours are computed exactly as in the builders above.
+export function recolorAccessories(followers, look) {
+  const top = C(OPTIONS.cloth[look.tc]), bot = C(OPTIONS.cloth[look.bc]);
+  const hair = C(OPTIONS.hc[look.hc]), skin = C(OPTIONS.skin[look.skin]);
+  const f = look.g === 1;
+  const BLACK = new Color3(0, 0, 0), WHITE = new Color3(1, 1, 1);
+  const byPart = {
+    top, topDark: mix(top, BLACK, 0.25),
+    bot, botDark: mix(bot, BLACK, 0.28), botLight: mix(bot, WHITE, 0.35),
+    hair, hijab: f && look.hair === 5 ? C(OPTIONS.cloth[(look.tc + 3) % OPTIONS.cloth.length]) : hair,
+    hat: C(OPTIONS.cloth[(look.tc + 5) % OPTIONS.cloth.length]), hatWhite: new Color3(0.96, 0.96, 0.94),
+    beard: mix(hair, skin, 0.08), beardLight: mix(skin, hair, 0.5),
+  };
+  let n = 0;
+  for (const fl of followers || []) {
+    if (!fl || !fl.node) continue;
+    for (const m of fl.node.getChildMeshes(false)) {
+      const part = m.metadata && m.metadata.part;
+      const col = part && byPart[part];
+      if (!col || !m.material || m.material.diffuseColor === undefined) continue;
+      m.material.diffuseColor.copyFrom(col);
+      n++;
+    }
+  }
+  return n;
 }
 
 // Keeps an accessory frame glued to a bone: world = rest offset * bone world (removes the glTF mirror)
