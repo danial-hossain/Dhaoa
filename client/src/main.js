@@ -818,10 +818,11 @@ function startMatch(m, spectate) {
   $('c').focus();
 }
 
+const MODE_NAME_BN = { 'Quick Match': 'কুইক ম্যাচ', 'Classic Match': 'ক্লাসিক ম্যাচ', 'Extended Match': 'বড় ম্যাচ' };
 function updateRoleBadge() {
   const m = G.match; if (!m) return;
   const label = G.role === 'hunter' ? 'HUNTER · শিকারি' : G.role === 'hider' ? 'HIDER · লুকানো' : G.role === 'eliminated' ? 'বাদ পড়েছেন' : 'দর্শক';
-  $('role').innerHTML = `${label}<small>${esc(m.area.bn)} · ${esc(m.modeName)}</small>`;
+  $('role').innerHTML = `${label}<small>${esc(m.area.bn)} · ${esc(MODE_NAME_BN[m.modeName] || m.modeName)}</small>`;
   $('role').className = 'pill ' + (G.role === 'hunter' ? 'hunter' : G.role === 'hider' ? 'hider' : '');
 }
 
@@ -1009,16 +1010,19 @@ let hadLock = false;
 $('lockhint').onclick = () => { sound.unlock(); ctl.lock(); };
 function updateLockHint() {
   const locked = document.pointerLockElement === $('c');
+  document.body.classList.toggle('locked', locked);
   if (locked) hadLock = true;
-  const show = !!G.match && !bigOpen && !$('hud').hidden && !locked && !matchMedia('(hover:none)').matches && (!hadLock || true);
-  // Hide if locked; only re-show if user escaped (hadLock resets when match starts)
-  $('lockhint').hidden = !show || (hadLock && !G.escPressed);
+  const show = !!G.match && !bigOpen && !$('hud').hidden && !locked && !matchMedia('(hover:none)').matches;
+  const h = $('lockhint');
+  h.hidden = !show || (hadLock && !G.escPressed);
+  if (!h.hidden && G.escPressed) h.querySelector('b').textContent = 'ক্লিক করে আবার খেলুন';
 }
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === $('c')) { hadLock = true; G.escPressed = false; }
   else if (hadLock && G.match && !bigOpen) G.escPressed = true;
   updateLockHint();
 });
+document.addEventListener('pointerlockerror', updateLockHint);
 
 // Compass bar (N, NE, E, SE, S, SW, W, NW)
 const COMP_MARKS = [[0,'N'],[45,'NE'],[90,'E'],[135,'SE'],[180,'S'],[225,'SW'],[270,'W'],[315,'NW']];
@@ -1160,7 +1164,8 @@ world.scene.onBeforeRenderObservable.add(() => {
     const k = p1.t > p0.t ? Math.max(0, Math.min(1.2, (renderT - p0.t) / (p1.t - p0.t))) : 1;
     const x = p0.x + (p1.x - p0.x) * k, z = p0.z + (p1.z - p0.z) * k, y = p0.y + (p1.y - p0.y) * k;
     let dyaw = p1.yaw - p0.yaw; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
-    const sp = p1.t > p0.t ? Math.hypot(p1.x - p0.x, p1.z - p0.z) / ((p1.t - p0.t) / 1000) : 0;
+    const rawSp = p1.t > p0.t ? Math.hypot(p1.x - p0.x, p1.z - p0.z) / ((p1.t - p0.t) / 1000) : 0;
+    const sp = (a.smoothSp = (a.smoothSp ?? rawSp) + (rawSp - (a.smoothSp ?? rawSp)) * Math.min(1, dt * 10));
     a.setVisible(true);
     a.pose(x, y, z, p0.yaw + dyaw * k, p1.crouch, sp, dt);
     // other players' footsteps, from snapshot motion (no extra network
@@ -1250,8 +1255,9 @@ world.scene.onBeforeRenderObservable.add(() => {
   if (tick % 6 === 0) { drawMini(); updateLockHint(); if (tc) tc.sync(G.alive && G.role === 'hunter'); }
   if (SHOW_DBG && tick % 15 === 0 && $('dbg')) {
     const st = world.getStats(), cr = world.camera.rotation;
+    const locked = document.pointerLockElement === $('c') ? 'Y' : 'N';
     $('dbg').hidden = false;
-    setTxt($('dbg'), `FPS:${st.fps} DC:${st.draws} TRI:${st.tris} PR:${st.pr} Q:${st.q} | CAM:(${cr.x.toFixed(2)},${cr.y.toFixed(2)},${cr.z.toFixed(2)}) ANIM:${G.me?.animState || '-'} SPD:${ctl.speed.toFixed(1)}`);
+    setTxt($('dbg'), `FPS:${st.fps} DC:${st.draws} TRI:${st.tris} Q:${st.q} LOCK:${locked} | CAM:(${cr.x.toFixed(2)},${cr.y.toFixed(2)},${cr.z.toFixed(2)}) ANIM:${G.me?.animState || '-'} SPD:${ctl.speed.toFixed(1)}`);
   }
   // voice proximity (~4x/s): connect to nearby humans, drop far ones, set
   // every peer's gain from distance. Bots never get voice (no mic).

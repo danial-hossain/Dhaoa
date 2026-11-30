@@ -165,7 +165,8 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
    directly under the minimap on both desktop and phones — right-aligned
    left it stuck to the far screen edge, reading as misplaced. Desktop:
    right 119px (= 14 + 105, the minimap's centre) + translateX(50%). */
-#zonepill { position: fixed; top: 338px; left: auto; right: calc(18px + 124px); transform: translateX(50%); z-index: 6; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(10,12,16,.84); border: 1px solid rgba(255,255,255,.16); font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; font-size: 14px; }
+#zonepill { position: fixed; top: 338px; left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; z-index: 6; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 6px 12px; max-width: min(300px, calc(100vw - 24px)); border-radius: 16px; background: rgba(10,12,16,.84); border: 1px solid rgba(255,255,255,.16); font-variant-numeric: tabular-nums; pointer-events: none; font-size: 14px; text-align: center; }
+body.locked #c { cursor: none; }
 #zonepill[hidden] { display: none; }
 #zonepill .ztri { color: var(--gold); font-size: 16px; }
 #zonepill b { font-size: 16px; font-weight: 800; color: #fff; }

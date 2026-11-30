@@ -254,8 +254,15 @@ export class CharacterLib {
     const own = {};
     for (const g of inst.animationGroups) {
       g.stop();
-      const key = def.own && Object.keys(def.own).find(k => def.own[k] === g.name);
-      if (key) own[key] = g; else g.dispose();
+      const gLow = (g.name || '').toLowerCase();
+      const key = def.own && Object.keys(def.own).find(k => {
+        const want = (def.own[k] || '').toLowerCase();
+        return gLow === want || gLow.includes(want) || gLow.includes(k);
+      });
+      if (key && !own[key]) own[key] = g; else g.dispose();
+    }
+    if (def.own) {
+      for (const k of ['idle', 'walk', 'run']) if (!own[k]) console.warn(`[char ${def.id}] missing clip for "${k}"`);
     }
     const holder = new TransformNode('char_' + name, this.scene);
     const body = new TransformNode('body', this.scene);
