@@ -117,7 +117,6 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
   const isPuci = meshes.some(m => m.material?.name === 'female_muscle_13442');
   for (const m of meshes) {
     const mn = m.material?.name || '';
-    if (mn === 'female_sportsuit01') { m.setEnabled(false); continue; }
     if (mn === 'ponytail01') {
       m.setEnabled(!!colors.puciPonytail);
       if (colors.puciPonytail && m.material?.albedoColor !== undefined) {
