@@ -299,8 +299,9 @@ export class CharacterLib {
       return null;
     };
     if (opts.isStale && opts.isStale()) return bail();
+    const isPuci = /puciowlx/i.test(def.file || '');
     // bare slim legs (PUBG look) before the paint reads the vertex heights
-    const slimmed = !!look && look.g === 1 && look.bot !== 0; // every female bottom except the baggy salwar gets the slim bare-leg mesh
+    const slimmed = !isPuci && !!look && look.g === 1 && look.bot !== 0; // every female bottom except the baggy salwar gets the slim bare-leg mesh
     if (slimmed) slimLegs(meshes, inst.skeletons[0]);
     if (look) paintBody(meshes, inst.skeletons[0], look, texLevel, tex);
     else if (def.skin || def.top || def.bot) paintVariant(meshes, inst.skeletons[0], def, texLevel, tex);
@@ -337,7 +338,7 @@ export class CharacterLib {
     }
     // The mirror test accounts for the facing (see mirrorFlippedKeys), so
     // the two do not double-apply.
-    const find = suffix => body.getChildTransformNodes(false).find(n => n.name.endsWith(':' + suffix) || n.name === suffix);
+    const find = suffix => body.getChildTransformNodes(false).find(n => n.name.endsWith(':' + suffix) || n.name.endsWith('_' + suffix) || n.name === suffix);
     const bones = {
       spine: find('Spine'), spine1: find('Spine1'),
       lUp: find('LeftUpLeg'), lLeg: find('LeftLeg'), lFoot: find('LeftFoot'),
@@ -375,7 +376,7 @@ export class CharacterLib {
       // uniformly). The retargeted groups' scaling keys are stripped, so
       // the animation never overwrites the scale (same mechanism as the
       // face shape above).
-      if (!slimmed) for (const leg of [bones.lUp, bones.rUp]) if (leg) { leg.scaling.x *= 0.7; leg.scaling.z *= 0.7; }
+      if (!slimmed && !isPuci) for (const leg of [bones.lUp, bones.rUp]) if (leg) { leg.scaling.x *= 0.7; leg.scaling.z *= 0.7; }
       // The Head bone the skinning uses is a different object from the
       // TransformNode above — Skeleton.prepare() copies the node's scale
       // into the bone, but only when it runs (once per frame in the game).
@@ -393,17 +394,14 @@ export class CharacterLib {
       // head scale measured from the model's own face (round 3): the old
       // single H = def.height + 0.1 - headY, divided by 0.21, inflated the
       // hair 43% (Michelle) to 116% (Jimmy) in width.
-      buildHead(this.scene, fh.node, look, measureHead(meshes, inst.skeletons[0]));
-      // real eyeballs (round 6): measured from the model's own socket
-      // texels in the head frame — the paint draws only a dark socket,
-      // these meshes supply the white sclera + dark iris (see buildEyes
-      // in look.js). If the measurement fails (no texel table), the
-      // anatomical default from the live render is used.
-      fh.update();
-      const headMesh = meshes.find(m => m._headData);
-      let eyes = headMesh ? measureEyeCentres(headMesh, fh.node, tex) : null;
-      if (!eyes) eyes = { left: { x: -0.032, y: 0.117, z: 0.117 }, right: { x: 0.032, y: 0.117, z: 0.117 } };
-      buildEyes(this.scene, fh.node, eyes);
+      buildHead(this.scene, fh.node, look, measureHead(meshes, inst.skeletons[0]), isPuci);
+      if (!isPuci) {
+        fh.update();
+        const headMesh = meshes.find(m => m._headData);
+        let eyes = headMesh ? measureEyeCentres(headMesh, fh.node, tex) : null;
+        if (!eyes) eyes = { left: { x: -0.032, y: 0.117, z: 0.117 }, right: { x: 0.032, y: 0.117, z: 0.117 } };
+        buildEyes(this.scene, fh.node, eyes);
+      }
       buildHips(this.scene, fp.node, look, legLen, hipW);
       // the upper garment is a fitted shell on the spine (see buildTorso):
       // it covers the torso, so a panjabi / kameez reads as one garment
@@ -414,7 +412,7 @@ export class CharacterLib {
       // follow the UpLeg bones and cover the printed bars — see buildShorts.
       const followers = [fh, fp, fs];
       const isF = look.g === 1;
-      if (((!isF && look.bot === 1) || (isF && look.bot === 4)) && bones.lUp && bones.rUp) {
+      if (!isPuci && ((!isF && look.bot === 1) || (isF && look.bot === 4)) && bones.lUp && bones.rUp) {
         const flUp = new BoneFollower(this.scene, bones.lUp, holder);
         const frUp = new BoneFollower(this.scene, bones.rUp, holder);
         buildShorts(this.scene, flUp.node, frUp.node, look, legLen);

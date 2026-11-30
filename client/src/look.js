@@ -114,7 +114,31 @@ function region(name) {
 // Michelle's faces +Z (the face direction is read off the eye band).
 function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
   const names = skeleton.bones.map(b => region(b.name));
+  const isPuci = meshes.some(m => m.material?.name === 'female_muscle_13442');
   for (const m of meshes) {
+    const mn = m.material?.name || '';
+    if (mn === 'female_sportsuit01') { m.setEnabled(false); continue; }
+    if (mn === 'ponytail01') {
+      m.setEnabled(!!colors.puciPonytail);
+      if (colors.puciPonytail && m.material?.albedoColor !== undefined) {
+        m.material.albedoColor = (colors.hair || new Color3(0.2, 0.12, 0.08)).clone();
+        m.material.metallic = 0; m.material.roughness = 0.72;
+        m.useVertexColors = false;
+      }
+      continue;
+    }
+    if (mn === 'eyebrow001' || mn === 'eyelashes02' || mn === 'high-poly' || mn === 'teeth_shape03' || mn === 'tongue01') {
+      if (m.material?.albedoColor !== undefined) {
+        if (mn === 'eyebrow001') m.material.albedoColor = (colors.brow || colors.hair || new Color3(0.2, 0.12, 0.08)).clone();
+        else if (mn === 'eyelashes02') m.material.albedoColor = new Color3(0.08, 0.06, 0.05);
+        else if (mn === 'high-poly') { m.material.albedoColor = new Color3(0.92, 0.92, 0.90); m.material.roughness = 0.25; }
+        else if (mn === 'teeth_shape03') m.material.albedoColor = new Color3(0.92, 0.90, 0.85);
+        else if (mn === 'tongue01') m.material.albedoColor = new Color3(0.72, 0.42, 0.40);
+        m.material.metallic = 0;
+        m.useVertexColors = false;
+      }
+      continue;
+    }
     m.makeGeometryUnique();
     const idx = m.getVerticesData(VertexBuffer.MatricesIndicesKind), w = m.getVerticesData(VertexBuffer.MatricesWeightsKind);
     const pos = m.getVerticesData(VertexBuffer.PositionKind);
@@ -296,7 +320,7 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       // Ankle boots: the base mesh has a boot cuff (dark / brown texels) up to
       // ~29% of the shin; skin paint over those texels glows, so that part of
       // the shin takes the shoe colour — a short boot, like the PUBG default.
-      if (colors.shorts && shMax > shMin) bootTopY = shMin + 0.36 * (shMax - shMin);
+      if (colors.shorts && shMax > shMin) bootTopY = shMin + (isPuci ? 0.14 : 0.36) * (shMax - shMin);
       // The vest garment ends just under the bust (~0.62 of the torso from
       // the waist), so the paint's cloth region must end there too — at the
       // old 0.5 split the body's torso below the vest hem was still painted
@@ -312,7 +336,7 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       // under the tube hem. The split sits just above the hem (0.55: the
       // hem is ~0.41-0.52 of the thigh from the knee, depending on the
       // model), so a sliver of cloth paint never shows below the hem.
-      if (colors.shorts && thMax > thMin) thighSplitY = thMin + 0.80 * (thMax - thMin);
+      if (colors.shorts && thMax > thMin) thighSplitY = thMin + (isPuci ? 0.84 : 0.80) * (thMax - thMin);
     }
     // skin-like texel average per region (round 6b/6c): warm,
     // mid-luminance texels — the skin being neutralized. Grey cloth
@@ -584,9 +608,10 @@ export function paintBody(meshes, skeleton, look, texLevel = 1, tex = null) {
   const sleeveless = look.top === 3; // vest / tank (top 3) is sleeveless for both genders
   const vest = look.top === 3; // small top: the midriff below it renders as skin
   const shorts = (!f && look.bot === 1) || (f && look.bot === 4); // half-pants / shorts: bare shin
-  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe, hair: hairPaint, brow: hair, lips: C('#b0524a'), vest, shorts };
+  const isPuci = meshes.some(m => m.material?.name === 'female_muscle_13442');
+  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe, hair: hairPaint, brow: hair, lips: C('#b0524a'), vest, shorts, puciPonytail: isPuci && f && look.hair === 1 };
   if (f && look.bot >= 2 && look.bot !== 4) bare.shin = skin; // skirts: bare legs under the skirt mesh
-  if (f && look.bot === 4) { bare.hips = skin; bare.thigh = skin; } // shorts: the pelvis + leg garment shells are the cloth, the body under them stays skin (no glowing yellow where paint peeks out)
+  if (f && look.bot === 4 && !isPuci) { bare.hips = skin; bare.thigh = skin; } // shorts: the pelvis + leg garment shells are the cloth, the body under them stays skin (no glowing yellow where paint peeks out)
   paintRegions(meshes, skeleton, bare, texLevel, tex);
 }
 
@@ -692,7 +717,7 @@ const V = (x, y, z) => new Vector3(x, y, z);
 // The model's own hair is now collapsed onto the skull by paintRegions, so
 // the side masses that used to "join" it to the cap are gone — they were
 // the long black oval drops hanging to the shoulders.
-export function buildHead(scene, frame, look, hs) {
+export function buildHead(scene, frame, look, hs, isPuci = false) {
   const skin = C(OPTIONS.skin[look.skin]), hair = C(OPTIONS.hc[look.hc]);
   const ky = (hs && typeof hs === 'object' ? hs.y : hs / 0.21) || 1;
   const kx = (hs && typeof hs === 'object' && hs.x) || ky;
@@ -742,7 +767,7 @@ export function buildHead(scene, frame, look, hs) {
   } else {
     switch (look.hair) {
       case 0: cap(1.04); box(scene, frame, S(0.18, 0.3, 0.04), P(0, 0.0, -0.08), hair, undefined, undefined, 'hair'); for (const sx of [-1, 1]) box(scene, frame, S(0.03, 0.2, 0.08), P(sx * 0.085, 0.04, -0.02), hair, undefined, undefined, 'hair'); break;
-      case 1: cap(1.02); ball(0.07, P(0, 0.05, -0.12), V(0.8, 2.4, 0.8), hair, { seg: 8, spec: 0.08, part: 'hair' }); break;
+      case 1: if (!isPuci) { cap(1.02); ball(0.07, P(0, 0.05, -0.12), V(0.8, 2.4, 0.8), hair, { seg: 8, spec: 0.08, part: 'hair' }); } break;
       case 2: cap(1.05); // খোঁপা (round 5): the bun sits at the BACK of the head (y 0.05, z -0.13), flattened — not a crest on top (the old y 0.16 ball's specular spot was the orange tip). The cap is a touch bigger (1.05) so the model's own hair never pokes through it.
         ball(0.09, P(0, 0.05, -0.13), V(0.9, 0.8, 0.7), hair, { seg: 10, spec: 0.08, part: 'hair' }); break;
       case 3: cap(1.04); // bob: flat back volume hugging the skull + side strands framing the face (was one giant ball)

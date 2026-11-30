@@ -235,6 +235,14 @@
       "top": "#e67e22"
     },
     {
+      "bn": "পুসি",
+      "facing": 0,
+      "file": "puciowlx.glb",
+      "height": 1.66,
+      "id": "puciowlx",
+      "name": "PuciOwlx"
+    },
+    {
       "bn": "\u09ab\u09be\u09b0\u09b9\u09be\u09a8\u09be",
       "bot": "#16a085",
       "facing": 0,
@@ -247,7 +255,7 @@
     }
   ],
   "creator": {
-    "f": "michelle",
+    "f": "puciowlx",
     "m": "jimmy"
   }
 }
