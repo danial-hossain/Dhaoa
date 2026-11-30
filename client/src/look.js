@@ -299,7 +299,7 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       // (PBR body vs flat garment material): a dark bib hanging under the
       // vest. The split sits just above the garment hem, so no painted
       // cloth ever shows below the vest.
-      if (colors.vest && tMax > tMin) torsoSplitY = tMin + 0.62 * (tMax - tMin);
+      if (colors.vest && tMax > tMin) torsoSplitY = tMin + 0.74 * (tMax - tMin);
       // Shorts (round 6): the shorts are a real garment mesh now
       // (buildShorts) — two fitted tubes per leg that end at mid-thigh.
       // The paint only needs cloth above the tube hem (hidden under the
@@ -307,7 +307,7 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       // under the tube hem. The split sits just above the hem (0.55: the
       // hem is ~0.41-0.52 of the thigh from the knee, depending on the
       // model), so a sliver of cloth paint never shows below the hem.
-      if (colors.shorts && thMax > thMin) thighSplitY = thMin + 0.55 * (thMax - thMin);
+      if (colors.shorts && thMax > thMin) thighSplitY = thMin + 0.80 * (thMax - thMin);
     }
     // skin-like texel average per region (round 6b/6c): warm,
     // mid-luminance texels — the skin being neutralized. Grey cloth
@@ -876,8 +876,8 @@ export function buildTorso(scene, frame, look, hipW, k) {
   // under it) and the collar sits on the neckline.
   const prof = look.top === 3 ? (f ? [
     [0.10 * k, 0.092, 0.118, 0.018],
-    [0.05 * k, 0.095, 0.140, 0.025],
-    [-0.03 * k, 0.095, 0.140, 0.015],
+    [0.06 * k, 0.095, 0.140, 0.026],
+    [0.015 * k, 0.093, 0.136, 0.018],
   ] : [
     [0.20 * k, 0.142, 0.132, 0.02],
     [0.15 * k, 0.152, 0.145, 0.02],
@@ -970,7 +970,7 @@ export function buildHips(scene, frame, look, legLen, hipW) {
 // still reads as a fitted short, not capri.)
 export function buildShorts(scene, legFrameL, legFrameR, look, legLen) {
   const bot = C(OPTIONS.cloth[look.bc]);
-  const L = legLen, hemY = -0.44 * L;
+  const L = legLen, hemY = -0.17 * L; // PUBG-style tiny shorts: the knee bars are painted out of michelle.glb, so the hem no longer has to reach the knee
   for (const frame of [legFrameL, legFrameR]) {
     if (!frame) continue;
     // (round 6c) a gentle flare to the hem: the knee is knobbier than the
@@ -978,8 +978,8 @@ export function buildShorts(scene, legFrameL, legFrameR, look, legLen) {
     // straight 0.068 hem left the bars poking out sideways past the tube
     // (blue rectangles on the thighs below the hem). The flare covers the
     // knee; the hip stays fitted (0.072), so they still read as shorts.
-    garment(scene, frame, [[0.02, 0.072, 0.068, 0], [-0.22 * L, 0.075, 0.072, 0], [hemY, 0.085, 0.080, 0]], bot, 'bot');
-    tube(scene, frame, 0.086, 0.087, L * 0.04, hemY + L * 0.04, mix(bot, new Color3(0, 0, 0), 0.28), 0.080 / 0.085, 'botDark');
+    garment(scene, frame, [[0.02, 0.070, 0.066, 0], [-0.08 * L, 0.071, 0.068, 0], [hemY, 0.072, 0.069, 0]], bot, 'bot');
+    tube(scene, frame, 0.073, 0.074, L * 0.03, hemY + L * 0.03, mix(bot, new Color3(0, 0, 0), 0.22), 0.069 / 0.072, 'botDark');
   }
 }
 
