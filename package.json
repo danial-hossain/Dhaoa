@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "node --watch server/index.js & vite",
     "build": "vite build",
+    "build:places": "node scripts/build-places.mjs",
     "start": "node server/index.js",
     "test": "node test/rules.test.mjs"
   },

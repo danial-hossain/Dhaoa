@@ -9,6 +9,9 @@ import { ZoneView } from './zone.js';
 import { Sound } from './audio.js';
 import { VoiceChat } from './voice.js';
 import { ZoneSampler } from './ambience.js';
+import { PlacesManager } from './places.js';
+
+const places = new PlacesManager();
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -459,6 +462,26 @@ function drawMini() {
     mctx.strokeStyle = 'rgba(255,255,255,0.9)'; mctx.setLineDash([6, 4]); mctx.lineWidth = 2; mctx.stroke(); mctx.setLineDash([]);
   }
   for (const r of teammates()) { const p = toS(r[1], r[3]); mctx.beginPath(); mctx.arc(p[0], p[1], 6, 0, 7); mctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; mctx.fill(); mctx.strokeStyle = '#fff'; mctx.lineWidth = 2; mctx.stroke(); }
+  // High-priority Dhaka place & road labels on minimap (collision-checked, rotated upright)
+  const miniHits = places.query(ctl.x, ctl.z, hw, G.snap?.zone).filter(p => p.priority >= 65).slice(0, 12);
+  if (miniHits.length) {
+    const mPlaced = [];
+    mctx.font = '600 10px "Hind Siliguri", sans-serif'; mctx.textAlign = 'center';
+    for (const p of miniHits) {
+      const s = toS(p.x, p.z);
+      if (Math.hypot(s[0], s[1]) > W * 0.42) continue;
+      const lbl = p.nameBn || p.nameEn; if (!lbl) continue;
+      mctx.save(); mctx.translate(s[0], s[1]); mctx.rotate(ctl.yaw);
+      const tw = mctx.measureText(lbl).width + 8, th = 14;
+      const rx = s[0] - tw / 2, ry = s[1] - th / 2;
+      if (mPlaced.some(b => rx < b[2] && rx + tw > b[0] && ry < b[3] && ry + th > b[1])) { mctx.restore(); continue; }
+      mPlaced.push([rx, ry, rx + tw, ry + th]);
+      mctx.lineWidth = 2.5; mctx.strokeStyle = 'rgba(255,255,255,.9)'; mctx.strokeText(lbl, 0, 3);
+      mctx.fillStyle = p.type === 'road' ? '#3b4a5a' : '#1d232a'; mctx.fillText(lbl, 0, 3);
+      mctx.restore();
+      if (mPlaced.length >= 6) break;
+    }
+  }
   mctx.restore();
   // Player arrow always points up (heading-up)
   arrow(mctx, cx, cy, 0, 14, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
@@ -477,11 +500,29 @@ function drawBig() {
   detailEnsure(z.x - hw, z.z - hh, z.x + hw, z.z + hh);
   drawDetail(bctx, toS, scale, z.x - hw, z.z - hh, z.x + hw, z.z + hh);
   drawZones(bctx, toS, scale);
-  bctx.font = '600 14px "Hind Siliguri", sans-serif'; bctx.textAlign = 'center';
+  // Merge overview places + tiled Dhaka places (zone-boosted) with 2D bounding-box collision check
+  const bigItems = places.query(z.x, z.z, hw * 1.2, z).map(p => ({
+    label: p.nameBn || p.nameEn, x: p.x, z: p.z, prio: p._prio ?? p.priority, type: p.type,
+  }));
   for (const p of OV.places) {
     if (p[0] === 2 && scale < 2) continue;
-    const s = toS(p[3], p[4]); if (s[0] < 0 || s[1] < 0 || s[0] > W || s[1] > H) continue;
-    bctx.lineWidth = 3.5; bctx.strokeStyle = 'rgba(255,255,255,.9)'; bctx.strokeText(p[2], s[0], s[1]); bctx.fillStyle = '#1d232a'; bctx.fillText(p[2], s[0], s[1]);
+    bigItems.push({ label: p[2], x: p[3], z: p[4], prio: p[0] === 2 ? 56 : 74, type: 'place' });
+  }
+  bigItems.sort((a, b) => b.prio - a.prio);
+  const placed = [];
+  bctx.textAlign = 'center';
+  for (const p of bigItems) {
+    if (!p.label) continue;
+    if (p.prio < 60 && scale < 1.8) continue;
+    const s = toS(p.x, p.z); if (s[0] < 16 || s[1] < 16 || s[0] > W - 16 || s[1] > H - 16) continue;
+    bctx.font = p.prio >= 80 ? '700 14px "Hind Siliguri", sans-serif' : '600 12px "Hind Siliguri", sans-serif';
+    const tw = bctx.measureText(p.label).width + 10, th = 16;
+    const bx = s[0] - tw / 2, by = s[1] - th / 2;
+    if (placed.some(b => bx < b[2] && bx + tw > b[0] && by < b[3] && by + th > b[1])) continue;
+    placed.push([bx, by, bx + tw, by + th]);
+    bctx.lineWidth = 3.5; bctx.strokeStyle = 'rgba(255,255,255,.92)'; bctx.strokeText(p.label, s[0], s[1]);
+    bctx.fillStyle = p.type === 'road' ? '#2c4a6e' : '#1d232a'; bctx.fillText(p.label, s[0], s[1]);
+    if (placed.length >= 60) break;
   }
   for (const r of teammates()) { const p = toS(r[1], r[3]); bctx.beginPath(); bctx.arc(p[0], p[1], 7, 0, 7); bctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; bctx.fill(); bctx.strokeStyle = '#fff'; bctx.lineWidth = 2; bctx.stroke(); }
   const me = toS(ctl.x, ctl.z);
@@ -831,6 +872,7 @@ function startMatch(m, spectate) {
   G.myChar = m.you.char || 'xbot';
   G.me.setRole(G.role === 'hunter' ? 'hunter' : 'hider');
   ctl.place(m.you.x, m.you.z, m.you.yaw);
+  places.ensureAround(m.you.x, m.you.z, 700);
   ctl.pitch = 0.18; ctl.camSnap = true;
   ctl.stamina = ctl.cfg.stamina.max; ctl.pf = 1; ctl.crouch = false;
   ctl.mode = G.alive ? 'play' : 'spectate';
@@ -855,7 +897,9 @@ const MODE_NAME_BN = { 'Quick Match': 'কুইক ম্যাচ', 'Classic M
 function updateRoleBadge() {
   const m = G.match; if (!m) return;
   const label = G.role === 'hunter' ? 'HUNTER · শিকারি' : G.role === 'hider' ? 'HIDER · লুকানো' : G.role === 'eliminated' ? 'বাদ পড়েছেন' : 'দর্শক';
-  $('role').innerHTML = `${label}<small>${esc(m.area.bn)} · ${esc(MODE_NAME_BN[m.modeName] || m.modeName)}</small>`;
+  const road = places.nearestRoad(ctl.x, ctl.z);
+  const loc = road ? `আপনি আছেন: ${m.area.bn}, ${road}` : `আপনি আছেন: ${m.area.bn}`;
+  $('role').innerHTML = `${label}<small>${esc(loc)} · ${esc(MODE_NAME_BN[m.modeName] || m.modeName)}</small>`;
   $('role').className = 'pill ' + (G.role === 'hunter' ? 'hunter' : G.role === 'hider' ? 'hider' : '');
 }
 
@@ -1296,6 +1340,10 @@ world.scene.onBeforeRenderObservable.add(() => {
     if (moved > 1.5 || turned > 0.08 || tick % 60 === 0) {
       G.miniX = ctl.x; G.miniZ = ctl.z; G.miniYaw = ctl.yaw;
       drawMini();
+    }
+    if (tick % 60 === 0 && G.match) {
+      places.ensureAround(ctl.x, ctl.z, 700);
+      updateRoleBadge();
     }
     updateLockHint();
     if (tc) tc.sync(G.alive && G.role === 'hunter');
