@@ -499,7 +499,7 @@ async function onDrop() {
   for (let i = 0; i < 10 && G.inRoom; i++) {
     toast('সংযোগ বিচ্ছিন্ন। আবার যুক্ত হচ্ছে…');
     await new Promise(r => setTimeout(r, 2000));
-    try { await connect({ code: G.code, token: G.token, name: myName(), look: myLook }); toast('আবার যুক্ত হয়েছে'); G.reconnecting = 0; return; } catch {}
+    try { await connect({ code: G.code, token: G.token, name: myName(), look: null }); toast('আবার যুক্ত হয়েছে'); G.reconnecting = 0; return; } catch {}
   }
   G.reconnecting = 0;
   if (G.inRoom) { toast('সংযোগ ফেরানো যায়নি'); leaveToStart(); }
@@ -545,7 +545,7 @@ async function doJoin(join) {
   let lastErr = null;
   for (let attempt = 0; attempt <= delays.length; attempt++) {
     try {
-      await connect({ name: myName(), look: myLook, ...join });
+      await connect({ name: myName(), look: null, ...join });
       $('jerr').textContent = ''; $('jerr').classList.remove('warn');
       lastErr = null; break;
     } catch (e) {
@@ -575,7 +575,8 @@ $('bcreator2').onclick = () => creator.open(myLook);
 // animation source + base model, all at once). Skipped on data-saver
 // connections; never blocks the lobby.
 if (!navigator.connection?.saveData) {
-  const warm = () => setTimeout(() => { try { creator.warmup(); } catch {} }, 2500);
+  // Customizer disabled: players get random ready-made characters from characters.json.
+  const warm = () => {};
   if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 8000 }); else warm();
 }
 $('bquick').onclick = () => doJoin({ quick: true });

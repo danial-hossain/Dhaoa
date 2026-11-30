@@ -89,7 +89,7 @@ export class Room {
   addPlayer(ws, name, char, look) {
     const id = this.nextId++;
     const p = {
-      id, name: String(name || 'Player').slice(0, 16), ws, token: crypto.randomBytes(12).toString('hex'), char: pickChar(char), look: sanitizeLook(look) || randomLook(),
+      id, name: String(name || 'Player').slice(0, 16), ws, token: crypto.randomBytes(12).toString('hex'), char: pickChar(char), look: null,
       ready: false, connected: true, discAt: 0, inMatch: false, removed: false,
       // anti-cheat: per-player rate limiter + violation tracker (bots never get one; they have no socket)
       limiter: new RateLimiter(), violations: new ViolationTracker(),
@@ -280,9 +280,8 @@ export class Room {
     for (let i = 0; i < n; i++) {
       const id = this.nextId++;
       // the look is picked first so the name matches its gender (see botName)
-      const look = randomLook();
-      const name = botName(used, look.g); used.add(name);
-      this.players.set(id, { id, name, isBot: true, ws: null, token: '', char: 'random', look, ready: true, connected: true, discAt: 0, inMatch: false, removed: false });
+      const name = botName(used, Math.random() < 0.5 ? 0 : 1); used.add(name);
+      this.players.set(id, { id, name, isBot: true, ws: null, token: '', char: 'random', look: null, ready: true, connected: true, discAt: 0, inMatch: false, removed: false });
     }
   }
 
