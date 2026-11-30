@@ -29,6 +29,18 @@ export { TEXAVG };
 // equal these targets.
 const EYE_SCLERA = new Color3(0.96, 0.96, 0.93);
 const EYE_IRIS = new Color3(0.12, 0.08, 0.06);
+// sRGB -> linear (round 4): the PBR shader sRGB-decodes the albedo texture
+// before lighting, so the neutralization MUST divide in linear space.
+// Dividing in sRGB space (the old code) left every saturated texel
+// under-neutralized in blue: yellow pants stayed yellow on skin (the
+// "shorts are still long pants" bug — shin render [0.78,0.56,0.39] for a
+// skin target [0.89,0.69,0.53]), the face rendered brown, and the eye
+// sockets rendered orange (the 5.0 clamp could never lift the dark blue
+// channel). Measured live in real WebGL: the linear math reproduces the
+// live pixels for the legs, the green thigh and the face. Targets and
+// texels are sRGB numbers; the divisor and the target are both converted
+// here, so the shader's VC x texel-linear product equals the target.
+const SRGB2LIN = c => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 function region(name) {
   const n = name.replace(/^.*:/, '');
   if (/Head|Neck|Eye/.test(n)) return 'head';
@@ -106,6 +118,21 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
     const n = m.getTotalVertices(), cols = new Float32Array(n * 4);
     const tv = tex?.v?.get(m.name);
     const hasTexel = tv && tv.length === n * 3;
+    // Nose UV flip (round 4): the nose-centre verts' UVs point at the
+    // texture's black bottom edge (v ≈ 0.05) while the face skin is at
+    // (u, 1-v) — so they render as a black band down the nose no matter
+    // the paint (vertex colour x black texel = black). The texel table
+    // (michelle-tex.json) stores the flipped texel for these verts, so
+    // flip their UV v here and the shader samples skin. Guarded so a
+    // re-paint (creator look change) does not flip them back.
+    if (hasTexel && tex?.flip && !m._r4uvFlipDone) {
+      const uvs = m.getVerticesData(VertexBuffer.UVKind);
+      if (uvs) {
+        for (const i of tex.flip) if (i >= 0 && i < n) uvs[i * 2 + 1] = 1 - uvs[i * 2 + 1];
+        m.setVerticesData(VertexBuffer.UVKind, uvs);
+      }
+      m._r4uvFlipDone = true;
+    }
     // head centre (mesh-local) for the feature bands, and the face
     // direction: the eye band's mean z tells which way the face points.
     let hx = 0, hy = 0, hz = 0, hn = 0, fz = 1;
@@ -204,7 +231,15 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
         else if (names[best] === 'thigh') { if (y < thMin) thMin = y; if (y > thMax) thMax = y; }
       }
       if (colors.vest && tMax > tMin) torsoSplitY = tMin + 0.5 * (tMax - tMin);
-      if (colors.shorts && thMax > thMin) thighSplitY = thMax - 0.4 * (thMax - thMin);
+      // Shorts end at the knee (round 4), not mid-thigh: the model's pants
+      // texture carries printed cyan stripes at the knee (y ≈ thMin) that
+      // per-vertex colours cannot cancel cleanly — the exact neutralization
+      // fringes pink at the stripe edge and a blurred divisor leaves the
+      // stripes solid blue on bare skin (the "small blue marks"). Covering
+      // the whole thigh with the shorts hides them; the shins below stay
+      // bare skin. On the dark green cloth the stripe edge only tints the
+      // green slightly, it does not read as a mark.
+      if (colors.shorts && thMax > thMin) thighSplitY = thMin;
     }
     for (let i = 0; i < n; i++) {
       let best = 0, bw = -1;
@@ -217,6 +252,7 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       if (colors.shorts && reg === 'thigh' && pos && pos[i * 3 + 1] < thighSplitY) c = colors.head;
       let floor = c === colors.head ? 0.08 : 0.30; // skin renders true; cloth keeps the 0.30 guard
       let raw = false; // vertex colour stays 1: the texel renders as-is
+      let isEye = false; // this vert is inside an eye socket (needs a low divisor floor + high clamp)
       if (hasTexel) {
         const tr = tv[i * 3] / 255, tg = tv[i * 3 + 1] / 255, tb = tv[i * 3 + 2] / 255;
         const lum = 0.3 * tr + 0.5 * tg + 0.2 * tb;
@@ -238,26 +274,53 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
           // socket texels are painted — the skin around the eyes stays skin,
           // so no white/orange rectangle forms.
           const inSocket = (lum < 0.45 && tr > tg && tg > tb) && dz > 0 && dy > 0.005 && dy < 0.06 && ax > 0.005 && ax < 0.06;
+          // Striped hair framing the face (round 4): the fringe / side
+          // strands are orange- and green-striped in the texture and the
+          // back/top/side rule never caught them. Warm/green texels at the
+          // hairline (dy > 0.05, any ax — the striped arc across the
+          // forehead) or at the sides (ax > 0.035) become hair; the centre
+          // of the face (dy <= 0.05, ax <= 0.035) is NOT hair, or the
+          // fringe hanging there renders as a black band down the nose.
+          // Face skin is neither warm nor green-dominant, so the cheeks
+          // and nose stay skin. Very dark texels at the sides (the black
+          // parts of the side strands) are hair too.
+          const frameHair = (warm || (tg > tr && tg > tb)) && dz > 0 && dy > -0.06 && dy < 0.08 && (dy > 0.05 || ax > 0.035);
+          const sideDarkHair = lum < 0.09 && ax > 0.06 && dz > 0 && dy > -0.06 && dy < 0.08;
           if (inSocket) {
+            isEye = true;
             const ex = (ax - eyeCX) / 0.02, ey = (dy - eyeCY) / 0.02;
             const ed = Math.sqrt(ex * ex + ey * ey);
             c = ed < 0.55 ? EYE_IRIS : EYE_SCLERA; floor = 0.08;
           } else if (inBrow && (warm || lum < 0.35)) { c = colors.brow || colors.hair; floor = 0.15; } // brow band
           else if ((lum < 0.35 || warm) && (back || top || (faceHW && ax > faceHW + 0.008)) && !inBrow) { c = colors.hair; floor = 0.15; } // the model's own hair
+          else if ((frameHair || sideDarkHair) && !inBrow) { c = colors.hair; floor = 0.15; } // striped hair framing the face
           else if (tr > 0.85 && tg > 0.85 && tb > 0.85) raw = true; // sclera / teeth stay white
-          else if (lum < 0.09) raw = true; // pupils, liner, lashes, mouth interior stay dark
+          else if (lum < 0.09 && ((dy > 0.005 && dy < 0.06 && ax > 0.005 && ax < 0.06 && dz > 0) || (dy > -0.04 && dy < -0.025 && ax < 0.02 && dz > 0))) raw = true; // pupils, liner, lashes and the mouth slit stay dark — but NOT the nose/chin skin (round 4: the nose texels are near-black and the old blanket rule left them raw, so the whole lower face rendered a black blob)
           else if (dy > -0.05 && dy < -0.005 && ax < 0.04 && lum > 0.45 && lum < 0.75 && tr - tg < 0.25 && tg - tb < 0.12) { c = colors.lips || colors.head; floor = 0.15; } // lips: pale pink, not yellow skin
         } else if (lum < 0.09) raw = true; // dark details on skin anywhere (nails, nipples) stay dark
       }
+      // Neutralize: divide the target colour by the texel so the render
+      // equals the target. Round 4: the texel and the target are both
+      // converted to LINEAR space first — the PBR shader sRGB-decodes the
+      // albedo texture before lighting, so dividing in sRGB space (the old
+      // code) left yellow pants yellow on skin and eye sockets orange.
+      // The divisor floor is converted too, so dark detail keeps some
+      // shading. The clamp is 300, not 5.0: a very dark texel needs a
+      // large vertex colour to reach a bright target (the eye's blue
+      // channel needs ~110) — the shader multiplies it back down, so the
+      // render stays the target. Eye sockets get a lower floor (0.002
+      // linear) so the sclera renders white, not warm.
       let cr = c.r, cg = c.g, cb = c.b;
       if (raw) { cr = cg = cb = 1; }
       else if (hasTexel) {
-        const d = [Math.max(tv[i * 3] / 255 * texLevel, floor), Math.max(tv[i * 3 + 1] / 255 * texLevel, floor), Math.max(tv[i * 3 + 2] / 255 * texLevel, floor)];
-        cr = Math.min(5.0, cr / d[0]); cg = Math.min(5.0, cg / d[1]); cb = Math.min(5.0, cb / d[2]);
+        const fl = isEye ? 0.002 : SRGB2LIN(floor);
+        const d = [Math.max(SRGB2LIN(tv[i * 3] / 255) * texLevel, fl), Math.max(SRGB2LIN(tv[i * 3 + 1] / 255) * texLevel, fl), Math.max(SRGB2LIN(tv[i * 3 + 2] / 255) * texLevel, fl)];
+        cr = Math.min(300, SRGB2LIN(cr) / d[0]); cg = Math.min(300, SRGB2LIN(cg) / d[1]); cb = Math.min(300, SRGB2LIN(cb) / d[2]);
       } else if (tex?.avg?.[reg]) {
         const a = tex.avg[reg];
-        const d = [Math.max(a[0] * texLevel, floor), Math.max(a[1] * texLevel, floor), Math.max(a[2] * texLevel, floor)];
-        cr = Math.min(5.0, cr / d[0]); cg = Math.min(5.0, cg / d[1]); cb = Math.min(5.0, cb / d[2]);
+        const fl = SRGB2LIN(floor);
+        const d = [Math.max(SRGB2LIN(a[0]) * texLevel, fl), Math.max(SRGB2LIN(a[1]) * texLevel, fl), Math.max(SRGB2LIN(a[2]) * texLevel, fl)];
+        cr = Math.min(300, SRGB2LIN(cr) / d[0]); cg = Math.min(300, SRGB2LIN(cg) / d[1]); cb = Math.min(300, SRGB2LIN(cb) / d[2]);
       }
       let jitter;
       if (raw) jitter = 1;

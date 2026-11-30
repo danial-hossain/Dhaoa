@@ -30,13 +30,17 @@ async function loadTexel(file) {
       try {
         const j = await fetch(BASE + key + '-tex.json').then(r => r.json());
         const v = new Map();
-        for (const [name, b64] of Object.entries(j)) {
-          const bin = atob(b64), arr = new Uint8Array(bin.length);
+        let flip = null;
+        for (const [name, val] of Object.entries(j)) {
+          // flipUV (round 4) is a plain index array, not a base64 texel table:
+          // the nose verts whose UV v must be flipped (see paintRegions).
+          if (name === 'flipUV' || Array.isArray(val)) { flip = val; continue; }
+          const bin = atob(val), arr = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
           v.set(name, arr);
         }
-        return { v, avg: TEXAVG[key] };
-      } catch { return { v: null, avg: TEXAVG[key] }; }
+        return { v, avg: TEXAVG[key], flip };
+      } catch { return { v: null, avg: TEXAVG[key], flip: null }; }
     })());
   }
   return texCache.get(key);
@@ -336,6 +340,15 @@ export class CharacterLib {
         head.scaling.set(FACE_SCALE[0], FACE_SCALE[1], FACE_SCALE[2]);
       }
       if (look.g === 1) { const chest = find('Spine2'); if (chest) chest.scaling.x *= 0.9; }
+      // Slim legs (round 4): the base models' thighs are wide, straight
+      // tubes, so bare legs in shorts still read as baggy pants (the user
+      // kept seeing "pant" below the shorts). Thin the leg bones' cross-
+      // section (X/Z only — the length and joint positions are untouched,
+      // and the child Leg/Foot inherit it, so the whole leg thins
+      // uniformly). The retargeted groups' scaling keys are stripped, so
+      // the animation never overwrites the scale (same mechanism as the
+      // face shape above).
+      for (const leg of [bones.lUp, bones.rUp]) if (leg) { leg.scaling.x *= 0.7; leg.scaling.z *= 0.7; }
       // The Head bone the skinning uses is a different object from the
       // TransformNode above — Skeleton.prepare() copies the node's scale
       // into the bone, but only when it runs (once per frame in the game).

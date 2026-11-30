@@ -4,7 +4,7 @@ import { PlayerAvatar, burst } from './avatars.js';
 import { CharacterLib, CharacterInstance } from './characters.js';
 import { TouchControls, isTouch } from './touch.js';
 import { Creator, describeLook } from './creator.js';
-import { randomLook, sanitizeLook, defaultLook } from './lookdata.js';
+import { randomLook, sanitizeLook, defaultLook, isOldDefaultLook } from './lookdata.js';
 import { ZoneView } from './zone.js';
 import { Sound } from './audio.js';
 import { VoiceChat } from './voice.js';
@@ -277,7 +277,15 @@ $('bexityes').onclick = () => {
 let CHARS = [];
 // the player's own custom look (character creator), remembered in this browser
 let myLook = (() => { try { return sanitizeLook(JSON.parse(localStorage.getItem('dhaoa.look'))); } catch { return null; } })();
+// Round-4 one-time migration: a look saved before the PUBG default (the old
+// auto-saved full dress — female, grey টি-শার্ট + green সালোয়ার) kept
+// overriding the new default, so the character still wore a full dress.
+// Retire it once: start from the PUBG default (small vest + shorts). The
+// version flag makes the migration run only once, so a look the user picks
+// afterwards is never touched.
+try { if (myLook && isOldDefaultLook(myLook) && localStorage.getItem('dhaoa.lookV') !== '2') myLook = defaultLook(); } catch {}
 if (!myLook) { myLook = defaultLook(); try { localStorage.setItem('dhaoa.look', JSON.stringify(myLook)); } catch {} }
+try { localStorage.setItem('dhaoa.lookV', '2'); } catch {}
 const mirpur = { x: (90.3687 - OV.origin[0]) * OV.kx, z: (23.8069 - OV.origin[1]) * OV.ky };
 
 const G = {

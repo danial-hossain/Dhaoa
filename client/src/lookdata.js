@@ -29,6 +29,16 @@ export function defaultLook(g = 1) {
   return { g, skin: 2, hair: f ? 2 : 0, hc: 0, beard: 0, face: 0, top: 3, tc: 9, bot: f ? 4 : 1, bc: 5, shoe: 0, hat: 0 };
 }
 
+// The pre-PUBG auto-saved look: the old default was a full dress (female,
+// grey টি-শার্ট + green সালোয়ার), auto-saved on first run before the PUBG
+// default existed. It keeps overriding the new PUBG default when the
+// creator opens, so the character still wears a full dress. A stored look
+// matching it is retired once by the round-4 migration (main.js + the
+// creator safety net) — a look the user picks afterwards is never touched.
+export function isOldDefaultLook(l) {
+  return !!l && l.g === 1 && l.top === 1 && l.bot === 0;
+}
+
 export function randomLook(rnd = Math.random) {
   const r = n => Math.floor(rnd() * n);
   const g = r(2);

@@ -2,7 +2,7 @@
 // (its own small Babylon engine, drag to turn) on the other. Saves the look and hands it back.
 import { Engine, Scene, ArcRotateCamera, HemisphericLight, DirectionalLight, Vector3, Color3, Color4, MeshBuilder, StandardMaterial, CubeTexture } from '@babylonjs/core';
 import { CharacterLib } from './characters.js';
-import { OPTIONS, randomLook, defaultLook, sanitizeLook } from './lookdata.js';
+import { OPTIONS, randomLook, defaultLook, sanitizeLook, isOldDefaultLook } from './lookdata.js';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -48,7 +48,12 @@ export class Creator {
   }
 
   open(look) {
-    this.look = { ...(sanitizeLook(look) || defaultLook()) };
+    let l = sanitizeLook(look) || defaultLook();
+    // Safety net for the round-4 migration: if the creator is ever opened
+    // with the retired pre-PUBG full dress (female, grey টি-শার্ট + green
+    // সালোয়ার), open on the PUBG default instead.
+    try { if (isOldDefaultLook(l) && localStorage.getItem('dhaoa.lookV') !== '2') l = defaultLook(); } catch {}
+    this.look = { ...l };
     this.el.hidden = false;
     this.#render();
     this.#ensureEngine();
