@@ -3,7 +3,7 @@ export class Controller {
   constructor(canvas, world, cfg) {
     this.canvas = canvas; this.world = world; this.cfg = cfg;
     this.x = 0; this.y = 0; this.z = 0; this.vy = 0;
-    this.yaw = 0; this.pitch = 0.18; this.camDist = 4.5;
+    this.yaw = 0; this.pitch = 0.18; this.camDist = 3.5;
     this.vx = 0; this.vz = 0; this.camSnap = true;
     this.face = 0; // body facing (turns toward the direction of movement); yaw is the camera
     this.keys = {}; this.crouch = false; this.walk = false;
@@ -28,20 +28,21 @@ export class Controller {
     addEventListener('mousemove', e => {
       if (!this.enabled) return;
       const locked = document.pointerLockElement === canvas;
-      if (!locked && !this.dragging) return;
+      if (!locked) return;
       this.yaw += e.movementX * this.sens;
       this.pitch = Math.max(-1.047, Math.min(1.047, this.pitch + e.movementY * this.sens));
     });
-    canvas.addEventListener('wheel', e => { this.camDist = Math.max(1.8, Math.min(9, this.camDist + e.deltaY * 0.004)); }, { passive: true });
+    canvas.addEventListener('wheel', e => { this.camDist = Math.max(2.0, Math.min(6.0, this.camDist + e.deltaY * 0.004)); }, { passive: true });
   }
 
   lock() {
     const c = this.canvas;
     if (document.pointerLockElement === c) return;
+    const onFail = () => { if (this.onLockFail) this.onLockFail(); };
     try {
       const p = c.requestPointerLock({ unadjustedMovement: true });
-      if (p && p.catch) p.catch(() => { try { const q = c.requestPointerLock(); q && q.catch && q.catch(() => {}); } catch {} });
-    } catch { try { c.requestPointerLock(); } catch {} }
+      if (p && p.catch) p.catch(() => { try { const q = c.requestPointerLock(); q && q.catch && q.catch(onFail); } catch { onFail(); } });
+    } catch { try { c.requestPointerLock(); } catch { onFail(); } }
   }
 
   #key(e, down) {
@@ -194,17 +195,17 @@ export class Controller {
 
   #camera(dt) {
     const cam = this.world.camera;
-    const tx = this.x, ty = this.y + (this.crouch ? 1.15 : 1.6), tz = this.z;
+    const tx = this.x, ty = this.y + (this.crouch ? 1.25 : 1.75), tz = this.z;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const bx = -Math.sin(this.yaw) * cp, bz = -Math.cos(this.yaw) * cp;
     let d = this.camDist, blockedAt = null;
-    // pull the camera in front of walls between it and the player, enforcing min 1.5 m distance
+    // pull the camera in front of walls between it and the player, enforcing min 2.0 m distance
     for (let t = 0.6; t <= this.camDist; t += 0.25) {
-      if (this.world.blocked(tx + bx * t, tz + bz * t)) { blockedAt = t; d = Math.max(1.5, t - 0.35); break; }
+      if (this.world.blocked(tx + bx * t, tz + bz * t)) { blockedAt = t; d = Math.max(2.0, t - 0.35); break; }
     }
-    const lift = blockedAt !== null && blockedAt < 1.85 ? (1.85 - blockedAt) * 0.75 : 0;
-    const sideX = Math.cos(this.yaw) * 0.55, sideZ = -Math.sin(this.yaw) * 0.55;
-    const px = tx + bx * d + sideX * Math.min(1, d / 3), py = Math.max(0.4, ty + sp * d + 0.25 + lift), pz = tz + bz * d + sideZ * Math.min(1, d / 3);
+    const lift = blockedAt !== null && blockedAt < 2.35 ? (2.35 - blockedAt) * 0.8 : 0;
+    const sideX = Math.cos(this.yaw) * 0.5, sideZ = -Math.sin(this.yaw) * 0.5;
+    const px = tx + bx * d + sideX * Math.min(1, d / 3), py = Math.max(0.4, ty + sp * d + 0.1 + lift), pz = tz + bz * d + sideZ * Math.min(1, d / 3);
     // follow smoothly, but never lag behind a wall (d shrank) or after a teleport
     const k = this.camSnap || d < this.camDist - 0.01 ? 1 : 1 - Math.exp(-dt * 18);
     this.camSnap = false;

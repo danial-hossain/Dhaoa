@@ -1031,24 +1031,27 @@ function goFullscreen() {
   } catch {}
 }
 
-// mouse-look prompt: compact lower-third; never shown again after pointer lock succeeds unless Esc pressed
-let hadLock = false;
+// mouse-look prompt: desktop only; shown whenever unlocked during match (unless map/confirm open)
+let lockErrAt = 0;
+ctl.onLockFail = () => { lockErrAt = performance.now(); updateLockHint(); };
 $('lockhint').onclick = () => { sound.unlock(); ctl.lock(); };
 function updateLockHint() {
+  if (TOUCH) { $('lockhint').hidden = true; return; }
   const locked = document.pointerLockElement === $('c');
   document.body.classList.toggle('locked', locked);
-  if (locked) hadLock = true;
-  const show = !!G.match && !bigOpen && !$('hud').hidden && !locked && !matchMedia('(hover:none)').matches;
+  const modalOpen = bigOpen || !$('leaveconfirm').hidden;
+  const show = !!G.match && !$('hud').hidden && !locked && !modalOpen;
   const h = $('lockhint');
-  h.hidden = !show || (hadLock && !G.escPressed);
-  if (!h.hidden && G.escPressed) h.querySelector('b').textContent = 'ক্লিক করে আবার খেলুন';
+  h.hidden = !show;
+  if (show) {
+    const cooling = performance.now() - lockErrAt < 1800;
+    h.querySelector('b').textContent = 'ক্লিক করে আবার খেলুন';
+    h.querySelector('span').textContent = cooling ? 'এক সেকেন্ড পরে আবার ক্লিক করুন' : 'Esc চাপলে মাউস ছাড়া পাবে';
+  }
 }
-document.addEventListener('pointerlockchange', () => {
-  if (document.pointerLockElement === $('c')) { hadLock = true; G.escPressed = false; }
-  else if (hadLock && G.match && !bigOpen) G.escPressed = true;
-  updateLockHint();
-});
-document.addEventListener('pointerlockerror', updateLockHint);
+document.addEventListener('pointerlockchange', updateLockHint);
+document.addEventListener('pointerlockerror', () => { lockErrAt = performance.now(); updateLockHint(); });
+addEventListener('focus', updateLockHint);
 
 // Compass bar (N, NE, E, SE, S, SW, W, NW)
 const COMP_MARKS = [[0,'N'],[45,'NE'],[90,'E'],[135,'SE'],[180,'S'],[225,'SW'],[270,'W'],[315,'NW']];
