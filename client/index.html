@@ -247,13 +247,26 @@
 <div id="rotate" hidden><div><b>ফোনটা আড়াআড়ি করে ধরুন</b><p>পাশাপাশি (landscape) ধরলে খেলা সবচেয়ে ভালো লাগে।</p><button id="brotate" class="ghost" type="button">এভাবেই খেলব</button></div></div>
 
 <!-- ============ RESULTS ============ -->
-<section id="results" class="screen" hidden>
-  <div class="res panel-g">
-    <h1 id="rwin"></h1>
-    <p id="rsub" class="muted"></p>
+<!-- Layout: centred glass card (max 960px, 92dvh) with 3-part flex column:
+     1) fixed header (winning team, personal badge, 1-line explanation, stats grid, match info strip)
+     2) internal-scrolling results table with sticky header
+     3) sticky equal-height action footer -->
+<section id="results" class="screen" hidden aria-label="ম্যাচের ফলাফল">
+  <div class="res panel-g" id="rescard">
+    <header class="res-head">
+      <div class="res-title-row">
+        <h1 id="rwin"></h1>
+        <span id="rbadge" class="res-badge" hidden></span>
+      </div>
+      <p id="rsub" class="res-sub"></p>
+    </header>
     <div class="stats" id="rstats"></div>
-    <div class="scroll"><table id="rtable"><thead><tr><th>খেলোয়াড়</th><th>শুরু</th><th>ফলাফল</th><th class="num">ধরেছে</th><th class="num">সময়</th></tr></thead><tbody></tbody></table></div>
-    <div class="row2"><button id="bback" class="cta sm" type="button">লবিতে ফিরুন</button><button id="bleave2" class="ghost sm" type="button">খেলা ছেড়ে যান</button></div>
+    <div class="res-info" id="rinfo"></div>
+    <div class="scroll"><table id="rtable"><thead><tr><th class="num">#</th><th>খেলোয়াড়</th><th>শুরু</th><th>ফলাফল</th><th class="num">ধরেছে</th><th class="num">সময়</th></tr></thead><tbody></tbody></table></div>
+    <footer class="row2 res-actions">
+      <button id="bback" class="cta" type="button" aria-label="লবিতে ফিরুন">লবিতে ফিরুন</button>
+      <button id="bleave2" class="ghost" type="button" aria-label="খেলা ছেড়ে যান">খেলা ছেড়ে যান</button>
+    </footer>
   </div>
 </section>
 

@@ -1049,23 +1049,83 @@ function onEvent(e) {
   }
 }
 
+const bnFmt = new Intl.NumberFormat('bn-BD');
+const bnNum = n => bnFmt.format(Number(n) || 0);
+const bnTime = s => bn(mmss(s));
+const RES_MODE_BN = { 'Quick Match': 'দ্রুত ম্যাচ', 'Classic Match': 'ক্লাসিক ম্যাচ', 'Extended Match': 'বড় ম্যাচ' };
+
 function onEnd(m) {
-  const won = m.results.find(r => r.id === G.id);
+  const areaBn = G.match?.area?.bn || OV.places.find(p => p[1] === m.area)?.[2] || m.area;
+  const me = m.results.find(r => r.id === G.id);
   endMatchView();
   $('results').hidden = false;
+
   const h = $('rwin');
   h.className = m.winner;
-  h.textContent = m.winner === 'hunters' ? 'শিকারিরা জিতেছে' : `লুকানোরা জিতেছে · ${m.survivingHiders} জন টিকে ছিল`;
-  $('rsub').textContent = won ? (won.won ? 'আপনি জিতেছেন!' : 'এবার হলো না। আবার খেলুন!') : 'ম্যাচ শেষ';
-  if (won) sound.cue(won.won ? 'win' : 'lose');
+  h.textContent = m.winner === 'hunters' ? 'শিকারিরা জিতেছে' : 'লুকানোরা জিতেছে';
+
+  // Outcome derived strictly from player's FINAL side (me.won / final role)
+  const badge = $('rbadge');
+  const card = $('rescard');
+  card.classList.toggle('is-win', !!(me && me.won));
+  if (me) {
+    badge.hidden = false;
+    badge.className = 'res-badge ' + (me.won ? 'win' : 'lose');
+    badge.textContent = me.won ? 'আপনি বিজয়ী দলে ✓' : 'আপনি হেরেছেন';
+    sound.cue(me.won ? 'win' : 'lose');
+  } else {
+    badge.hidden = false;
+    badge.className = 'res-badge spec';
+    badge.textContent = 'দর্শক · ম্যাচ শেষ';
+  }
+
+  const EXPLAIN = {
+    infected: 'আপনি লুকানো হিসেবে শুরু করে সংক্রমিত হয়ে শিকারি দলে যোগ দিয়েছেন',
+    hunter: 'আপনি শুরু থেকেই শিকারি দলে ছিলেন',
+    survived: 'আপনি শেষ পর্যন্ত লুকিয়ে টিকে ছিলেন',
+    captured: 'ধরা পড়ে বাদ',
+    zone: 'জোনের বাইরে বাদ',
+    left: 'ম্যাচ ছেড়ে গেছেন',
+  };
+  $('rsub').textContent = me
+    ? (EXPLAIN[me.status] || '')
+    : (m.winner === 'hiders' ? `${bnNum(m.survivingHiders)} জন লুকানো শেষ পর্যন্ত টিকে ছিল` : 'সব লুকানো ধরা পড়েছে');
+
   const stats = [
-    [m.winner === 'hunters' ? 'শিকারি' : 'লুকানো', 'বিজয়ী দল'], [m.survivingHiders, 'টিকে থাকা লুকানো'], [m.totalHunters, 'মোট শিকারি'],
-    [m.captured, 'ধরা পড়েছে'], [mmss(m.duration), 'ম্যাচের সময়'], [`${m.area}`, `${m.modeName} · সীমা ${m.cap}/${m.startPlayers}`],
+    [m.winner === 'hunters' ? 'শিকারি' : 'লুকানো', 'বিজয়ী দল'],
+    [bnNum(m.survivingHiders), 'টিকে থাকা লুকানো'],
+    [bnNum(m.totalHunters), 'মোট শিকারি'],
+    [bnNum(m.captured), 'ধরা পড়েছে'],
+    [bnTime(m.duration), 'ম্যাচের সময়'],
   ];
   $('rstats').innerHTML = stats.map(s => `<div><b>${esc(s[0])}</b><span>${esc(s[1])}</span></div>`).join('');
+
+  const modeBn = RES_MODE_BN[m.modeName] || MODE_NAME_BN[m.modeName] || m.modeName;
+  $('rinfo').textContent = `📍 ${areaBn} · ${modeBn} · সীমা ${bnNum(m.cap)}/${bnNum(m.startPlayers)} · ${bnTime(m.duration)}`;
+
   const ST = { survived: 'বেঁচে ছিল', hunter: 'শিকারি', infected: 'সংক্রমিত → শিকারি', captured: 'ধরা পড়ে বাদ', zone: 'জোনে বাদ', left: 'চলে গেছে' };
-  const rows = [...m.results].sort((a, b) => (b.won - a.won) || (b.captures - a.captures));
-  $('rtable').tBodies[0].innerHTML = rows.map(r => `<tr class="${r.won ? 'won' : ''} ${r.id === G.id ? 'me' : ''}"><td>${esc(r.name)}</td><td>${r.startRole === 'hunter' ? 'শিকারি' : 'লুকানো'}</td><td>${esc(ST[r.status] || r.status)}${r.convertedAt != null && r.status !== 'hunter' ? ` (${mmss(r.convertedAt)})` : ''}</td><td class="num">${r.captures}</td><td class="num">${mmss(r.time)}</td></tr>`).join('');
+  const rows = [...m.results].sort((a, b) => (b.won - a.won) || (b.captures - a.captures) || (b.time - a.time));
+  const mvpId = rows.reduce((best, r) => {
+    if (!best) return r;
+    const sA = r.captures * 1000 + r.time, sB = best.captures * 1000 + best.time;
+    return sA > sB ? r : best;
+  }, null)?.id;
+
+  $('rtable').tBodies[0].innerHTML = rows.map((r, i) => {
+    const startTxt = r.startRole === 'hunter' ? '🔍 শিকারি' : '🙈 লুকানো';
+    const resChip = r.won ? '<span class="rchip win">✓ বিজয়ী</span>' : '<span class="rchip out">✕ বাদ</span>';
+    const conv = r.convertedAt != null && r.status !== 'hunter' ? ` (${bnTime(r.convertedAt)})` : '';
+    const meChip = r.id === G.id ? '<span class="rchip me">আপনি</span>' : '';
+    const mvpChip = r.id === mvpId ? '<span class="rchip mvp">🏆 MVP</span>' : '';
+    return `<tr class="${r.won ? 'won' : ''} ${r.id === G.id ? 'me' : ''}">` +
+      `<td class="num">${bnNum(i + 1)}</td>` +
+      `<td><span class="res-pname"><span>${esc(r.name)}</span>${meChip}${mvpChip}</span></td>` +
+      `<td>${startTxt}</td>` +
+      `<td>${resChip} ${esc(ST[r.status] || r.status)}${conv}</td>` +
+      `<td class="num">${bnNum(r.captures)}</td>` +
+      `<td class="num">${bnTime(r.time)}</td>` +
+      `</tr>`;
+  }).join('');
 }
 
 function endMatchView() {
