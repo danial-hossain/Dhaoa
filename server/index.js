@@ -19,9 +19,14 @@ const app = express();
 app.get('/health', (_req, res) => res.json({ ok: true, uptime: Math.round(process.uptime()) }));
 app.get('/healthz', (_req, res) => res.json({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.activeCount(), 0) }));
 app.get('/api/rooms', (_req, res) => res.json([...rooms.values()].filter(r => r.isPublic).map(r => ({ code: r.code, players: r.activeCount(), state: r.state, mode: r.mode }))));
-app.use(compression());
+app.use(compression({ filter: (req, res) => !/\.(glb|vrm|bin)$/i.test(req.path) && compression.filter(req, res) }));
+app.get('/favicon.ico', (_req, res) => res.redirect(301, '/icons/icon.svg'));
 if (fs.existsSync(DIST)) {
   // map packs and hashed bundles never change under the same URL; index.html must always be revalidated
+  app.use('/characters', express.static(path.join(DIST, 'characters'), {
+    maxAge: '7d',
+    setHeaders: (res, fp) => { if (/\.glb$/i.test(fp)) res.setHeader('Content-Type', 'model/gltf-binary'); },
+  }));
   app.use('/map', express.static(path.join(DIST, 'map'), { maxAge: '1d' }));
   app.use('/assets', express.static(path.join(DIST, 'assets'), { maxAge: '30d', immutable: true }));
   app.use(express.static(DIST, { maxAge: 0, setHeaders: res => res.setHeader('Cache-Control', 'no-cache') }));

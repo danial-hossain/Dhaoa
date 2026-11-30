@@ -215,18 +215,22 @@ export class CharacterLib {
   // triggers for that file.
   async #loadFile(file) {
     const url = /^https?:\/\//.test(file) ? file : BASE + file;
-    try {
-      const opts = /\.vrm($|\?)/i.test(url) ? { pluginExtension: '.glb' } : undefined;
-      const c = await LoadAssetContainerAsync(url, this.scene, opts);
-      for (const g of c.animationGroups) g.stop();
-      if (location.search.includes('debug=1')) {
-        console.info('[char]', file, 'clips:', c.animationGroups.map(g => `${g.name}(${(g.to - g.from).toFixed(2)}s)`));
+    const opts = /\.vrm($|\?)/i.test(url) ? { pluginExtension: '.glb' } : undefined;
+    const delays = [400, 1000, 2000];
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      try {
+        const c = await LoadAssetContainerAsync(url, this.scene, opts);
+        for (const g of c.animationGroups) g.stop();
+        if (location.search.includes('debug=1')) {
+          console.info('[char]', file, 'clips:', c.animationGroups.map(g => `${g.name}(${(g.to - g.from).toFixed(2)}s)`));
+        }
+        return c;
+      } catch (e) {
+        if (attempt < delays.length) { await new Promise(r => setTimeout(r, delays[attempt])); continue; }
+        if (file === this.manifest.animSource) throw e;
+        console.warn('character file failed after retries, using animation-source body:', file);
+        return this.#loadFile(this.manifest.animSource);
       }
-      return c;
-    } catch (e) {
-      if (file === this.manifest.animSource) throw e;
-      console.warn('character file failed, using the animation-source body instead:', file);
-      return this.#loadFile(this.manifest.animSource);
     }
   }
 
@@ -255,13 +259,15 @@ export class CharacterLib {
     const def = look ? { ...t0.def, id: 'custom', tint: null, height: look.g === 1 ? 1.62 : 1.74 } : t0.def;
     const inst = c.instantiateModelsToScene(n => n, true, { doNotInstantiate: true });
     const own = {};
+    const CLIP_MAP = { idle: ['idle', 'stand', 'breath'], walk: ['walk', 'jog'], run: ['run', 'sprint'] };
     for (const g of inst.animationGroups) {
       g.stop();
       const gLow = (g.name || '').toLowerCase();
-      const key = def.own && Object.keys(def.own).find(k => {
+      let key = def.own && Object.keys(def.own).find(k => {
         const want = (def.own[k] || '').toLowerCase();
         return gLow === want || gLow.includes(want) || gLow.includes(k);
       });
+      if (!key) key = Object.keys(CLIP_MAP).find(k => CLIP_MAP[k].some(w => gLow.includes(w)));
       if (key && !own[key]) own[key] = g; else g.dispose();
     }
     if (def.own) {
