@@ -412,7 +412,7 @@ export class CharacterLib {
       // head scale measured from the model's own face (round 3): the old
       // single H = def.height + 0.1 - headY, divided by 0.21, inflated the
       // hair 43% (Michelle) to 116% (Jimmy) in width.
-      buildHead(this.scene, fh.node, look, measureHead(meshes, inst.skeletons[0]), isPuci);
+      buildHead(this.scene, fh.node, look, isPuci ? { x: 1, y: 1, z: 1 } : measureHead(meshes, inst.skeletons[0]), isPuci);
       if (!isPuci) {
         fh.update();
         const headMesh = meshes.find(m => m._headData);
