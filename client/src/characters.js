@@ -334,7 +334,7 @@ export class CharacterLib {
     }
     // The mirror test accounts for the facing (see mirrorFlippedKeys), so
     // the two do not double-apply.
-    const find = suffix => body.getChildTransformNodes(false).find(n => n.name.endsWith(':' + suffix) || n.name === suffix);
+    const find = suffix => body.getChildTransformNodes(false).find(n => n.name.endsWith(':' + suffix) || n.name.endsWith('_' + suffix) || n.name === suffix);
     const bones = {
       spine: find('Spine'), spine1: find('Spine1'),
       lUp: find('LeftUpLeg'), lLeg: find('LeftLeg'), lFoot: find('LeftFoot'),
