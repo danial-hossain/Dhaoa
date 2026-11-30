@@ -655,12 +655,12 @@ export function buildHead(scene, frame, look, hs) {
   } else {
     switch (look.hair) {
       case 0: cap(1.04); box(scene, frame, S(0.18, 0.3, 0.04), P(0, 0.0, -0.08), hair, undefined, undefined, 'hair'); for (const sx of [-1, 1]) box(scene, frame, S(0.03, 0.2, 0.08), P(sx * 0.085, 0.04, -0.02), hair, undefined, undefined, 'hair'); break;
-      case 1: cap(1.02); // PUBG twin-tails + bangs: front fringe, side wisps, and two side ponytails
-        box(scene, frame, S(0.13, 0.042, 0.028), P(0, 0.112, 0.095), hair, V(0.28, 0, 0), 0.08, 'hair');
+      case 1: cap(1.02); // PUBG twin-tails + bangs: front fringe, side wisps, and two attached side ponytails
+        box(scene, frame, S(0.125, 0.038, 0.024), P(0, 0.108, 0.096), hair, V(0.25, 0, 0), 0.08, 'hair');
         for (const sx of [-1, 1]) {
-          box(scene, frame, S(0.022, 0.075, 0.032), P(sx * 0.074, 0.072, 0.072), hair, V(0.15, 0, sx * -0.14), 0.08, 'hair');
-          ball(0.042, P(sx * 0.095, 0.098, -0.015), V(0.85, 0.85, 0.85), hair, { seg: 8, spec: 0.08, part: 'hair' });
-          ball(0.068, P(sx * 0.118, -0.015, -0.025), V(0.62, 2.35, 0.62), hair, { seg: 10, spec: 0.08, rot: V(0.08, 0, sx * -0.18), part: 'hair' });
+          box(scene, frame, S(0.020, 0.068, 0.028), P(sx * 0.068, 0.072, 0.072), hair, V(0.15, 0, sx * -0.12), 0.08, 'hair');
+          ball(0.038, P(sx * 0.068, 0.092, -0.015), V(0.85, 0.85, 0.85), hair, { seg: 8, spec: 0.08, part: 'hair' });
+          ball(0.062, P(sx * 0.086, 0.015, -0.022), V(0.55, 2.1, 0.55), hair, { seg: 10, spec: 0.08, rot: V(0.06, 0, sx * -0.14), part: 'hair' });
         }
         break;
       case 2: cap(1.05); // খোঁপা (round 5): the bun sits at the BACK of the head (y 0.05, z -0.13), flattened — not a crest on top (the old y 0.16 ball's specular spot was the orange tip). The cap is a touch bigger (1.05) so the model's own hair never pokes through it.
@@ -876,13 +876,13 @@ export function buildTorso(scene, frame, look, hipW, k) {
   // shoulder straps — leaving the upper chest, collarbones and midriff bare.
   if (f && look.top === 3) {
     garment(scene, frame, [
-      [0.030 * k, 0.089, 0.114, 0.014],
-      [0.010 * k, 0.090, 0.116, 0.015],
+      [0.030 * k, 0.094, 0.128, 0.020],
+      [0.008 * k, 0.095, 0.126, 0.018],
     ], top, 'top');
     for (const sx of [-1, 1]) {
-      sphere(scene, frame, 0.088 * k, new Vector3(sx * 0.043, 0.054 * k, 0.088), new Vector3(0.98, 0.92, 0.80), top, { seg: 14, spec: 0.08, part: 'top' });
-      box(scene, frame, new Vector3(0.016, 0.078 * k, 0.008), new Vector3(sx * 0.052, 0.112 * k, 0.062), top, new Vector3(0.45, 0, sx * -0.06), 0.08, 'top');
-      box(scene, frame, new Vector3(0.016, 0.092 * k, 0.008), new Vector3(sx * 0.052, 0.096 * k, -0.036), top, new Vector3(-0.42, 0, sx * -0.04), 0.08, 'top');
+      sphere(scene, frame, 0.098 * k, new Vector3(sx * 0.040, 0.055 * k, 0.102), new Vector3(0.95, 0.90, 0.92), top, { seg: 14, spec: 0.08, part: 'top' });
+      box(scene, frame, new Vector3(0.015, 0.085 * k, 0.010), new Vector3(sx * 0.048, 0.122 * k, 0.078), top, new Vector3(0.48, 0, sx * -0.05), 0.08, 'top');
+      box(scene, frame, new Vector3(0.015, 0.095 * k, 0.010), new Vector3(sx * 0.048, 0.105 * k, -0.046), top, new Vector3(-0.44, 0, sx * -0.04), 0.08, 'top');
     }
     return;
   }
