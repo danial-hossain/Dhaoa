@@ -74,6 +74,9 @@ export class Room {
     this.hostId = null;
     this.mode = isPublic ? 'quick' : DEFAULT_MODE;
     this.botCount = 0;          // private rooms: bots the host adds
+    this.botDiff = 'medium';    // bot difficulty: easy | medium | hard | adaptive
+    this.humanHistory = [];     // last 5 human win outcomes (1/0) for adaptive mode
+    this.aiDebug = false;       // dev-only bot AI debug overlay toggle
     this.autoAt = null;         // public rooms: auto-start time
     this.publicFill = 6;        // public rooms: fill with bots up to this many players
     this.state = 'lobby';
@@ -167,7 +170,7 @@ export class Room {
       modes: Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, { name: m.name, total: m.total }])),
       players: [...this.players.values()].filter(p => !p.removed)
         .map(p => ({ id: p.id, name: p.name, char: p.char, ready: p.ready, connected: p.connected, inMatch: p.inMatch })),
-      minPlayers: CFG.minPlayers, maxPlayers: CFG.maxPlayers, bots: this.botCount,
+      minPlayers: CFG.minPlayers, maxPlayers: CFG.maxPlayers, bots: this.botCount, botDiff: this.botDiff,
       autoIn: this.autoAt ? Math.max(0, Math.ceil((this.autoAt - now()) / 1000)) : null, publicFill: this.publicFill,
     });
   }
@@ -210,6 +213,15 @@ export class Room {
           this.botCount = Math.max(0, Math.min(CFG.maxPlayers - this.connectedCount(), Math.floor(Number(m.n) || 0)));
           this.broadcastLobby();
         }
+        break;
+      case 'botdiff':
+        if (this.state === 'lobby' && !this.isPublic && p.id === this.hostId && ['easy', 'medium', 'hard', 'adaptive'].includes(m.diff)) {
+          this.botDiff = m.diff;
+          this.broadcastLobby();
+        }
+        break;
+      case 'aidebug':
+        this.aiDebug = !!m.v;
         break;
       case 'leave':
         // Deliberate exit mid-match: remove the player at once with outcome
@@ -389,7 +401,10 @@ export class Room {
       area, zones, zoneRadius, world, startPlayers: N, cap, initialHunter: hunter.id, captured: 0, ended: false,
       graph: new RoadGraph(world, c.x, c.z, zones[0].r + 60),
     };
-    for (const p of parts) { if (p.isBot) p.brain = new BotBrain(p, this); p.mchar = resolveChar(p.char); }
+    const adaptiveRate = this.humanHistory.length
+      ? this.humanHistory.reduce((a, b) => a + b, 0) / this.humanHistory.length
+      : 0.5;
+    for (const p of parts) { if (p.isBot) p.brain = new BotBrain(p, this, { diff: this.botDiff, adaptiveRate }); p.mchar = resolveChar(p.char); }
     this.state = 'playing';
     this.log(`room ${this.code}: match start mode=${this.mode} players=${N} cap=${cap} area=${area.name} hunter=${hunter.name} radii=[${zoneRadius.join(',')}] street=${streetPts} phases=[${def.phases.map(p => p.dur).join(',')}]`);
     for (const p of this.players.values()) this.send(p, { t: p.inMatch ? 'start' : 'spectate', ...this.matchInfo(p) });
@@ -706,6 +721,13 @@ export class Room {
       modeName: m.def.name, area: m.area.name, cap: m.cap, startPlayers: m.startPlayers, results,
     };
     this.log(`room ${this.code}: match end winner=${winner} reason=${reason} survivors=${hidersAlive.length} t=${summary.duration}s`);
+    // Track human win rate over the last 5 matches for Adaptive difficulty
+    const humanRes = results.filter(r => !r.bot);
+    if (humanRes.length) {
+      const anyWon = humanRes.some(r => r.won) ? 1 : 0;
+      this.humanHistory.push(anyWon);
+      if (this.humanHistory.length > 5) this.humanHistory.shift();
+    }
     this.broadcast(summary);
     this.state = 'lobby';
     this.match = null;
@@ -797,7 +819,8 @@ export class Room {
       }
       const me = p.inMatch ? { role: p.alive ? p.role : 'eliminated', hp: +(p.hp || 0).toFixed(1), st: +(p.stamina || 0).toFixed(1),
         pf: p.role === 'hider' ? +p.pf.toFixed(3) : 1, hb: p.role === 'hider' ? +p.hb.toFixed(3) : 0, x: p.x, z: p.z } : { role: 'spectator' };
-      this.send(p, { ...base, pl, me });
+      const botsDbg = this.aiDebug ? list.filter(b => b.isBot && b.brain).map(b => b.brain.getDebugState()) : undefined;
+      this.send(p, { ...base, pl, me, ...(botsDbg ? { botsDbg } : {}) });
     }
   }
 }

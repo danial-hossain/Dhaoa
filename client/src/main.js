@@ -17,7 +17,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]); // Bangla digits for status lines
-const store = { get: (k, s = localStorage) => { try { return s.getItem(k); } catch { return null; } }, set: (k, v, s = localStorage) => { try { s.setItem(k, v); } catch {} }, del: (k, s = localStorage) => { try { s.removeItem(k); } catch {} } };
+const store = { get: (k, s = localStorage) => { try { return s.getItem(k); } catch { return null; } }, set: (k, v, s = localStorage) => { try { s.setItem(k, v); } catch { } }, del: (k, s = localStorage) => { try { s.removeItem(k); } catch { } } };
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2600); }
 
 const DEFAULT_CFG = { speed: { walk: 3.5, run: 6, sprint: 8.5, crouch: 2 }, stamina: { max: 100, drain: 20, regen: 15, regenDelay: 1 }, sprintPenaltyScale: 0.5, maxHp: 100 };
@@ -120,8 +120,8 @@ applyMusicVol(readMusicVol(), false);
 // pause all audio while the tab is hidden (music, heartbeat, cues)
 document.addEventListener('visibilitychange', () => {
   if (!sound.ctx) return;
-  if (document.hidden) sound.ctx.suspend().catch(() => {});
-  else sound.ctx.resume().catch(() => {});
+  if (document.hidden) sound.ctx.suspend().catch(() => { });
+  else sound.ctx.resume().catch(() => { });
 });
 // UI click: one quiet blip on any button tap (delegated, so it covers every
 // button without touching each handler). cue() is a no-op before unlock.
@@ -135,7 +135,7 @@ document.addEventListener('click', e => { if (e.target && e.target.closest && e.
 // on iOS there is no prompt, so the button stays hidden.
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').catch(() => { });
   });
 }
 let deferredInstall = null;
@@ -280,9 +280,9 @@ let myLook = (() => { try { return sanitizeLook(JSON.parse(localStorage.getItem(
 // bra + underwear (female) / bare chest + shorts (male). The version flag
 // makes the migration run only once, so a look the user picks afterwards
 // is never touched.
-try { if (myLook && (isOldDefaultLook(myLook) || isPrevDefaultLook(myLook)) && localStorage.getItem('dhaoa.lookV') !== '3') myLook = defaultLook(); } catch {}
-if (!myLook) { myLook = defaultLook(); try { localStorage.setItem('dhaoa.look', JSON.stringify(myLook)); } catch {} }
-try { localStorage.setItem('dhaoa.lookV', '3'); } catch {}
+try { if (myLook && (isOldDefaultLook(myLook) || isPrevDefaultLook(myLook)) && localStorage.getItem('dhaoa.lookV') !== '3') myLook = defaultLook(); } catch { }
+if (!myLook) { myLook = defaultLook(); try { localStorage.setItem('dhaoa.look', JSON.stringify(myLook)); } catch { } }
+try { localStorage.setItem('dhaoa.lookV', '3'); } catch { }
 const mirpur = { x: (90.3687 - OV.origin[0]) * OV.kx, z: (23.8069 - OV.origin[1]) * OV.ky };
 
 const G = {
@@ -551,6 +551,26 @@ function drawBig() {
     if (placed.length >= 60) break;
   }
   for (const r of teammates()) { const p = toS(r[1], r[3]); bctx.beginPath(); bctx.arc(p[0], p[1], 7, 0, 7); bctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; bctx.fill(); bctx.strokeStyle = '#fff'; bctx.lineWidth = 2; bctx.stroke(); }
+  if (SHOW_DBG && G.snap?.botsDbg) {
+    for (const b of G.snap.botsDbg) {
+      const bp = toS(b.x, b.z), col = b.role === 'hunter' ? 'rgba(226,69,60,0.45)' : 'rgba(47,155,214,0.45)';
+      // Vision cone
+      const a0 = -b.yaw - Math.PI / 2 - (b.fov * Math.PI / 360), a1 = -b.yaw - Math.PI / 2 + (b.fov * Math.PI / 360);
+      bctx.beginPath(); bctx.moveTo(bp[0], bp[1]); bctx.arc(bp[0], bp[1], b.vr * pxPerM, a0, a1); bctx.closePath();
+      bctx.fillStyle = b.role === 'hunter' ? 'rgba(226,69,60,0.12)' : 'rgba(47,155,214,0.12)'; bctx.fill();
+      // Hearing radius
+      bctx.beginPath(); bctx.arc(bp[0], bp[1], b.hr * pxPerM, 0, Math.PI * 2);
+      bctx.strokeStyle = col; bctx.lineWidth = 1; bctx.setLineDash([4, 4]); bctx.stroke(); bctx.setLineDash([]);
+      // Path
+      if (b.path?.length) {
+        bctx.beginPath(); bctx.moveTo(bp[0], bp[1]);
+        for (const pt of b.path) { const sp = toS(pt[0], pt[1]); bctx.lineTo(sp[0], sp[1]); }
+        bctx.strokeStyle = col; bctx.lineWidth = 2; bctx.stroke();
+      }
+      bctx.font = '600 11px monospace'; bctx.fillStyle = '#111'; bctx.textAlign = 'center';
+      bctx.fillText(`${b.mode} (${b.personality})`, bp[0], bp[1] + 14);
+    }
+  }
   const me = toS(ctl.x, ctl.z);
   const pulseR = 16 + Math.sin(performance.now() * 0.006) * 4;
   bctx.beginPath(); bctx.arc(me[0], me[1], pulseR, 0, Math.PI * 2); bctx.strokeStyle = 'rgba(255, 197, 61, 0.85)'; bctx.lineWidth = 2.5; bctx.stroke();
@@ -612,7 +632,7 @@ async function onDrop() {
       await connect({ code: G.code, token: G.token, name: myName(), look: null });
       if (rc) rc.hidden = true;
       toast('আবার যুক্ত হয়েছে'); G.reconnecting = 0; return;
-    } catch {}
+    } catch { }
   }
   G.reconnecting = 0;
   if (rc && G.inRoom) { rc.classList.add('err'); if (rct) rct.textContent = 'সংযোগ ফেরানো যায়নি'; setTimeout(() => { rc.hidden = true; }, 2000); }
@@ -698,7 +718,7 @@ async function pollOnline() {
         $('onlinebadge').hidden = false;
       }
     }
-  } catch {}
+  } catch { }
 }
 pollOnline();
 setInterval(pollOnline, 30000);
@@ -756,10 +776,12 @@ async function doJoin(join) {
   for (const b of ['bquick', 'bcreate']) $(b).disabled = false;
   syncJoinBtn();
 }
-const creator = new Creator({ onSave: look => {
-  myLook = look; try { localStorage.setItem('dhaoa.look', JSON.stringify(look)); } catch {}
-  send({ t: 'look', look }); showLook(); toast('চরিত্র সেভ হয়েছে');
-} });
+const creator = new Creator({
+  onSave: look => {
+    myLook = look; try { localStorage.setItem('dhaoa.look', JSON.stringify(look)); } catch { }
+    send({ t: 'look', look }); showLook(); toast('চরিত্র সেভ হয়েছে');
+  }
+});
 function showLook() { $('lookdesc').textContent = describeLook(myLook); $('lookdesc2').textContent = describeLook(myLook); }
 showLook();
 $('bcreator').onclick = () => creator.open(myLook);
@@ -770,7 +792,7 @@ $('bcreator2').onclick = () => creator.open(myLook);
 // connections; never blocks the lobby.
 if (!navigator.connection?.saveData) {
   // Customizer disabled: players get random ready-made characters from characters.json.
-  const warm = () => {};
+  const warm = () => { };
   if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 8000 }); else warm();
 }
 $('bquick').onclick = () => doJoin({ quick: true });
@@ -782,6 +804,7 @@ $('bstart').onclick = () => { $('rerr').textContent = ''; send({ t: 'start' }); 
 $('mode').onchange = () => send({ t: 'mode', mode: $('mode').value });
 $('nbots').innerHTML = Array.from({ length: 11 }, (_, i) => `<option value="${i}">${i === 0 ? 'কোনো বট নয়' : bn(i) + ' টা বট'}</option>`).join('');
 $('nbots').onchange = () => send({ t: 'bots', n: Number($('nbots').value) });
+if ($('botdiff')) $('botdiff').onchange = () => send({ t: 'botdiff', diff: $('botdiff').value });
 $('bcopy').onclick = async () => {
   const link = `${location.origin}/?room=${G.code}`;
   const sp = $('bcopy').querySelector('span');
@@ -838,6 +861,7 @@ function renderLobby() {
   $('privopts').hidden = L.public;
   $('pubinfo').hidden = !L.public;
   $('nbots').value = String(L.bots || 0); $('nbots').disabled = !host || L.state !== 'lobby';
+  if ($('botdiff')) { $('botdiff').value = L.botDiff || 'medium'; $('botdiff').disabled = !host || L.state !== 'lobby'; }
   const me = L.players.find(p => p.id === G.id);
   const allReady = L.players.filter(p => p.connected && p.id !== L.host).every(p => p.ready);
   if (L.public) {
@@ -869,7 +893,7 @@ function leaveToStart() {
   // load — leaving must clear it, or a quick-match room (which auto-starts
   // the next match 15 s after the last one) drags the player straight back in
   store.del('dhaoa.session', sessionStorage);
-  G.inRoom = false; try { G.ws && G.ws.close(); } catch {}
+  G.inRoom = false; try { G.ws && G.ws.close(); } catch { }
   endMatchView(); $('room').hidden = true; $('join').hidden = false; $('lobby').hidden = false;
 }
 
@@ -889,7 +913,7 @@ function startMatch(m, spectate) {
   G.rosterBot = new Map(m.roster.map(r => [r.id, !!r.bot]));
   G.rosterChar = new Map(m.roster.map(r => [r.id, r.char]));
   G.rosterLook = new Map(m.roster.map(r => [r.id, r.look]));
-  for (const c of new Set(m.roster.map(r => r.char))) chars.template(c).catch(() => {});
+  for (const c of new Set(m.roster.map(r => r.char))) chars.template(c).catch(() => { });
   G.role = spectate ? 'spectator' : m.you.role;
   G.alive = !spectate && m.you.alive;
   for (const a of G.avatars.values()) a.dispose();
@@ -916,6 +940,7 @@ function startMatch(m, spectate) {
   sound.musicMode('match'); // background music gets tenser in a match
   voice.startMatch(G.id); // proximity voice chat opens with the match
   acquireWakeLock();
+  if (SHOW_DBG) send({ t: 'aidebug', v: true });
   $('c').focus();
 }
 
@@ -1147,14 +1172,14 @@ function endMatchView() {
 if (TOUCH) tc = new TouchControls(ctl, { onMap: () => toggleBig(!bigOpen), onCatch: () => triggerHunterCatch() });
 if (TOUCH && $('tfull')) { $('tfull').hidden = false; $('tfull').onclick = () => goFullscreen(); }
 let wakeLock = null;
-async function acquireWakeLock() { try { if ('wakeLock' in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
-function releaseWakeLock() { try { wakeLock && wakeLock.release(); wakeLock = null; } catch {} }
+async function acquireWakeLock() { try { if ('wakeLock' in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch { } }
+function releaseWakeLock() { try { wakeLock && wakeLock.release(); wakeLock = null; } catch { } }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && G.match) acquireWakeLock();
   if (!document.hidden && G.inRoom && (!G.ws || G.ws.readyState > 1)) onDrop();
 });
 const SHOW_DBG = new URLSearchParams(location.search).get('debug') === '1';
-const vibrate = p => { if (TOUCH && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
+const vibrate = p => { if (TOUCH && navigator.vibrate) try { navigator.vibrate(p); } catch { } };
 let rotateDismissed = false;
 function updateRotate() { $('rotate').hidden = !(TOUCH && G.match && !rotateDismissed && innerHeight > innerWidth); }
 $('brotate').onclick = () => { rotateDismissed = true; updateRotate(); };
@@ -1164,8 +1189,8 @@ function goFullscreen() {
   const el = document.documentElement;
   try {
     const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : null;
-    if (p && p.then) p.then(() => { try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch {} }).catch(() => {});
-  } catch {}
+    if (p && p.then) p.then(() => { try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => { }); } catch { } }).catch(() => { });
+  } catch { }
 }
 
 // mouse-look prompt: desktop only; shown whenever unlocked during match (unless map/confirm open)
@@ -1191,7 +1216,7 @@ document.addEventListener('pointerlockerror', () => { lockErrAt = performance.no
 addEventListener('focus', updateLockHint);
 
 // Compass bar (N, NE, E, SE, S, SW, W, NW)
-const COMP_MARKS = [[0,'N'],[45,'NE'],[90,'E'],[135,'SE'],[180,'S'],[225,'SW'],[270,'W'],[315,'NW']];
+const COMP_MARKS = [[0, 'N'], [45, 'NE'], [90, 'E'], [135, 'SE'], [180, 'S'], [225, 'SW'], [270, 'W'], [315, 'NW']];
 function updateCompass() {
   const tr = $('compasstrack'); if (!tr) return;
   const deg = ((ctl.yaw * 180 / Math.PI) % 360 + 360) % 360;
@@ -1478,5 +1503,5 @@ window.__dhaoa = { ctl }; // read-only handle for automated tests
 // resume a session after a page reload (same tab)
 try {
   const sess = JSON.parse(store.get('dhaoa.session', sessionStorage) || 'null');
-  if (sess && sess.code && sess.token) connect({ code: sess.code, token: sess.token, name: myName() }).catch(() => {});
-} catch {}
+  if (sess && sess.code && sess.token) connect({ code: sess.code, token: sess.token, name: myName() }).catch(() => { });
+} catch { }

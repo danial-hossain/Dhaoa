@@ -36,30 +36,56 @@ export function botName(used, g) {
   return n + ' (বট)';
 }
 
+export const DIFFICULTIES = {
+  easy:   { reactionMs: 600, visionRange: 25, fovDeg: 100, hearMult: 0.75, speedMult: 0.85, aimAcc: 0.75, replanSec: 1.4,  errProb: 0.22, sightDecayMs: 5000,  rayBudget: 4 },
+  medium: { reactionMs: 300, visionRange: 40, fovDeg: 110, hearMult: 1.00, speedMult: 0.95, aimAcc: 0.90, replanSec: 0.85, errProb: 0.08, sightDecayMs: 7500,  rayBudget: 8 },
+  hard:   { reactionMs: 120, visionRange: 60, fovDeg: 120, hearMult: 1.20, speedMult: 1.00, aimAcc: 0.98, replanSec: 0.45, errProb: 0.02, sightDecayMs: 10000, rayBudget: 12 },
+};
+
+export const PERSONALITIES = [
+  { name: 'aggressive', style: 0.9,  sprintMin: 12, hideMult: 0.6, errMult: 1.0 },
+  { name: 'cautious',   style: 0.15, sprintMin: 35, hideMult: 1.4, errMult: 0.7 },
+  { name: 'sneaky',     style: 0.25, sprintMin: 28, hideMult: 1.3, errMult: 0.6 },
+  { name: 'reckless',   style: 1.0,  sprintMin: 5,  hideMult: 0.5, errMult: 1.4 },
+  { name: 'camper',     style: 0.1,  sprintMin: 40, hideMult: 1.8, errMult: 0.8 },
+];
+
+export function resolveDifficulty(mode = 'medium', adaptiveWinRate = 0.5) {
+  if (mode !== 'adaptive') return DIFFICULTIES[mode] || DIFFICULTIES.medium;
+  if (adaptiveWinRate < 0.35) return DIFFICULTIES.easy;
+  if (adaptiveWinRate > 0.65) return DIFFICULTIES.hard;
+  return DIFFICULTIES.medium;
+}
+
 const rnd = Math.random;
 const D = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 
 export class BotBrain {
-  constructor(p, room) {
+  constructor(p, room, opts = {}) {
     this.p = p; this.room = room;
+    this.diffName = opts.diff || 'medium';
+    this.cfg = resolveDifficulty(this.diffName, opts.adaptiveRate ?? 0.5);
+    this.personality = PERSONALITIES[Math.floor(rnd() * PERSONALITIES.length)];
+    this.style = this.personality.style;
     this.path = []; this.goal = null; this.mode = 'idle';
     this.think = 0; this.waitUntil = 0; this.lastSeen = null;
-    this.style = rnd(); // personality: 0 = cautious, 1 = bold
+    this.aiAccum = rnd() * 0.1; // stagger 10 Hz AI decision ticks across bots
+    this.lastRole = p.role;
+    this.reactUntil = 0; this.pendingPrey = null;
+    this.idleLookAt = 0;
+    this.stuckEvents = 0;
     this.direct = false;   // path[0] is a straight-line chase point, not a graph node
     this.preyId = null;    // hider id currently being chased
     this.preyD = 1e9;
     this.fleeAngle = null; // flee direction when the threat is heard, not seen
-    this.fleeThreatX = null; this.fleeThreatZ = null; // where the hunter was last seen (flee angle is recomputed from here)
-    this.stuckChecked = 0; this.odometer = 0; this.stuckOdometer = 0; // total metres walked, for the stuck check below
-    this.sweepSeen = [];   // recently visited sweep nodes (avoid immediate revisit)
+    this.fleeThreatX = null; this.fleeThreatZ = null;
+    this.stuckChecked = 0; this.odometer = 0; this.stuckOdometer = 0;
+    this.sweepSeen = [];
     this.hideSpot = null;
-    // direct steering (see toZone/#move): a point to walk straight at with
-    // wall sliding, used when no road route reaches safety in time. Null
-    // when following a road path instead.
     this.steer = null;
     this.steerStuckX = 0; this.steerStuckZ = 0; this.steerStuckAtEl = 0;
-    this.steerZone = false; // true when the steer is a zone escape (dropped once inside)
-    this.steerCooldownUntilEl = 0; // game time until steering may be tried again after a stall
+    this.steerZone = false;
+    this.steerCooldownUntilEl = 0;
   }
 
   get g() { return this.room.match.graph; }
@@ -549,25 +575,60 @@ export class BotBrain {
   }
 
   // ---------- hunter senses ----------
-  // Hiders this hunter can actually see: inside the zone, and either very
-  // close or with a clear line of sight (no building in between).
+  // Vision cone (~110 deg FOV, range by difficulty) + hearing radius (25m sprint, 8m walk, 0 stand)
+  // with a per-tick raycast budget.
+  inVisionCone(tx, tz, range) {
+    const p = this.p;
+    const dx = tx - p.x, dz = tz - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d > range) return false;
+    if (d < 5) return true; // peripheral close-quarters awareness
+    const ang = Math.atan2(dx, dz);
+    let diff = ang - (p.yaw || 0);
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    const halfFov = ((this.cfg.fovDeg || 110) * 0.5) * (Math.PI / 180);
+    return Math.abs(diff) <= halfFov;
+  }
+
+  heardRadius(target) {
+    if (!target) return 0;
+    if (target.sprint) return 25 * this.cfg.hearMult;
+    const moving = target.vx || target.vz || target.brain?.odometerDiff > 0.05 || target.moving;
+    if (moving && !target.crouch) return 8 * this.cfg.hearMult;
+    return 0;
+  }
+
   visibleHiders(ctx, zone) {
-    const p = this.p, out = [];
+    const p = this.p, out = [], range = this.cfg.visionRange;
+    let rays = 0;
     for (const h of ctx.hiders) {
       if (D(h.x, h.z, zone.x, zone.z) > zone.r - 3) continue;
       const d = D(h.x, h.z, p.x, p.z);
-      if (d < 7 || (d < 55 && !this.w.segmentBlocked(p.x, p.z, h.x, h.z))) out.push({ h, d });
+      const hr = this.heardRadius(h);
+      if (d <= hr) { out.push({ h, d, heard: true }); continue; }
+      if (!this.inVisionCone(h.x, h.z, range)) continue;
+      if (rays >= this.cfg.rayBudget) continue;
+      rays++;
+      if (d < 6 || !this.w.segmentBlocked(p.x, p.z, h.x, h.z)) out.push({ h, d, heard: false });
     }
     out.sort((a, b) => a.d - b.d);
     return out;
   }
 
-  // Hunters this hider can actually see (same rule, mirrored).
+  // Hunters this hider can actually see (same cone + LOS rule, capped raycasts).
   visibleHunters(ctx) {
-    const p = this.p, out = [];
+    const p = this.p, out = [], range = Math.max(30, this.cfg.visionRange * 0.9);
+    let rays = 0;
     for (const k of ctx.hunters) {
       const d = D(k.x, k.z, p.x, p.z);
-      if (d < 40 && (d < 8 || !this.w.segmentBlocked(p.x, p.z, k.x, k.z))) out.push({ k, d });
+      const hr = this.heardRadius(k);
+      if (d <= hr) { out.push({ k, d }); continue; }
+      if (d > range) continue;
+      if (d > 8 && !this.inVisionCone(k.x, k.z, range)) continue;
+      if (rays >= this.cfg.rayBudget) continue;
+      rays++;
+      if (d < 8 || !this.w.segmentBlocked(p.x, p.z, k.x, k.z)) out.push({ k, d });
     }
     out.sort((a, b) => a.d - b.d);
     return out;
@@ -863,6 +924,14 @@ export class BotBrain {
     let speed = 0, sprint = false;
     p.crouch = false;
 
+    // Infected hider -> immediate switch to hunter AI (clear hide/flee state)
+    if (this.lastRole !== p.role) {
+      this.lastRole = p.role;
+      this.path = []; this.goal = null; this.steer = null; this.direct = false;
+      this.mode = 'search'; this.think = 0; this.preyId = null; this.hideSpot = null;
+      this.fleeAngle = null;
+    }
+
     if (p.role === 'hunter' && phase.key === 'hide') { p.sprint = false; return; }
 
     const zone = ctx.zone, safe = this.safeTarget();
@@ -1029,7 +1098,27 @@ export class BotBrain {
           if (!best || s > best.s) best = { h, d, s };
         }
         const prey = best.h;
-        if (this.preyId !== prey.id) this.think = 0; // new target: react at once, don't wait out the old repath timer
+        if (this.preyId !== prey.id) {
+          // Reaction delay by difficulty (600/300/120 ms) before committing to new prey
+          if (this.pendingPrey !== prey.id) {
+            this.pendingPrey = prey.id;
+            this.reactUntil = t + this.cfg.reactionMs;
+          }
+          if (t < this.reactUntil) {
+            // Brief human-like reaction pause/scan before sprinting after new sighting
+            p.yaw = Math.atan2(prey.x - p.x, prey.z - p.z);
+            this.#move(dt, CFG.speed.run * 0.5, false, t);
+            return;
+          }
+          this.pendingPrey = null;
+          this.think = 0;
+        }
+        // Human-like mistake (errProb): occasional brief hesitation / wrong turn on Easy & Medium
+        if (this.think <= 0 && rnd() < this.cfg.errProb * this.personality.errMult) {
+          this.think = this.cfg.replanSec;
+          const wrong = this.g.randomIn(p.x, p.z, 25, rnd);
+          if (wrong >= 0) this.goTo(wrong, true);
+        }
         this.preyId = prey.id; this.preyD = best.d;
         this.intel().claim.set(prey.id, { hunterId: p.id, t });
         if (this.mode !== 'chase') { this.mode = 'chase'; this.think = 0; }
@@ -1145,26 +1234,45 @@ export class BotBrain {
     // and oscillated in a ~6 m pocket in front of the hunter (measured:
     // 7.1 m in 40 s in flee mode, path 17-23 waypoints the whole time).
     // Only a bot that is truly not moving at all is stuck.
-    if (speed > 0 && this.path.length && this.mode !== 'ambush' && this.mode !== 'hidden') {
-      if (m.elapsed - this.stuckChecked > 2.5) {
-        if ((this.odometer || 0) - (this.stuckOdometer || 0) < 1) {
+    // Idle look-around when hidden or ambushing so bots don't look frozen
+    if ((this.mode === 'hidden' || this.mode === 'ambush') && speed === 0 && t > this.idleLookAt) {
+      this.idleLookAt = t + 1400 + rnd() * 2200;
+      p.yaw += (rnd() - 0.5) * 1.4;
+    }
+
+    // Stuck detection: if progress < 0.5 m in 1.5 s, repath or sidestep immediately
+    if (speed > 0 && (this.path.length || this.steer) && this.mode !== 'ambush' && this.mode !== 'hidden') {
+      if (m.elapsed - this.stuckChecked > 1.5) {
+        if ((this.odometer || 0) - (this.stuckOdometer || 0) < 0.5) {
+          this.stuckEvents++;
           this.path = [];
-          // a stuck FLEEING bot re-aims a fresh escape (away from the
-          // threat) instead of wandering to a random nearby node — the
-          // random node could be back toward the hunter
+          this.steer = null;
           if (this.mode !== 'flee') {
-            const n = this.g.randomIn(p.x, p.z, 20, rnd);
+            const n = this.g.randomIn(p.x, p.z, 22, rnd);
             if (n >= 0) this.goTo(n, true);
           }
           this.think = 0;
         }
         this.stuckOdometer = this.odometer || 0; this.stuckChecked = m.elapsed;
       }
-    } else if (m.elapsed - this.stuckChecked > 2.5) {
+    } else if (m.elapsed - this.stuckChecked > 1.5) {
       this.stuckOdometer = this.odometer || 0; this.stuckChecked = m.elapsed;
     }
 
     this.#move(dt, speed, sprint, t);
+  }
+
+  getDebugState() {
+    const p = this.p;
+    return {
+      id: p.id, name: p.name, role: p.role, mode: this.mode,
+      personality: this.personality.name, diff: this.diffName,
+      x: +p.x.toFixed(1), z: +p.z.toFixed(1), yaw: +(p.yaw || 0).toFixed(2),
+      vr: this.cfg.visionRange, fov: this.cfg.fovDeg,
+      hr: p.sprint ? 25 * this.cfg.hearMult : 8 * this.cfg.hearMult,
+      target: this.path[0] ? [Math.round(this.path[0][0]), Math.round(this.path[0][1])] : (this.steer ? [Math.round(this.steer.x), Math.round(this.steer.z)] : null),
+      path: this.path.slice(0, 8).map(([x, z]) => [Math.round(x), Math.round(z)]),
+    };
   }
 
   // follow the path at the rule speed (same slowdown and stamina as humans)
@@ -1173,6 +1281,7 @@ export class BotBrain {
     if (sprint && p.stamina <= 1) sprint = false;
     if (!sprint) speed = Math.min(speed, CFG.speed.run);
     if (p.crouch) speed = Math.min(speed, CFG.speed.crouch);
+    speed *= Math.min(1.0, this.cfg.speedMult || 1.0); // never exceed human max speed
     if (p.role === 'hider') speed *= sprint ? 1 - (1 - p.pf) * CFG.sprintPenaltyScale : p.pf;
     // direct steering (zone escape when the road is useless): walk
     // straight at the steer point, sliding along buildings — see toZone

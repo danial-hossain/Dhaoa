@@ -2,9 +2,10 @@
 // Reads the same chunk packs the client renders, but only for the area a match uses.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { genProps, propRing, treeRing } from '../client/src/props.js';
 
-const MAP_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../client/public/map');
+const MAP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../client/public/map');
 export const OVERVIEW = JSON.parse(fs.readFileSync(path.join(MAP_DIR, 'overview.json'), 'utf8'));
 const C = OVERVIEW.chunk, P = OVERVIEW.pack;
 
