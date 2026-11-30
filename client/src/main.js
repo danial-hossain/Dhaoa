@@ -284,9 +284,9 @@ let myLook = (() => { try { return sanitizeLook(JSON.parse(localStorage.getItem(
 // version flag makes the migration run only once, so a look the user picks
 // afterwards is never touched.
 // lookV 3: one-time reset to the new PUBG-style default (saved looks from older versions are dropped once).
-try { if (myLook && localStorage.getItem('dhaoa.lookV') !== '3') { myLook = defaultLook(); localStorage.setItem('dhaoa.look', JSON.stringify(myLook)); } } catch {}
+try { if (myLook && localStorage.getItem('dhaoa.lookV') !== '4') { myLook = defaultLook(); localStorage.setItem('dhaoa.look', JSON.stringify(myLook)); } } catch {}
 if (!myLook) { myLook = defaultLook(); try { localStorage.setItem('dhaoa.look', JSON.stringify(myLook)); } catch {} }
-try { localStorage.setItem('dhaoa.lookV', '3'); } catch {}
+try { localStorage.setItem('dhaoa.lookV', '4'); } catch {}
 const mirpur = { x: (90.3687 - OV.origin[0]) * OV.kx, z: (23.8069 - OV.origin[1]) * OV.ky };
 
 const G = {

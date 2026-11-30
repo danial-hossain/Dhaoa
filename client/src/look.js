@@ -305,9 +305,9 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
     // shorts leave the lower thigh bare. Split by height within the region
     // so only the covered part takes the cloth colour — the rest is skin.
     // (Measured per model from the vertex heights, so it adapts to both bases.)
-    let torsoSplitY = Infinity, thighSplitY = -Infinity, bootTopY = -Infinity;
+    let torsoSplitY = Infinity, thighSplitY = -Infinity, bootTopY = -Infinity, tMin = Infinity, tMax = -Infinity;
     if ((colors.vest || colors.shorts) && pos) {
-      let tMin = Infinity, tMax = -Infinity, thMin = Infinity, thMax = -Infinity, shMin = Infinity, shMax = -Infinity;
+      let thMin = Infinity, thMax = -Infinity, shMin = Infinity, shMax = -Infinity;
       for (let i = 0; i < n; i++) {
         let best = 0, bw = -1;
         for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
@@ -365,8 +365,14 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
       const reg = names[best];
       let c = colors[reg] || colors.torso;
-      // vest: the midriff below the split is bare skin, not cloth
-      if (colors.vest && reg === 'torso' && pos && pos[i * 3 + 1] < torsoSplitY) c = colors.head;
+      // vest / bra: the midriff below the split is bare skin, not cloth; for Puci bra, also leave upper chest + V-neck bare with thin straps
+      if (colors.bra && reg === 'torso' && pos && tMax > tMin) {
+        const yn = (pos[i * 3 + 1] - tMin) / (tMax - tMin);
+        const ax = Math.abs(pos[i * 3]), pz = pos[i * 3 + 2];
+        const onStrap = yn > 0.80 && ax > 0.60 && ax < 1.05;
+        const inV = yn > 0.64 && ax < 0.28 && pz > 0.2;
+        if (yn < 0.52 || (yn > 0.80 && !onStrap) || inV) c = colors.head;
+      } else if (colors.vest && reg === 'torso' && pos && pos[i * 3 + 1] < torsoSplitY) c = colors.head;
       // shorts: the lower thigh below the split is bare skin
       if (colors.shorts && reg === 'thigh' && pos && pos[i * 3 + 1] < thighSplitY) c = colors.head;
       if (colors.shorts && reg === 'shin' && pos && pos[i * 3 + 1] < bootTopY) c = colors.foot;
@@ -608,7 +614,7 @@ export function paintBody(meshes, skeleton, look, texLevel = 1, tex = null) {
   const vest = look.top === 3; // small top: the midriff below it renders as skin
   const shorts = (!f && look.bot === 1) || (f && look.bot === 4); // half-pants / shorts: bare shin
   const isPuci = meshes.some(m => m.material?.name === 'female_muscle_13442');
-  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe, hair: hairPaint, brow: hair, lips: C('#b0524a'), vest, shorts, puciPonytail: isPuci && f && look.hair === 1 };
+  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe, hair: hairPaint, brow: hair, lips: C('#b0524a'), vest, shorts, bra: isPuci && f && look.top === 3, puciPonytail: isPuci && f && look.hair === 1 };
   if (f && look.bot >= 2 && look.bot !== 4) bare.shin = skin; // skirts: bare legs under the skirt mesh
   if (f && look.bot === 4 && !isPuci) { bare.hips = skin; bare.thigh = skin; } // shorts: the pelvis + leg garment shells are the cloth, the body under them stays skin (no glowing yellow where paint peeks out)
   paintRegions(meshes, skeleton, bare, texLevel, tex);
