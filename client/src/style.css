@@ -105,55 +105,65 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
   .credit { right: 10px; bottom: 10px; font-size: 11px; }
 }
 
-/* HUD */
-#hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
-/* top-bar wrapper: display: contents on desktop, so the role/clock/teams
-   pills keep their exact absolute layout; on phones it becomes the flex row
-   (see the coarse media query) that keeps the pills from overlapping. */
-#topbar { display: contents; }
-.pill { position: fixed; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); border-radius: 14px; padding: 8px 14px; }
-#role { top: 14px; left: 14px; font-weight: 800; font-size: 20px; letter-spacing: .03em; padding: 8px 16px 9px; }
-#role small { display: block; font-size: 13px; font-weight: 500; color: var(--dim); letter-spacing: 0; }
+/* HUD: 4 anchored zones inside fixed inset container (canvas=0, HUD=10, toasts=20, modals=30) */
+#hud {
+  position: fixed; inset: 0; pointer-events: none; z-index: 10;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas: "tl tc tr" ". . ." "bl . br";
+  align-items: start;
+  gap: 8px;
+}
+.pill { background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); border-radius: 12px; padding: 8px 12px; }
+.hud-tl { grid-area: tl; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.hud-tc { grid-area: tc; justify-self: center; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; max-width: min(520px, 90vw); }
+.hud-tr { grid-area: tr; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+.hud-bl { grid-area: bl; align-self: end; justify-self: start; }
+.hud-br { grid-area: br; align-self: end; justify-self: end; display: flex; gap: 8px; }
+
+#role { font-weight: 800; font-size: 18px; letter-spacing: .02em; padding: 8px 16px; border-radius: 12px; }
+#role small { display: block; font-size: 14px; font-weight: 500; color: var(--dim); letter-spacing: 0; line-height: 1.4; }
 #role.hunter { background: linear-gradient(135deg, rgba(190,34,26,.92), rgba(120,16,12,.9)); border-color: rgba(255,120,100,.4); }
 #role.hider { background: linear-gradient(135deg, rgba(25,110,190,.92), rgba(12,60,120,.9)); border-color: rgba(120,190,255,.4); }
-#role.hunter small, #role.hider small { color: rgba(255,255,255,.78); }
-.reconn { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-radius: 999px; background: rgba(255, 197, 61, .94); color: #161206; font-weight: 700; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
-.reconn.err { background: rgba(229, 57, 47, .95); color: #fff; }
-.reconn .spin { width: 15px; height: 15px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: rspin .8s linear infinite; }
-@keyframes rspin { to { transform: rotate(360deg); } }
-.compass { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: min(380px, 56vw); height: 26px; overflow: hidden; background: rgba(13,16,22,.72); border: 1px solid var(--line); border-radius: 999px; backdrop-filter: blur(6px); z-index: 6; pointer-events: none; }
+#role.hunter small, #role.hider small { color: rgba(255,255,255,.82); }
+#bexit { min-height: 44px; min-width: 44px; padding: 8px 16px; font-size: 14px; border-radius: 12px; background: var(--glass); border: 1px solid rgba(255,138,122,.45); color: #ff9a8a; backdrop-filter: blur(8px); pointer-events: auto; }
+
+.compass { position: relative; width: min(380px, 100%); height: 28px; overflow: hidden; background: rgba(13,16,22,.78); border: 1px solid var(--line); border-radius: 999px; backdrop-filter: blur(6px); }
 #compasstrack { position: relative; height: 100%; white-space: nowrap; font-size: 12px; font-weight: 700; color: #dce3ed; letter-spacing: .04em; }
-#compasstrack span { position: absolute; top: 5px; transform: translateX(-50%); }
+#compasstrack span { position: absolute; top: 6px; transform: translateX(-50%); }
 #compasstrack span.card { color: var(--gold); font-size: 13px; }
-.compass .cmark { position: absolute; top: -1px; left: 50%; transform: translateX(-50%); font-size: 9px; color: var(--gold); line-height: 1; }
-#clock { position: fixed; top: 40px; left: 50%; transform: translateX(-50%); text-align: center; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); border-radius: 14px; padding: 5px 18px 7px; min-width: 240px; }
-#clock b { display: block; font-size: 30px; line-height: 1.05; font-weight: 800; font-variant-numeric: tabular-nums; }
-#clock span { display: block; font-size: 14px; color: var(--dim); }
-#clock .prog { display: block; height: 4px; background: rgba(255,255,255,.12); border-radius: 2px; margin: 4px 0 3px; overflow: hidden; }
+.compass .cmark { position: absolute; top: 0; left: 50%; transform: translateX(-50%); font-size: 9px; color: var(--gold); line-height: 1; }
+
+#clock { text-align: center; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); border-radius: 12px; padding: 8px 20px; min-width: 240px; }
+#clock b { display: block; font-size: 28px; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
+#clock span { display: block; font-size: 14px; color: var(--dim); line-height: 1.4; }
+#clock .prog { display: block; height: 4px; background: rgba(255,255,255,.12); border-radius: 2px; margin: 4px 0; overflow: hidden; }
 #clock .prog em { display: block; height: 100%; width: 0; background: var(--gold); transition: width .3s linear; }
 #clock #zinfo { color: #9cc8ff; font-size: 13px; }
 #clock #zinfo.warn { color: var(--gold); font-weight: 600; }
-#teams { top: 14px; right: 18px; display: flex; gap: 14px; font-size: 15px; align-items: center; }
-#teams b { font-size: 24px; margin-left: 4px; font-weight: 800; }
+
+.reconn { z-index: 20; display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 999px; background: rgba(255, 197, 61, .95); color: #161206; font-weight: 700; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.reconn.err { background: rgba(229, 57, 47, .95); color: #fff; }
+.reconn .spin { width: 14px; height: 14px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: rspin .8s linear infinite; }
+@keyframes rspin { to { transform: rotate(360deg); } }
+
+#teams { display: flex; flex-wrap: wrap; gap: 12px; font-size: 15px; align-items: center; border-radius: 999px; padding: 6px 14px; }
+#teams b { font-size: 20px; margin-left: 4px; font-weight: 800; }
 #teams .hunt, #teams .hide { display: inline-flex; align-items: center; gap: 4px; }
 #teams svg.ic { width: 16px; height: 16px; }
-#teams small { color: var(--dim); margin-left: 3px; }
+#teams small { color: var(--dim); margin-left: 2px; font-size: 13px; }
 #teams .hunt b { color: #ff7a6b; } #teams .hide b { color: #7cc4ff; }
-.ping { font-size: 12px; color: var(--green); font-variant-numeric: tabular-nums; opacity: .9; }
-#sidecol { position: fixed; top: 82px; right: calc(18px + 248px + 8px); bottom: auto; z-index: 7; display: flex; gap: 6px; pointer-events: auto; }
-#sidecol button.icon { width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 50%; font-size: 17px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); display: grid; place-items: center; color: #fff; }
-/* inline SVG icons (currentColor) — no emoji font dependency: the 🗺 glyph
-   rendered as a blank white box on Windows Chrome, and #tmap was also
-   missing the .icon class, so it showed as a big white square. */
+.ping { font-size: 12px; color: var(--green); font-variant-numeric: tabular-nums; }
+
+.mini-row { display: flex; align-items: flex-start; gap: 12px; }
+#sidecol { display: flex; gap: 8px; pointer-events: auto; align-self: center; }
+#sidecol button.icon { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; font-size: 17px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); display: grid; place-items: center; color: #fff; }
 #sidecol button.icon svg.ic { width: 18px; height: 18px; display: block; }
-/* the icon swap: BOTH svgs live in the button; only one shows. These
-   selectors need two IDs — #sidecol button.icon svg.ic (one ID + two
-   classes) otherwise beats a single-ID rule, so both icons rendered
-   stacked in the button and the on/off state never read. */
 #sidecol #bmute2 .ic-off { display: none; }
 #sidecol #bmute2.muted .ic-off { display: block; }
 #sidecol #bmute2.muted .ic-on { display: none; }
-/* muted = dimmed as well as the X icon, so the off state reads at a glance */
 #bmute2.muted { opacity: .65; }
 #speaking svg.ic { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; }
 #bvoicetoggle.off { opacity: .5; }
@@ -161,15 +171,16 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #bmic.on { background: rgba(111,209,111,.9); color: #08130a; border-color: #b8e6b0; }
 #bmic.speaking { background: rgba(255,197,61,.92); color: #1a1205; border-color: #ffe39a; animation: micpulse 1s ease-in-out infinite alternate; }
 @keyframes micpulse { from { box-shadow: 0 0 0 0 rgba(255,197,61,.5); } to { box-shadow: 0 0 0 6px rgba(255,197,61,0); } }
-/* zone timer pill (reference style: dark pill, ⚠, white mm:ss): centred
-   directly under the minimap on both desktop and phones — right-aligned
-   left it stuck to the far screen edge, reading as misplaced. Desktop:
-   right 119px (= 14 + 105, the minimap's centre) + translateX(50%). */
-#zonepill { position: fixed; top: 338px; left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; z-index: 6; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 6px 12px; max-width: min(300px, calc(100vw - 24px)); border-radius: 16px; background: rgba(10,12,16,.84); border: 1px solid rgba(255,255,255,.16); font-variant-numeric: tabular-nums; pointer-events: none; font-size: 14px; text-align: center; }
-body.locked #c { cursor: none; }
+
+.mzoom { display: flex; flex-direction: column; gap: 8px; align-self: center; pointer-events: auto; }
+.mzoom button { width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 8px; font-size: 16px; line-height: 1; background: var(--glass); border: 1px solid var(--line); color: var(--ink); }
+#mini { width: clamp(140px, 14vw, 210px); height: clamp(140px, 14vw, 210px); border-radius: 50%; overflow: hidden; background: var(--glass); border: 3px solid rgba(255,255,255,.22); box-shadow: 0 10px 30px rgba(0,0,0,.4); pointer-events: auto; flex-shrink: 0; }
+#mini canvas { width: 100%; height: 100%; display: block; }
+
+#zonepill { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding: 6px 12px; width: fit-content; max-width: min(420px, calc(100vw - 32px)); border-radius: 999px; background: rgba(10,12,16,.84); border: 1px solid rgba(255,255,255,.16); font-variant-numeric: tabular-nums; pointer-events: none; font-size: 14px; line-height: 1.4; }
 #zonepill[hidden] { display: none; }
 #zonepill .ztri { color: var(--gold); font-size: 16px; }
-#zonepill b { font-size: 16px; font-weight: 800; color: #fff; }
+#zonepill b { font-size: 15px; font-weight: 800; color: #fff; }
 #zonepill #zdist { font-size: 14px; color: #cfe3ff; }
 #zonepill.out { border-color: rgba(229,57,47,.8); background: rgba(140,20,16,.88); }
 #zonepill.out #zdist { color: #ffd4cf; font-weight: 700; }
@@ -178,57 +189,58 @@ body.locked #c { cursor: none; }
 @keyframes zpulse { from { opacity: 1; } to { opacity: .45; } }
 #speaking { color: var(--gold); font-size: 13px; white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 #speaking b { font-size: 13px; margin: 0; color: var(--gold); }
-#bexit { position: fixed; top: 88px; left: 14px; z-index: 6; min-height: 38px; padding: 0 14px; font-size: 14px; background: var(--glass); border: 1px solid rgba(255,138,122,.45); color: #ff9a8a; backdrop-filter: blur(8px); pointer-events: auto; }
-#leaveconfirm { position: fixed; inset: 0; display: grid; place-items: center; z-index: 8; background: rgba(8,10,14,.55); pointer-events: auto; padding: 16px; }
+
+#leaveconfirm { position: fixed; inset: 0; display: grid; place-items: center; z-index: 30; background: rgba(8,10,14,.55); pointer-events: auto; padding: 16px; }
 #leaveconfirm .panel-g { width: min(360px, 100%); text-align: center; }
 #leaveconfirm b { font-size: 20px; }
-#leaveconfirm p { color: var(--dim); margin: 6px 0 14px; }
-#feed { position: fixed; top: 380px; right: 18px; display: grid; gap: 6px; justify-items: end; max-width: 44vw; }
-#feed div { background: var(--glass); border: 1px solid var(--line); padding: 6px 12px; border-radius: 10px; font-size: 14px; animation: fin .25s ease-out; transition: opacity .45s ease; }
+#leaveconfirm p { color: var(--dim); margin: 8px 0 16px; }
+
+#feed { display: grid; gap: 8px; justify-items: end; max-width: min(380px, 44vw); z-index: 20; }
+#feed div { background: var(--glass); border: 1px solid var(--line); padding: 6px 12px; border-radius: 12px; font-size: 14px; line-height: 1.4; animation: fin .25s ease-out; transition: opacity .45s ease; }
 #feed div.fade { opacity: 0; }
 #feed div.red { border-left: 4px solid var(--red); } #feed div.blue { border-left: 4px solid var(--blue); } #feed div.yel { border-left: 4px solid var(--gold); }
 @keyframes fin { from { opacity: 0; transform: translateX(16px); } }
-#bars { position: fixed; left: 14px; bottom: 14px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); border-radius: 16px; padding: 12px 16px; width: 320px; display: grid; gap: 8px; }
-.bar { display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--dim); }
+
+#bars { background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); border-radius: 12px; padding: 12px 16px; width: min(320px, 84vw); display: grid; gap: 8px; }
+.bar { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--dim); }
 .bar i { display: block; height: 9px; background: rgba(255,255,255,.12); border-radius: 5px; overflow: hidden; }
 .bar em { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #3dbd6f, var(--green)); transition: width .15s; border-radius: 5px; }
 .bar.low em { background: linear-gradient(90deg, #e5392f, #ff6a5b); animation: lowblink .55s ease-in-out infinite alternate; }
 .bar.low .bnum { color: #ff7a6b; }
 @keyframes lowblink { from { opacity: 1; } to { opacity: .4; } }
-.bnum { font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; min-width: 56px; text-align: right; }
+.bnum { font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; min-width: 58px; text-align: right; }
 .bar.st em { background: linear-gradient(90deg, #f0a92a, var(--gold)); }
 .hb { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.heart { color: var(--red2); font-size: 22px; line-height: 1; display: inline-block; transition: transform .1s; }
-#stance { font-size: 14px; color: var(--dim); }
-#mini { position: fixed; right: 18px; top: 82px; bottom: auto; width: 248px; height: 248px; border-radius: 50%; overflow: hidden; background: var(--glass); border: 3px solid rgba(255,255,255,.22); box-shadow: 0 10px 30px rgba(0,0,0,.4); pointer-events: auto; }
-#mini canvas { width: 100%; height: 100%; display: block; }
-.mzoom { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; z-index: 2; }
-.mzoom button { width: 26px; height: 22px; min-height: 0; padding: 0; border-radius: 6px; font-size: 15px; line-height: 1; background: rgba(13,16,22,.82); border: 1px solid var(--line); color: var(--ink); }
-#crosshair { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 20px; height: 20px; pointer-events: none; z-index: 6; }
+.heart { color: var(--red2); font-size: 20px; line-height: 1; display: inline-block; transition: transform .1s; }
+.stance-chip { display: inline-flex; align-items: center; gap: 8px; width: fit-content; padding: 4px 10px; border-radius: 8px; background: rgba(255,255,255,.09); border: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+body.locked #c { cursor: none; }
+
+#crosshair { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 20px; height: 20px; pointer-events: none; z-index: 12; }
 #crosshair::before, #crosshair::after { content: ''; position: absolute; background: #fff; box-shadow: 0 0 2px #000, 0 0 4px rgba(0,0,0,.9); border-radius: 2px; }
 #crosshair::before { left: 9px; top: 2px; width: 2px; height: 16px; }
 #crosshair::after { top: 9px; left: 2px; height: 2px; width: 16px; }
-#catchprompt { position: fixed; left: 50%; top: 56%; transform: translateX(-50%); z-index: 7; background: rgba(229,57,47,.94); border-color: rgba(255,200,190,.6); color: #fff; font-weight: 800; font-size: 15px; }
-#crouchhint { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 7; background: rgba(190,34,26,.9); border-color: rgba(255,140,120,.5); color: #fff; font-weight: 700; font-size: 14px; }
+#catchprompt { position: fixed; left: 50%; top: 56%; transform: translateX(-50%); z-index: 12; background: rgba(229,57,47,.94); border-color: rgba(255,200,190,.6); color: #fff; font-weight: 800; font-size: 15px; border-radius: 999px; }
+#crouchhint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 12; background: rgba(190,34,26,.9); border-color: rgba(255,140,120,.5); color: #fff; font-weight: 700; font-size: 14px; border-radius: 999px; }
 #vignette { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(200, 0, 0, .75) 100%); transition: opacity .35s ease-out; }
 #catchflash { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(255,255,255,.9) 0%, rgba(255,80,60,.45) 55%, rgba(255,60,40,.25) 100%); }
 #outside { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 40%, rgba(30, 90, 255, .55) 100%); transition: opacity .4s; }
-#center { position: fixed; top: 30%; left: 50%; transform: translate(-50%, -50%); text-align: center; font-size: 40px; font-weight: 800; text-shadow: 0 3px 16px rgba(0,0,0,.7); max-width: 90vw; line-height: 1.1; }
+#center { position: fixed; top: 32%; left: 50%; transform: translate(-50%, -50%); text-align: center; font-size: 38px; font-weight: 800; text-shadow: 0 3px 16px rgba(0,0,0,.7); max-width: 90vw; line-height: 1.15; z-index: 20; }
 #center small { display: block; font-size: 18px; font-weight: 600; margin-top: 4px; }
-#blind { position: fixed; inset: 0; background: radial-gradient(ellipse at center, #1a0606, #050608 70%); display: grid; place-items: center; text-align: center; pointer-events: none; }
+#blind { position: fixed; inset: 0; background: radial-gradient(ellipse at center, #1a0606, #050608 70%); display: grid; place-items: center; text-align: center; pointer-events: none; z-index: 15; }
 #blind b { font-size: 46px; color: var(--red2); font-weight: 800; } #blind p { color: var(--dim); margin: 4px 0; } #blind strong { font-size: 76px; font-weight: 800; font-variant-numeric: tabular-nums; }
-#loading { bottom: 240px; right: 14px; font-size: 14px; }
-#dbg { position: fixed; left: 14px; top: 132px; z-index: 9; font-family: var(--mono); font-size: 12px; padding: 4px 10px; opacity: .9; }
+#loading { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); font-size: 14px; z-index: 20; }
+#spec { position: fixed; bottom: 96px; left: 50%; transform: translateX(-50%); font-size: 14px; z-index: 20; }
+#dbg { position: fixed; left: 16px; top: 144px; z-index: 20; font-family: var(--mono); font-size: 12px; padding: 4px 10px; opacity: .9; }
 #tcatch { background: rgba(229,57,47,.88); border-color: rgba(255,190,180,.65); color: #fff; }
-#lockhint { position: fixed; left: 50%; top: 76%; transform: translate(-50%, -50%); pointer-events: auto; display: grid; gap: 2px; padding: 9px 18px; min-height: 0; background: var(--glass); color: #fff; border: 1px solid rgba(255,197,61,.5); border-radius: 14px; text-align: center; backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+#lockhint { position: fixed; left: 50%; top: 76%; transform: translate(-50%, -50%); pointer-events: auto; display: grid; gap: 4px; padding: 12px 20px; min-height: 0; background: var(--glass); color: #fff; border: 1px solid rgba(255,197,61,.5); border-radius: 12px; text-align: center; backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0,0,0,.4); z-index: 25; }
 #lockhint b { font-size: 16px; color: var(--gold); } #lockhint span { font-size: 13px; color: #c9ced6; font-weight: 500; }
-#bigmap { position: fixed; inset: 0; z-index: 15; background: #e9e5dc; }
+#bigmap { position: fixed; inset: 0; z-index: 30; background: #e9e5dc; }
 #bigmap canvas { width: 100%; height: 100%; display: block; }
-.maptip { top: 14px; left: 14px; font-size: 14px; }
-.mapwarn { top: 14px; left: 50%; transform: translateX(-50%); font-size: 14px; background: rgba(190,34,26,.92); border-color: rgba(255,140,120,.55); color: #fff; font-weight: 700; }
-.maplegend { bottom: 14px; right: 14px; display: flex; gap: 12px; font-size: 14px; }
-.mapnorth { top: 56px; left: 14px; font-size: 14px; font-weight: 800; color: var(--gold); }
-.mapscale { bottom: 14px; left: 14px; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.maptip { position: fixed; top: 16px; left: 16px; font-size: 14px; }
+.mapwarn { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); font-size: 14px; background: rgba(190,34,26,.92); border-color: rgba(255,140,120,.55); color: #fff; font-weight: 700; }
+.maplegend { position: fixed; bottom: 16px; right: 16px; display: flex; gap: 12px; font-size: 14px; }
+.mapnorth { position: fixed; top: 60px; left: 16px; font-size: 14px; font-weight: 800; color: var(--gold); }
+.mapscale { position: fixed; bottom: 16px; left: 16px; display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .mapscale .sline { display: inline-block; width: 64px; height: 4px; border-bottom: 2px solid #fff; border-left: 2px solid #fff; border-right: 2px solid #fff; }
 
 /* results */
@@ -327,98 +339,42 @@ tr.me td { font-weight: 700; color: var(--gold); }
    row left of the minimap (PUBG-style); the zone timer pill
    sits directly under the minimap. */
 @media (pointer: coarse) {
+  #hud { padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); gap: 4px; }
   #hud .pill, #clock, #bars, #mini { backdrop-filter: none; }
-  /* One row, never wrapped, in landscape: role · clock · teams (counts
-     only). The row can no longer spill a wide second row onto the minimap
-     — that was the overlap in the user's screenshots. Long Bangla strings
-     ellipse instead of pushing the row wider (real widths measured with
-     Noto Sans Bengali: the role's area line is the widest at ~204px). */
-  #topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 6; display: flex; align-items: flex-start; flex-wrap: nowrap; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left)); pointer-events: none; }
-  #topbar > .pill, #topbar > #clock { position: static; transform: none; }
-  #role { font-size: 15px; padding: 5px 11px; border-radius: 12px; flex: 0 0 auto; max-width: 46vw; overflow: hidden; }
-  #role small { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #clock { min-width: 0; padding: 4px 14px 6px; border-radius: 12px; flex: 1 1 140px; overflow: hidden; }
-  #clock b { font-size: 22px; } #clock span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #clock .prog { margin: 3px 0; }
-  /* teams pill, counts only (শিকারি N · লুকানো N): the mic / speaker /
-     sound / music controls moved to the side icon column, so the pill is
-     ~145px wide and can never reach the minimap. The "/ N সর্বোচ্চ" cap is
-     hidden on phones (it is shown in the lobby and in catch messages). The
-     z-index on #topbar also lifts the pill above the drag-to-look layer,
-     which used to swallow taps. */
-  #teams { bottom: auto; flex-direction: row; gap: 6px; font-size: 11px; padding: 4px 8px; margin-left: auto; flex: 0 0 auto; max-width: 46vw; overflow: hidden; }
-  #teams b { font-size: 15px; }
-  #teams #cap { display: none; }
-  #speaking { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
-  #mini { top: calc(58px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); bottom: auto; width: 96px; height: 96px; border-width: 2px; }
-  #bars { top: calc(106px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); bottom: auto; width: 168px; padding: 7px 10px; gap: 5px; border-radius: 12px; }
-  .bar { grid-template-columns: 28px 1fr; font-size: 11px; } .bar i { height: 7px; }
-  .hb { font-size: 12px; } .heart { font-size: 17px; }
-  #stance { display: none; }
-  /* feed: right-aligned above the action cluster (bottom 100 clears the
-     64px cluster + 14px offset by 22px), capped at 80px so it never climbs
-     into the volume pop-up or the spectator pill. */
-  #feed { top: auto; bottom: calc(100px + env(safe-area-inset-bottom)); right: calc(8px + env(safe-area-inset-right)); transform: none; justify-items: end; max-width: 300px; max-height: 72px; overflow: hidden; }
-  #feed div { font-size: 12px; padding: 4px 10px; }
-  #center { font-size: 28px; top: 34%; } #center small { font-size: 15px; }
-  #blind b { font-size: 34px; } #blind strong { font-size: 56px; }
-  /* spectator pill: under the status bars on the LEFT on phones (top 184
-     clears the bars, which end ~176, by 8px) — it used to sit top-right
-     under the zone pill, where a full feed could cross it while spectating. */
-  #spec { bottom: auto; left: calc(8px + env(safe-area-inset-left)); right: auto; top: calc(184px + env(safe-area-inset-top)); transform: none; font-size: 12px; }
-  /* loading pill: bottom-centre, clear of the action cluster and the feed. */
-  #loading { bottom: 190px; right: auto; left: 50%; transform: translateX(-50%); }
-  /* zone timer pill: centred under the minimap (top 58 + 96 tall) —
-     right 56px is the minimap's centre (8 + 48) + translateX(50%).
-     Compact type and tight padding so the ~100px pill fits centred under
-     the 96px minimap without clipping the screen edge. */
-  #zonepill { top: calc(162px + env(safe-area-inset-top)); left: auto; right: calc(56px + env(safe-area-inset-right)); transform: translateX(50%); padding: 5px 8px; gap: 5px; }
-  #zonepill b { font-size: 16px; } #zonepill #zdist { font-size: 13px; } #zonepill .ztri { font-size: 15px; }
-  /* side icon column: one horizontal row of small icons left of the
-     minimap, just below the top bar (top 94 clears the ~77px clock panel
-     by 9px). The row ends 8px left of the minimap, so it touches neither
-     the minimap nor the clock. */
-  #sidecol { top: calc(94px + env(safe-area-inset-top)); right: calc(112px + env(safe-area-inset-right)); bottom: auto; left: auto; }
-  #sidecol button.icon { width: 32px; height: 32px; font-size: 16px; }
-  /* exit: below the one-row top bar, clear of the status bars (top 105px). */
-  #bexit { top: calc(66px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); min-height: 32px; }
+  #role { font-size: 14px; padding: 6px 10px; max-width: 44vw; }
+  #role small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #bexit { min-height: 36px; padding: 4px 10px; font-size: 13px; }
+  #clock { min-width: 0; padding: 4px 12px; }
+  #clock b { font-size: 20px; } #clock span { font-size: 12px; }
+  #teams { gap: 8px; font-size: 12px; padding: 4px 10px; }
+  #teams b { font-size: 16px; } #teams #cap { display: none; }
+  #mini { width: 96px; height: 96px; border-width: 2px; }
+  #sidecol { gap: 4px; }
+  #sidecol button.icon { width: 34px; height: 34px; min-height: 34px; }
+  .mzoom button { width: 28px; height: 28px; min-height: 28px; }
+  #zonepill { font-size: 12px; padding: 4px 10px; max-width: min(260px, 50vw); }
+  #zonepill b { font-size: 13px; } #zonepill #zdist { font-size: 12px; }
+  #feed { max-width: 240px; max-height: 96px; overflow: hidden; }
+  #feed div { font-size: 12px; padding: 4px 8px; }
+  .hud-bl { align-self: start; }
+  #bars { width: 180px; padding: 6px 10px; gap: 4px; }
+  .bar { grid-template-columns: 26px 1fr auto; font-size: 12px; } .bar i { height: 7px; }
+  .bnum { font-size: 11px; min-width: 44px; }
+  .stance-chip { display: none; }
   #lockhint { display: none !important; }
   .screen { touch-action: pan-y; }
-  .thint { font-size: 11px; bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .thint { font-size: 12px; bottom: calc(8px + env(safe-area-inset-bottom)); }
 }
 @media (pointer: coarse) and (max-height: 430px) {
-  .lob { padding-top: 14px; gap: 10px; }
-  .brand h1 { font-size: 52px; } .brand .tag { display: none; }
+  .compass { display: none; }
+  .lob { padding-top: 12px; gap: 8px; }
+  .brand h1 { font-size: 48px; } .brand .tag { display: none; }
 }
-
 @media (pointer: coarse) and (max-width: 500px) {
-  /* portrait phones: the top bar wraps to two rows (role + clock, then the
-     teams pill), so the minimap and status bars sit below it; the
-     bottom hint is hidden here because it would sit under the action
-     cluster. The joystick ring stays left of the 3-button cluster row. */
-  #topbar { flex-wrap: wrap; }
   #tjoy { left: 94px; }
-  /* zone timer pill: centred under the minimap (top 155 + 116 tall) —
-     right 66px is the minimap's centre (8 + 58) + translateX(50%). */
-  #zonepill { top: calc(279px + env(safe-area-inset-top)); right: calc(66px + env(safe-area-inset-right)); transform: translateX(50%); }
-  /* side icon row: below the zone pill, right-aligned under the minimap —
-     there is no room left of the minimap in portrait (bars on the left,
-     minimap on the right). */
-  #sidecol { top: calc(321px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); }
-  /* exit: below the two-row top bar, clear of the status bars (top 155px). */
-  #bexit { top: calc(110px + env(safe-area-inset-top)); }
-  #mini { top: calc(155px + env(safe-area-inset-top)); width: 116px; height: 116px; }
-  #bars { top: calc(155px + env(safe-area-inset-top)); }
-  /* spectator pill: capped at 200px with ellipsis so it can never reach
-     the zone pill on the right (which starts around x=219). */
-  #spec { left: calc(8px + env(safe-area-inset-left)); top: calc(256px + env(safe-area-inset-top)); transform: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #center { top: 44%; }
-  /* feed: centred again in portrait (it is right-aligned in landscape). */
-  #feed { bottom: 244px; right: 50%; transform: translateX(50%); justify-items: center; max-width: 70vw; max-height: 132px; }
-  #loading { bottom: 196px; }
-  .thint { display: none; }
-  /* action cluster: three smaller buttons in a row, clear of the joystick. */
   .tbtns button { width: 56px; height: 56px; font-size: 13px; }
   #tjump { width: 64px; height: 64px; }
+  .thint { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) { #feed div { animation: none; } #vignette, #outside { transition: none; } #bmic.speaking, #zonepill.shrinking .ztri { animation: none; } }

@@ -1276,7 +1276,7 @@ world.scene.onBeforeRenderObservable.add(() => {
       setTxt($('hbtxt'), `শিকারি খুব কাছে! · হৃদস্পন্দন ${Math.round(58 + 112 * hb)}`);
       if (now - (G.warnAt || 0) > 5000) { G.warnAt = now; center('শিকারি খুব কাছে!', 'লুকিয়ে থাকুন · দৌড়াবেন না', 1800); vibrate([60, 80, 60]); }
     }
-    setTxt($('stance'), !G.alive ? '' : ctl.crouch ? 'বসে আছেন (C)' : ctl.sprinting ? 'Sprint' : ctl.walk ? 'হাঁটার মোড (V)' : 'দৌড়ের মোড (V)');
+    setTxt($('stance'), !G.alive ? '' : ctl.crouch ? 'C · বসা' : ctl.sprinting ? 'Shift · Sprint' : ctl.walk ? 'V · হাঁটা' : 'V · দৌড়');
     // outside zone cue
     if (out && now - G.outsideCueAt > 1000) { G.outsideCueAt = now; sound.cue('hurt'); center('জোনের বাইরে!', `প্রতি সেকেন্ডে −${s.dps} HP · নীল দেয়ালের ভেতরে যান`, 1100); }
   }
