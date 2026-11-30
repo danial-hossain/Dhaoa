@@ -373,6 +373,11 @@ export class CharacterLib {
       // the animation never overwrites the scale (same mechanism as the
       // face shape above).
       for (const leg of [bones.lUp, bones.rUp]) if (leg) { leg.scaling.x *= 0.7; leg.scaling.z *= 0.7; }
+      if (look.g === 1) {
+        // Michelle's calves are baggy cargo pants; slim the shins further and restore foot width
+        for (const shin of [bones.lLeg, bones.rLeg]) if (shin) { shin.scaling.x *= 0.52; shin.scaling.z *= 0.52; }
+        for (const foot of [bones.lFoot, bones.rFoot]) if (foot) { foot.scaling.x /= 0.52; foot.scaling.z /= 0.52; }
+      }
       // The Head bone the skinning uses is a different object from the
       // TransformNode above — Skeleton.prepare() copies the node's scale
       // into the bone, but only when it runs (once per frame in the game).

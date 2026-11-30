@@ -448,10 +448,10 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       // forearm keeps the average (its dark wrist bands would overshoot
       // per-vertex).
       let cr = c.r, cg = c.g, cb = c.b;
-      const cl = 300;
+      const cl = reg === 'head' ? (isSocket ? 300 : 6) : 2.2;
       if (raw) { cr = cg = cb = 1; }
       else if (hasTexel) {
-        const fl = SRGB2LIN(floor);
+        const fl = SRGB2LIN(reg === 'head' ? floor : Math.max(floor, 0.30));
         let a = null;
         if (isSocket && sockN) a = [sockR / sockN, sockG / sockN, sockB / sockN];
         else if (c === colors.head && reg !== 'head' && reg !== 'thigh' && reg !== 'shin' && skinAvg[reg] && skinAvg[reg][3]) { const s = skinAvg[reg]; a = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; }
