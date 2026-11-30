@@ -374,7 +374,7 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
           // SOCKET AVERAGE texel (see the pre-pass), not the per-vertex
           // texel — one uniform vertex colour across the socket, no
           // interpolation overshoot possible.
-          const exn = (ax - eyeCX) / 0.016, eyn = (dy - eyeCY) / 0.012;
+          const exn = (ax - eyeCX) / 0.012, eyn = (dy - eyeCY) / 0.008; // (goggle fix) smaller socket: a thin liner ring, not a dark goggle
           const inSocket = (exn * exn + eyn * eyn) < 1 && dz > 0;
           // Striped hair framing the face (round 4): the fringe / side
           // strands are orange- and green-striped in the texture and the
@@ -713,8 +713,8 @@ export function buildEyes(scene, frame, eyes) {
     // (round 6c) 0.040 — big enough to cover the baked eye disc and the
     // kaleidoscope streaks inside it; the paint underneath is only a dark
     // backdrop now, the mesh IS the eye. The iris is ~1/3 of the white.
-    sphere(scene, frame, 0.040, V(e.x, e.y, e.z - 0.004), V(1, 1, 0.45), white, { seg: 20, spec: 0.08, part: 'eye' });
-    sphere(scene, frame, 0.012, V(e.x, e.y, e.z + 0.001), V(1, 1, 0.5), dark, { seg: 14, spec: 0.08, part: 'iris' });
+    sphere(scene, frame, 0.026, V(e.x, e.y, e.z - 0.002), V(1, 1, 0.45), white, { seg: 20, spec: 0.08, part: 'eye' });
+    sphere(scene, frame, 0.015, V(e.x, e.y, e.z + 0.001), V(1, 1, 0.5), dark, { seg: 14, spec: 0.08, part: 'iris' });
     n += 2;
   }
   return n;
