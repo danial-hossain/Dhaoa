@@ -10,7 +10,7 @@
 // server assigns one of the 21 roster entries at random at the start of
 // every match.
 import {
-  LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
+  LoadAssetContainerAsync, AnimatorAvatar, AnimationGroup, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
 import { slimLegs, paintBody, paintVariant, buildHead, buildEyes, measureEyeCentres, buildHips, buildTorso, buildShorts, recolorAccessories, BoneFollower, measureHead, TEXAVG } from './look.js';
@@ -327,10 +327,21 @@ export class CharacterLib {
     const anims = {};
     for (const [k, g] of Object.entries(own)) { g.loopAnimation = true; g.weight = 0; g.play(true); anims[k] = g; }
     const retargeted = [];
+    const nodeMap = new Map();
+    for (const n of body.getChildTransformNodes(false)) nodeMap.set(n.name, n);
     for (const [k, g] of Object.entries(this.srcGroups)) {
       if (!g || anims[k] || def.own || k === 'crouch') continue;
       if (opts.preview && k !== 'idle') continue;
-      const a = avatar.retargetAnimationGroup(g, { animationGroupName: `${k}_${name}`, fixRootPosition: false, fixGroundReference: false });
+      let a = isPuci ? null : avatar.retargetAnimationGroup(g, { animationGroupName: `${k}_${name}`, fixRootPosition: false, fixGroundReference: false });
+      if (!a || !a.targetedAnimations.length) {
+        if (a) a.dispose();
+        a = new AnimationGroup(`${k}_${name}`, this.scene);
+        for (const ta of g.targetedAnimations) {
+          if (ta.animation.targetProperty !== 'rotationQuaternion') continue;
+          const tgt = ta.target?.name && nodeMap.get(ta.target.name);
+          if (tgt) a.addTargetedAnimation(ta.animation.clone(), tgt);
+        }
+      }
       // strip the identity scaling keys BEFORE play (see stripScaleKeys):
       // a playing group has already built its animatables, so stripping
       // after play would leave the scale keys running.

@@ -126,16 +126,32 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       }
       continue;
     }
-    if (mn === 'eyebrow001' || mn === 'eyelashes02' || mn === 'high-poly' || mn === 'teeth_shape03' || mn === 'tongue01') {
+    if (mn === 'eyebrow001' || mn === 'eyelashes02' || mn === 'teeth_shape03' || mn === 'tongue01') {
       if (m.material?.albedoColor !== undefined) {
         if (mn === 'eyebrow001') m.material.albedoColor = (colors.brow || colors.hair || new Color3(0.2, 0.12, 0.08)).clone();
         else if (mn === 'eyelashes02') m.material.albedoColor = new Color3(0.08, 0.06, 0.05);
-        else if (mn === 'high-poly') { m.material.albedoColor = new Color3(0.92, 0.92, 0.90); m.material.roughness = 0.25; }
         else if (mn === 'teeth_shape03') m.material.albedoColor = new Color3(0.92, 0.90, 0.85);
         else if (mn === 'tongue01') m.material.albedoColor = new Color3(0.72, 0.42, 0.40);
         m.material.metallic = 0;
         m.useVertexColors = false;
       }
+      continue;
+    }
+    if (mn === 'high-poly') {
+      m.makeGeometryUnique();
+      const epos = m.getVerticesData(VertexBuffer.PositionKind);
+      const en = m.getTotalVertices();
+      if (epos && en) {
+        const ecols = new Float32Array(en * 4);
+        for (let i = 0; i < en; i++) {
+          const isIris = epos[i * 3 + 2] > 1.145;
+          const r = isIris ? 0.10 : 0.94, g = isIris ? 0.07 : 0.94, b = isIris ? 0.05 : 0.92;
+          ecols[i * 4] = r; ecols[i * 4 + 1] = g; ecols[i * 4 + 2] = b; ecols[i * 4 + 3] = 1;
+        }
+        m.setVerticesData(VertexBuffer.ColorKind, ecols, false, 4);
+        m.useVertexColors = true;
+      }
+      if (m.material?.albedoColor !== undefined) { m.material.albedoColor = Color3.White(); m.material.metallic = 0; m.material.roughness = 0.25; }
       continue;
     }
     m.makeGeometryUnique();
@@ -365,13 +381,13 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       for (let j = 0; j < 4; j++) if (w[i * 4 + j] > bw) { bw = w[i * 4 + j]; best = idx[i * 4 + j]; }
       const reg = names[best];
       let c = colors[reg] || colors.torso;
-      // vest / bra: the midriff below the split is bare skin, not cloth; for Puci bra, also leave upper chest + V-neck bare with thin straps
+      // vest / bra: the midriff below the split is bare skin, not cloth; for Puci bra, sit on the bust (0.24..0.58) with V-neck + thin straps
       if (colors.bra && reg === 'torso' && pos && tMax > tMin) {
         const yn = (pos[i * 3 + 1] - tMin) / (tMax - tMin);
         const ax = Math.abs(pos[i * 3]), pz = pos[i * 3 + 2];
-        const onStrap = yn > 0.80 && ax > 0.60 && ax < 1.05;
-        const inV = yn > 0.64 && ax < 0.28 && pz > 0.2;
-        if (yn < 0.52 || (yn > 0.80 && !onStrap) || inV) c = colors.head;
+        const onStrap = yn > 0.58 && ax > 0.65 && ax < 1.05;
+        const inV = yn > 0.44 && ax < 0.24 && pz > 0.2;
+        if (yn < 0.24 || (yn > 0.58 && !onStrap) || inV) c = colors.head;
       } else if (colors.vest && reg === 'torso' && pos && pos[i * 3 + 1] < torsoSplitY) c = colors.head;
       // shorts: the lower thigh below the split is bare skin
       if (colors.shorts && reg === 'thigh' && pos && pos[i * 3 + 1] < thighSplitY) c = colors.head;
