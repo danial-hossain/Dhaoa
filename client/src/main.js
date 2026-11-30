@@ -590,7 +590,33 @@ const syncJoinBtn = () => {
 $('code').addEventListener('input', syncJoinBtn);
 syncJoinBtn();
 
-// Settings modal + online badge + city loading progress
+// Battery saver FPS cap toggle (30 fps vs 60 fps)
+function updateFpsUI() {
+  const b = $('bfps'); if (!b) return;
+  b.textContent = world.maxFps === 30 ? '৩০ fps (ব্যাটারি সেভার)' : '৬০ fps (স্মুথ)';
+}
+if ($('bfps')) {
+  const savedFps = store.get('dhaoa.fps');
+  if (savedFps === '60') world.maxFps = TOUCH ? 60 : 0;
+  else if (savedFps === '30') world.maxFps = 30;
+  updateFpsUI();
+  $('bfps').onclick = () => {
+    world.maxFps = world.maxFps === 30 ? (TOUCH ? 60 : 0) : 30;
+    store.set('dhaoa.fps', world.maxFps === 30 ? '30' : '60');
+    updateFpsUI();
+  };
+}
+let thermalWarned = false;
+setInterval(() => {
+  if (thermalWarned || !G.match) return;
+  if (world.quality === 'ultralow' && world.engine.getFps() < 20) {
+    world.lowFpsStreak = (world.lowFpsStreak || 0) + 1;
+    if (world.lowFpsStreak >= 5) {
+      thermalWarned = true;
+      toast('ফোন গরম হলে গ্রাফিক্স "অতি হালকা" রাখুন ও ৩০ fps ব্যবহার করুন');
+    }
+  } else world.lowFpsStreak = 0;
+}, 2000);
 if ($('bsettings')) $('bsettings').onclick = () => { $('settingsmodal').hidden = false; };
 if ($('bsettingsclose')) $('bsettingsclose').onclick = () => { $('settingsmodal').hidden = true; };
 if ($('settingsmodal')) $('settingsmodal').addEventListener('click', e => { if (e.target === $('settingsmodal')) $('settingsmodal').hidden = true; });
@@ -1252,7 +1278,16 @@ world.scene.onBeforeRenderObservable.add(() => {
     if (out && now - G.outsideCueAt > 1000) { G.outsideCueAt = now; sound.cue('hurt'); center('জোনের বাইরে!', `প্রতি সেকেন্ডে −${s.dps} HP · নীল দেয়ালের ভেতরে যান`, 1100); }
   }
   if (tick % 3 === 0) updateCompass();
-  if (tick % 6 === 0) { drawMini(); updateLockHint(); if (tc) tc.sync(G.alive && G.role === 'hunter'); }
+  if (tick % 6 === 0) {
+    const moved = Math.hypot(ctl.x - (G.miniX ?? -999), ctl.z - (G.miniZ ?? -999));
+    const turned = Math.abs(ctl.yaw - (G.miniYaw ?? -999));
+    if (moved > 1.5 || turned > 0.08 || tick % 60 === 0) {
+      G.miniX = ctl.x; G.miniZ = ctl.z; G.miniYaw = ctl.yaw;
+      drawMini();
+    }
+    updateLockHint();
+    if (tc) tc.sync(G.alive && G.role === 'hunter');
+  }
   if (SHOW_DBG && tick % 15 === 0 && $('dbg')) {
     const st = world.getStats(), cp = world.camera.position, cr = world.camera.rotation;
     const camD = Math.hypot(cp.x - ctl.x, cp.y - ctl.y, cp.z - ctl.z);
@@ -1260,7 +1295,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     const vis = G.me ? G.me.root.isEnabled() : false;
     const locked = document.pointerLockElement === $('c') ? 'Y' : 'N';
     $('dbg').hidden = false;
-    setTxt($('dbg'), `FPS:${st.fps} DC:${st.draws} Q:${st.q} LOCK:${locked} D:${camD.toFixed(1)}m VIS:${vis ? 'Y' : 'N'} | CAM:(${cp.x.toFixed(1)},${cp.y.toFixed(1)},${cp.z.toFixed(1)}) R:(${cr.x.toFixed(2)},${cr.y.toFixed(2)},${cr.z.toFixed(2)}) ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')}`);
+    setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) DC:${st.draws} TRI:${st.tris} MEM:${st.geos}G/${st.texs}T PR:${st.pr} Q:${st.q} LOCK:${locked} D:${camD.toFixed(1)}m VIS:${vis ? 'Y' : 'N'} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')} AV:${G.avatars.size}`);
   }
   // voice proximity (~4x/s): connect to nearby humans, drop far ones, set
   // every peer's gain from distance. Bots never get voice (no mic).

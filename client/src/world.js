@@ -162,8 +162,9 @@ export class World {
   constructor(canvas, overview) {
     this.ov = overview;
     this.C = overview.chunk; this.P = overview.pack;
-    this.engine = new Engine(canvas, true, { stencil: false, antialias: true }, true);
-    this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 1.5));
+    const mobile = matchMedia('(hover:none)').matches || matchMedia('(pointer: coarse)').matches;
+    this.engine = new Engine(canvas, !mobile, { stencil: false, antialias: !mobile, powerPreference: mobile ? 'default' : 'high-performance' }, true);
+    this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5));
     const scene = this.scene = new Scene(this.engine);
     scene.clearColor = new Color4(FOG.r, FOG.g, FOG.b, 1);
     scene.fogMode = Scene.FOGMODE_LINEAR; scene.fogColor = FOG; scene.fogStart = 160; scene.fogEnd = 620;
@@ -198,8 +199,16 @@ export class World {
     });
     this.quality = null; this.pipes = [];
     this.fps = []; this.autoQ = false; this.fpsEarlyDone = false;
-    this.lastStepUp = 0;
-    const loop = () => { scene.render(); this.#watchFps(); };
+    this.lastStepUp = 0; this.lowFpsStreak = 0; this.onThermal = null;
+    this.maxFps = mobile ? 30 : 0; // mobile defaults to 30 fps battery saver
+    let lastDraw = 0;
+    const loop = () => {
+      const now = performance.now();
+      if (this.maxFps > 0 && now - lastDraw < (1000 / this.maxFps) - 2) return;
+      lastDraw = now;
+      scene.render();
+      this.#watchFps();
+    };
     this.engine.runRenderLoop(loop);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.engine.stopRenderLoop();
@@ -213,10 +222,14 @@ export class World {
     const am = s.getActiveMeshes();
     let tris = 0;
     for (let i = 0; i < am.length; i++) tris += ((am.data[i].getTotalIndices() / 3) | 0);
+    const fps = Math.round(this.engine.getFps());
     return {
-      fps: Math.round(this.engine.getFps()),
+      fps,
+      ms: fps > 0 ? +(1000 / fps).toFixed(1) : 0,
       draws: am.length,
       tris,
+      geos: s.geometries.length,
+      texs: s.textures.length,
       pr: +(1 / this.engine.getHardwareScalingLevel()).toFixed(2),
       q: this.quality || 'auto',
     };
