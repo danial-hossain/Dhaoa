@@ -171,20 +171,20 @@
       <span id="ping" class="ping"></span>
       <span id="speaking" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg> <b id="speaknames"></b></span>
     </div>
+    <div id="sidecol">
+      <button id="tmap" class="icon" type="button" aria-label="ম্যাপ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14"/><path d="M15 6v14"/></svg></button>
+      <button id="bmic" class="icon" type="button" aria-label="মাইক বন্ধ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></button>
+      <button id="bmute2" class="icon" type="button" aria-label="সাউন্ড চালু — বন্ধ করতে ট্যাপ করুন"><svg class="ic ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>
+      <button id="tfull" class="icon" type="button" aria-label="ফুলস্ক্রিন" hidden>⛶</button>
+    </div>
     <div class="mini-row">
-      <div id="sidecol">
-        <button id="tmap" class="icon" type="button" aria-label="ম্যাপ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14"/><path d="M15 6v14"/></svg></button>
-        <button id="bmic" class="icon" type="button" aria-label="মাইক বন্ধ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></button>
-        <button id="bmute2" class="icon" type="button" aria-label="সাউন্ড চালু — বন্ধ করতে ট্যাপ করুন"><svg class="ic ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>
-        <button id="tfull" class="icon" type="button" aria-label="ফুলস্ক্রিন" hidden>⛶</button>
-      </div>
       <div class="mzoom">
         <button id="mzin" type="button" aria-label="মিনিম্যাপ জুম ইন">+</button>
         <button id="mzout" type="button" aria-label="মিনিম্যাপ জুম আউট">−</button>
       </div>
       <div id="mini"><canvas id="mc" width="360" height="360"></canvas></div>
     </div>
-    <div id="zonepill" class="pill" hidden><span class="ztri">⚠</span><b id="ztime">00:00</b><span id="zdist">· জোনের ভেতরে আছেন ✓</span></div>
+    <div id="zonepill" class="pill" hidden><span class="ztri">⚠</span><b id="ztime">00:00</b><span id="zdist">জোনের ভেতরে আছেন ✓</span></div>
     <div id="feed"></div>
   </div>
 

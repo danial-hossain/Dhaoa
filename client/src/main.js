@@ -1113,7 +1113,7 @@ function updateZonePill(s) {
   const d = Math.max(0, Math.hypot(ctl.x - tgt.x, ctl.z - tgt.z) - tgt.r);
   const out = Math.hypot(ctl.x - s.zone.x, ctl.z - s.zone.z) > s.zone.r;
   setTxt($('ztime'), t == null ? 'শেষ জোন' : (mode === 'shrinking' ? `জোন ছোট হচ্ছে: ${mmss(t)}` : `জোন ছোট হবে: ${mmss(t)}`));
-  setTxt($('zdist'), out ? `· জোনের বাইরে! ${Math.round(d)} মি · ক্ষতি হচ্ছে` : '· জোনের ভেতরে আছেন ✓');
+  setTxt($('zdist'), out ? `জোনের বাইরে! ${Math.round(d)} মি · ক্ষতি হচ্ছে` : 'জোনের ভেতরে আছেন ✓');
   pill.classList.toggle('shrinking', mode === 'shrinking');
   pill.classList.toggle('out', out);
   pill.classList.toggle('final', mode === 'final');
@@ -1229,9 +1229,8 @@ world.scene.onBeforeRenderObservable.add(() => {
     setTxt($('phase'), phase ? `${PHASE(phase.key, phase.n, phase.final)} · ${mmss(pl)}` : '');
     setW($('pbar'), phase ? Math.max(0, Math.min(100, (1 - pl / phase.dur) * 100)) : 0);
     const zi = $('zinfo');
-    if (s.next && !s.next.sh) { setTxt(zi, `পরের জোন ঘোষণা হয়েছে · ${mmss(pl)} পর ছোট হবে`); setCls(zi, 'warn'); }
-    else if (s.next && s.next.sh) { setTxt(zi, `জোন ছোট হচ্ছে · ব্যাস ${Math.round(s.zone.r * 2)} মি → ${Math.round(s.next.r * 2)} মি`); setCls(zi, 'warn'); }
-    else { setTxt(zi, `নিরাপদ জোন · ব্যাস ${Math.round(s.zone.r * 2)} মি`); setCls(zi, ''); }
+    if (s.next && s.next.sh) { setTxt(zi, `ব্যাস ${Math.round(s.zone.r * 2)} মি → ${Math.round(s.next.r * 2)} মি`); setCls(zi, 'warn'); }
+    else { setTxt(zi, `ব্যাস ${Math.round(s.zone.r * 2)} মি`); setCls(zi, ''); }
     updateZonePill(s);
     setTxt($('nh'), s.hc); setTxt($('cap'), `/ ${s.cap}`); setTxt($('nd'), s.hd);
     if ($('ping')) setTxt($('ping'), `${Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))))}ms`);
@@ -1283,7 +1282,10 @@ world.scene.onBeforeRenderObservable.add(() => {
       setTxt($('hbtxt'), `শিকারি খুব কাছে! · হৃদস্পন্দন ${Math.round(58 + 112 * hb)}`);
       if (now - (G.warnAt || 0) > 5000) { G.warnAt = now; center('শিকারি খুব কাছে!', 'লুকিয়ে থাকুন · দৌড়াবেন না', 1800); vibrate([60, 80, 60]); }
     }
-    setTxt($('stance'), !G.alive ? '' : ctl.crouch ? 'C · বসা' : ctl.sprinting ? 'Shift · Sprint' : ctl.walk ? 'V · হাঁটা' : 'V · দৌড়');
+    const stEl = $('stance');
+    const stTxt = !G.alive ? '' : ctl.crouch ? '[C] বসে আছেন' : ctl.sprinting ? '[Shift] Sprint চালু' : ctl.walk ? '[V] হাঁটার মোড' : '[V] দৌড়ের মোড';
+    setTxt(stEl, stTxt);
+    stEl.classList.toggle('active', G.alive && ctl.sprinting);
     // outside zone cue
     if (out && now - G.outsideCueAt > 1000) { G.outsideCueAt = now; sound.cue('hurt'); center('জোনের বাইরে!', `প্রতি সেকেন্ডে −${s.dps} HP · নীল দেয়ালের ভেতরে যান`, 1100); }
   }
