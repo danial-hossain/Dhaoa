@@ -10,8 +10,8 @@
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; min-width: 0; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1016; color: var(--ink); font: 15px/1.45 var(--font); }
-#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+html, body { margin: 0; height: 100dvh; overflow: hidden; overscroll-behavior: none; background: #0d1016; color: var(--ink); font: 15px/1.45 var(--font); }
+#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 [hidden] { display: none !important; }
 a { color: var(--gold); }
 button, select, input { font: 600 16px var(--font); border-radius: 12px; min-height: 46px; }
@@ -217,7 +217,8 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #blind { position: fixed; inset: 0; background: radial-gradient(ellipse at center, #1a0606, #050608 70%); display: grid; place-items: center; text-align: center; pointer-events: none; }
 #blind b { font-size: 46px; color: var(--red2); font-weight: 800; } #blind p { color: var(--dim); margin: 4px 0; } #blind strong { font-size: 76px; font-weight: 800; font-variant-numeric: tabular-nums; }
 #loading { bottom: 240px; right: 14px; font-size: 14px; }
-#spec { bottom: 240px; left: 50%; transform: translateX(-50%); font-size: 14px; }
+#dbg { position: fixed; left: 14px; top: 132px; z-index: 9; font-family: var(--mono); font-size: 12px; padding: 4px 10px; opacity: .9; }
+#tcatch { background: rgba(229,57,47,.88); border-color: rgba(255,190,180,.65); color: #fff; }
 #lockhint { position: fixed; left: 50%; top: 76%; transform: translate(-50%, -50%); pointer-events: auto; display: grid; gap: 2px; padding: 9px 18px; min-height: 0; background: var(--glass); color: #fff; border: 1px solid rgba(255,197,61,.5); border-radius: 14px; text-align: center; backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 #lockhint b { font-size: 16px; color: var(--gold); } #lockhint span { font-size: 13px; color: #c9ced6; font-weight: 500; }
 #bigmap { position: fixed; inset: 0; z-index: 15; background: #e9e5dc; }

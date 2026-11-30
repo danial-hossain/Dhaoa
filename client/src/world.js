@@ -198,21 +198,36 @@ export class World {
     });
     this.quality = null; this.pipes = [];
     this.fps = []; this.autoQ = false; this.fpsEarlyDone = false;
-    this.engine.runRenderLoop(() => { scene.render(); this.#watchFps(); });
+    this.lastStepUp = 0;
+    const loop = () => { scene.render(); this.#watchFps(); };
+    this.engine.runRenderLoop(loop);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.engine.stopRenderLoop();
+      else this.engine.runRenderLoop(loop);
+    });
     addEventListener('resize', () => this.engine.resize());
   }
 
-  // quality: 'ultralow' | 'low' | 'medium' | 'high' | 'auto' (auto picks a
-  // starting level from the device — weak devices start ultra-low — then
-  // steps down if the frame rate is low; a manual pick sticks)
+  getStats() {
+    const s = this.scene;
+    const am = s.getActiveMeshes();
+    let tris = 0;
+    for (let i = 0; i < am.length; i++) tris += ((am.data[i].getTotalIndices() / 3) | 0);
+    return {
+      fps: Math.round(this.engine.getFps()),
+      draws: am.length,
+      tris,
+      pr: +(1 / this.engine.getHardwareScalingLevel()).toFixed(2),
+      q: this.quality || 'auto',
+    };
+  }
+
   setQuality(q) {
     this.autoQ = q === 'auto';
     if (this.autoQ) { this.fpsEarlyDone = false; this.fps = []; }
-    const mobile = matchMedia('(hover:none)').matches;
-    // weak device: 2 GB RAM or fewer, or 2 CPU cores or fewer (both are
-    // missing on some browsers — then the FPS watch below still catches it)
+    const mobile = matchMedia('(hover:none)').matches || matchMedia('(pointer: coarse)').matches;
     const weak = (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
-    const level = q === 'auto' ? (weak ? 'ultralow' : mobile ? 'medium' : 'high') : q;
+    const level = q === 'auto' ? (weak ? 'ultralow' : mobile ? 'low' : 'high') : q;
     this.#apply(level);
   }
 

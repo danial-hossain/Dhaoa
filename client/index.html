@@ -158,6 +158,7 @@
     <button id="tmap" class="icon" type="button" aria-label="ম্যাপ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14"/><path d="M15 6v14"/></svg></button>
     <button id="bmic" class="icon" type="button" aria-label="মাইক বন্ধ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></button>
     <button id="bmute2" class="icon" type="button" aria-label="সাউন্ড চালু — বন্ধ করতে ট্যাপ করুন"><svg class="ic ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>
+    <button id="tfull" class="icon" type="button" aria-label="ফুলস্ক্রিন" hidden>⛶</button>
   </div>
   <button id="bexit" type="button">✕ বের হন</button>
   <div id="feed"></div>
@@ -190,11 +191,13 @@
     <div id="tjoy"><i></i></div>
     <p class="thint">বাঁদিকে আঙুল রেখে চলুন · ডানদিকে টেনে দেখুন</p>
     <div class="tbtns">
+      <button id="tcatch" type="button" hidden>ধরো</button>
       <button id="tcrouch" type="button">বসা</button>
       <button id="tsprint" type="button">দৌড়</button>
       <button id="tjump" type="button">লাফ</button>
     </div>
   </div>
+  <div id="dbg" class="pill" hidden></div>
   <div id="spec" class="pill" hidden>আপনি এখন দর্শক · উড়ে উড়ে দেখুন</div>
   <div id="leaveconfirm" hidden>
     <div class="panel-g">

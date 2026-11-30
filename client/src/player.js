@@ -180,6 +180,8 @@ export class Controller {
     this.x += (sy * cp * f + cy * s) * sp * dt; this.z += (cy * cp * f - sy * s) * sp * dt;
     this.y = Math.max(3, Math.min(600, this.y - sp2 * f * sp * dt + ((K.Space ? 1 : 0) - (K.KeyC ? 1 : 0)) * sp * dt));
     const cam = this.world.camera;
+    if (cam.rotationQuaternion) cam.rotationQuaternion = null;
+    cam.upVector.set(0, 1, 0);
     cam.position.set(this.x, this.y, this.z); cam.rotation.set(this.pitch, this.yaw, 0);
     // catch shake also applies to the spectator (bird's-eye) camera, so an
     // eliminated victim still feels the catch moment briefly.
@@ -206,6 +208,8 @@ export class Controller {
     // follow smoothly, but never lag behind a wall (d shrank) or after a teleport
     const k = this.camSnap || d < this.camDist - 0.01 ? 1 : 1 - Math.exp(-dt * 18);
     this.camSnap = false;
+    if (cam.rotationQuaternion) cam.rotationQuaternion = null;
+    cam.upVector.set(0, 1, 0);
     cam.position.set(cam.position.x + (px - cam.position.x) * k, cam.position.y + (py - cam.position.y) * k, cam.position.z + (pz - cam.position.z) * k);
     cam.rotation.set(this.pitch, this.yaw, 0);
     // panic shake: small fast jitter on top of the smoothed camera. The

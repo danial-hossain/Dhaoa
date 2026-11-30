@@ -813,6 +813,7 @@ function startMatch(m, spectate) {
   sound.cue('phase');
   sound.musicMode('match'); // background music gets tenser in a match
   voice.startMatch(G.id); // proximity voice chat opens with the match
+  acquireWakeLock();
   $('c').focus();
 }
 
@@ -970,6 +971,7 @@ function endMatchView() {
   if (G.me) { G.me.dispose(); G.me = null; }
   zoneView.hide(); toggleBig(false);
   $('hud').hidden = true; $('zonepill').hidden = true; $('leaveconfirm').hidden = true; sound.heartbeat(0); sound.musicStop();
+  releaseWakeLock();
   voice.stop(); sound.ambientStop(); // voice mesh + ambient beds close with the match
   if (tc) tc.show(false);
   $('rotate').hidden = true;
@@ -977,7 +979,16 @@ function endMatchView() {
 }
 
 // touch controls (phones / tablets)
-if (TOUCH) tc = new TouchControls(ctl, { onMap: () => toggleBig(!bigOpen) });
+if (TOUCH) tc = new TouchControls(ctl, { onMap: () => toggleBig(!bigOpen), onCatch: () => triggerHunterCatch() });
+if (TOUCH && $('tfull')) { $('tfull').hidden = false; $('tfull').onclick = () => goFullscreen(); }
+let wakeLock = null;
+async function acquireWakeLock() { try { if ('wakeLock' in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
+function releaseWakeLock() { try { wakeLock && wakeLock.release(); wakeLock = null; } catch {} }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && G.match) acquireWakeLock();
+  if (!document.hidden && G.inRoom && (!G.ws || G.ws.readyState > 1)) onDrop();
+});
+const SHOW_DBG = new URLSearchParams(location.search).get('debug') === '1';
 const vibrate = p => { if (TOUCH && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
 let rotateDismissed = false;
 function updateRotate() { $('rotate').hidden = !(TOUCH && G.match && !rotateDismissed && innerHeight > innerWidth); }
@@ -1235,7 +1246,12 @@ world.scene.onBeforeRenderObservable.add(() => {
     if (out && now - G.outsideCueAt > 1000) { G.outsideCueAt = now; sound.cue('hurt'); center('জোনের বাইরে!', `প্রতি সেকেন্ডে −${s.dps} HP · নীল দেয়ালের ভেতরে যান`, 1100); }
   }
   if (tick % 3 === 0) updateCompass();
-  if (tick % 6 === 0) { drawMini(); updateLockHint(); if (tc) tc.sync(); }
+  if (tick % 6 === 0) { drawMini(); updateLockHint(); if (tc) tc.sync(G.alive && G.role === 'hunter'); }
+  if (SHOW_DBG && tick % 30 === 0 && $('dbg')) {
+    const st = world.getStats();
+    $('dbg').hidden = false;
+    setTxt($('dbg'), `FPS:${st.fps} DC:${st.draws} TRI:${st.tris} PR:${st.pr} Q:${st.q}`);
+  }
   // voice proximity (~4x/s): connect to nearby humans, drop far ones, set
   // every peer's gain from distance. Bots never get voice (no mic).
   if (tick % 15 === 0 && s) {

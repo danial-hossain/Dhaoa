@@ -3,8 +3,8 @@
 export const isTouch = () => matchMedia('(pointer: coarse)').matches || (matchMedia('(hover: none)').matches && 'ontouchstart' in window);
 
 export class TouchControls {
-  constructor(ctl, { onMap }) {
-    this.ctl = ctl; this.onMap = onMap;
+  constructor(ctl, { onMap, onCatch }) {
+    this.ctl = ctl; this.onMap = onMap; this.onCatch = onCatch;
     this.root = document.getElementById('touch');
     this.look = document.getElementById('tlook');
     this.joyZone = document.getElementById('tjoyzone');
@@ -27,6 +27,7 @@ export class TouchControls {
     tap('tcrouch', b => { if (ctl.mode === 'spectate') { ctl.y = Math.max(3, ctl.y - 20); return; } ctl.crouch = !ctl.crouch; b.classList.toggle('on', ctl.crouch); });
     tap('tsprint', b => { ctl.touch.sprint = !ctl.touch.sprint; b.classList.toggle('on', ctl.touch.sprint); });
     tap('tmap', () => onMap());
+    tap('tcatch', () => onCatch && onCatch());
     // block browser gestures (pinch zoom, pull to refresh) while playing
     for (const el of [this.root, document.getElementById('c')]) el.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
   }
@@ -37,13 +38,15 @@ export class TouchControls {
   }
 
   // keep button states in step with the controller (stamina can switch sprint off)
-  sync() {
+  sync(isHunter) {
     document.getElementById('tcrouch').classList.toggle('on', this.ctl.crouch);
     if (this.ctl.touch.sprint && this.ctl.stamina <= 1) { this.ctl.touch.sprint = false; }
     document.getElementById('tsprint').classList.toggle('on', this.ctl.touch.sprint);
     const spec = this.ctl.mode === 'spectate';
     document.getElementById('tjump').textContent = spec ? 'উপরে' : 'লাফ';
     document.getElementById('tcrouch').textContent = spec ? 'নিচে' : 'বসা';
+    const tc = document.getElementById('tcatch');
+    if (tc) tc.hidden = spec || !isHunter;
   }
 
   #joyStart(e) {
