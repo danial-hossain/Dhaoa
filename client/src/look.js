@@ -307,7 +307,7 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       // under the tube hem. The split sits just above the hem (0.55: the
       // hem is ~0.41-0.52 of the thigh from the knee, depending on the
       // model), so a sliver of cloth paint never shows below the hem.
-      if (colors.shorts && thMax > thMin) thighSplitY = thMin + 0.80 * (thMax - thMin);
+      if (colors.shorts && thMax > thMin) thighSplitY = thMin + 0.86 * (thMax - thMin);
     }
     // skin-like texel average per region (round 6b/6c): warm,
     // mid-luminance texels — the skin being neutralized. Grey cloth
@@ -496,9 +496,9 @@ export function paintBody(meshes, skeleton, look, texLevel = 1, tex = null) {
   const hairPaint = f && look.hair === 5 ? C(OPTIONS.cloth[(look.tc + 3) % OPTIONS.cloth.length]) : hair;
   const sleeveLong = f ? look.top !== 1 && look.top !== 3 : look.top === 1 || look.top === 2;
   const sleeveless = look.top === 3; // vest / tank (top 3) is sleeveless for both genders
-  const vest = look.top === 3; // small top: the midriff below it renders as skin
+  const vest = !f && look.top === 3; // male vest: upper chest is cloth, midriff is bare skin; female bra (top 3): torso is bare skin under the 3D bra mesh
   const shorts = (!f && look.bot === 1) || (f && look.bot === 4); // half-pants / shorts: bare shin
-  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe, hair: hairPaint, brow: hair, lips: C('#b0524a'), vest, shorts };
+  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: (f && look.top === 3) ? skin : top, hips: bot, thigh: bot, shin: shorts ? skin : bot, foot: shoe, hair: hairPaint, brow: hair, lips: C('#b0524a'), vest, shorts };
   if (f && look.bot >= 2 && look.bot !== 4) bare.shin = skin; // skirts: bare legs under the skirt mesh
   paintRegions(meshes, skeleton, bare, texLevel, tex);
 }
@@ -655,7 +655,14 @@ export function buildHead(scene, frame, look, hs) {
   } else {
     switch (look.hair) {
       case 0: cap(1.04); box(scene, frame, S(0.18, 0.3, 0.04), P(0, 0.0, -0.08), hair, undefined, undefined, 'hair'); for (const sx of [-1, 1]) box(scene, frame, S(0.03, 0.2, 0.08), P(sx * 0.085, 0.04, -0.02), hair, undefined, undefined, 'hair'); break;
-      case 1: cap(1.02); ball(0.07, P(0, 0.05, -0.12), V(0.8, 2.4, 0.8), hair, { seg: 8, spec: 0.08, part: 'hair' }); break;
+      case 1: cap(1.02); // PUBG twin-tails + bangs: front fringe, side wisps, and two side ponytails
+        box(scene, frame, S(0.13, 0.042, 0.028), P(0, 0.112, 0.095), hair, V(0.28, 0, 0), 0.08, 'hair');
+        for (const sx of [-1, 1]) {
+          box(scene, frame, S(0.022, 0.075, 0.032), P(sx * 0.074, 0.072, 0.072), hair, V(0.15, 0, sx * -0.14), 0.08, 'hair');
+          ball(0.042, P(sx * 0.095, 0.098, -0.015), V(0.85, 0.85, 0.85), hair, { seg: 8, spec: 0.08, part: 'hair' });
+          ball(0.068, P(sx * 0.118, -0.015, -0.025), V(0.62, 2.35, 0.62), hair, { seg: 10, spec: 0.08, rot: V(0.08, 0, sx * -0.18), part: 'hair' });
+        }
+        break;
       case 2: cap(1.05); // খোঁপা (round 5): the bun sits at the BACK of the head (y 0.05, z -0.13), flattened — not a crest on top (the old y 0.16 ball's specular spot was the orange tip). The cap is a touch bigger (1.05) so the model's own hair never pokes through it.
         ball(0.09, P(0, 0.05, -0.13), V(0.9, 0.8, 0.7), hair, { seg: 10, spec: 0.08, part: 'hair' }); break;
       case 3: cap(1.04); // bob: flat back volume hugging the skull + side strands framing the face (was one giant ball)
@@ -864,26 +871,27 @@ function garment(scene, parent, profile, col, part) {
 export function buildTorso(scene, frame, look, hipW, k) {
   const top = C(OPTIONS.cloth[look.tc]);
   const f = look.g === 1;
-  // a vest / tank (top 3) is a SMALL top: it ends just under the bust, and
-  // the midriff below it is bare skin (see the torso split in paintRegions).
-  // Every other top runs full-length to the waist.
-  // (round 5) the female vest profile was a near-circular tube (rx 0.10,
-  // rz 0.11–0.12) while the chest is an ellipse the other way round
-  // (rx 0.087, rz 0.137): the vest was wider than the body at the sides
-  // and shallower than the chest front-to-back, so the chest poked out
-  // front and back and the vest read as a flat grey slab. The profile now
-  // follows the chest ellipse (rx < rz, deepest at the bust, cinched
-  // under it) and the collar sits on the neckline.
-  const prof = look.top === 3 ? (f ? [
-    [0.10 * k, 0.092, 0.118, 0.018],
-    [0.06 * k, 0.095, 0.140, 0.026],
-    [0.015 * k, 0.093, 0.136, 0.018],
-  ] : [
+  // Female bra (top 3): PUBG-style bralette with a slim underband, two
+  // sculpted cups (creating a natural V-dip in the center), and thin
+  // shoulder straps — leaving the upper chest, collarbones and midriff bare.
+  if (f && look.top === 3) {
+    garment(scene, frame, [
+      [0.030 * k, 0.089, 0.114, 0.014],
+      [0.010 * k, 0.090, 0.116, 0.015],
+    ], top, 'top');
+    for (const sx of [-1, 1]) {
+      sphere(scene, frame, 0.088 * k, new Vector3(sx * 0.043, 0.054 * k, 0.088), new Vector3(0.98, 0.92, 0.80), top, { seg: 14, spec: 0.08, part: 'top' });
+      box(scene, frame, new Vector3(0.016, 0.078 * k, 0.008), new Vector3(sx * 0.052, 0.112 * k, 0.062), top, new Vector3(0.45, 0, sx * -0.06), 0.08, 'top');
+      box(scene, frame, new Vector3(0.016, 0.092 * k, 0.008), new Vector3(sx * 0.052, 0.096 * k, -0.036), top, new Vector3(-0.42, 0, sx * -0.04), 0.08, 'top');
+    }
+    return;
+  }
+  const prof = look.top === 3 ? [
     [0.20 * k, 0.142, 0.132, 0.02],
     [0.15 * k, 0.152, 0.145, 0.02],
     [0.10 * k, 0.172, 0.148, 0.02],
     [0.0 * k, 0.175, 0.135, 0.015],
-  ]) : f ? [
+  ] : f ? [
     [0.10 * k, 0.101, 0.104, 0.017],
     [0.02 * k, 0.099, 0.120, 0.028],
     [-0.05 * k, 0.087, 0.100, 0.013],
@@ -970,16 +978,11 @@ export function buildHips(scene, frame, look, legLen, hipW) {
 // still reads as a fitted short, not capri.)
 export function buildShorts(scene, legFrameL, legFrameR, look, legLen) {
   const bot = C(OPTIONS.cloth[look.bc]);
-  const L = legLen, hemY = -0.17 * L; // PUBG-style tiny shorts: the knee bars are painted out of michelle.glb, so the hem no longer has to reach the knee
+  const f = look.g === 1, L = legLen, hemY = f ? -0.09 * L : -0.17 * L;
   for (const frame of [legFrameL, legFrameR]) {
     if (!frame) continue;
-    // (round 6c) a gentle flare to the hem: the knee is knobbier than the
-    // thigh, and the cyan bars sit on the knee's outer edge — the old
-    // straight 0.068 hem left the bars poking out sideways past the tube
-    // (blue rectangles on the thighs below the hem). The flare covers the
-    // knee; the hip stays fitted (0.072), so they still read as shorts.
-    garment(scene, frame, [[0.02, 0.070, 0.066, 0], [-0.08 * L, 0.071, 0.068, 0], [hemY, 0.072, 0.069, 0]], bot, 'bot');
-    tube(scene, frame, 0.073, 0.074, L * 0.03, hemY + L * 0.03, mix(bot, new Color3(0, 0, 0), 0.22), 0.069 / 0.072, 'botDark');
+    garment(scene, frame, [[0.02, 0.070, 0.066, 0], [-0.045 * L, 0.070, 0.067, 0], [hemY, 0.071, 0.068, 0]], bot, 'bot');
+    if (!f) tube(scene, frame, 0.073, 0.074, L * 0.03, hemY + L * 0.03, mix(bot, new Color3(0, 0, 0), 0.22), 0.069 / 0.072, 'botDark');
   }
 }
 
