@@ -329,6 +329,16 @@ export class CharacterLib {
     const retargeted = [];
     const nodeMap = new Map();
     for (const n of body.getChildTransformNodes(false)) nodeMap.set(n.name, n);
+    const srcMap = new Map();
+    for (const n of this.animSrc.rootNodes[0].getChildTransformNodes(false)) srcMap.set(n.name, n);
+    const worldRestQ = (node, stopAt) => {
+      let q = (node.rotationQuaternion ? node.rotationQuaternion.clone() : Quaternion.FromEulerVector(node.rotation));
+      for (let p = node.parent; p && p !== stopAt; p = p.parent) {
+        const pq = p.rotationQuaternion ? p.rotationQuaternion : Quaternion.FromEulerVector(p.rotation);
+        q = pq.multiply(q);
+      }
+      return q;
+    };
     for (const [k, g] of Object.entries(this.srcGroups)) {
       if (!g || anims[k] || def.own || k === 'crouch') continue;
       if (opts.preview && k !== 'idle') continue;
@@ -338,8 +348,23 @@ export class CharacterLib {
         a = new AnimationGroup(`${k}_${name}`, this.scene);
         for (const ta of g.targetedAnimations) {
           if (ta.animation.targetProperty !== 'rotationQuaternion') continue;
-          const tgt = ta.target?.name && nodeMap.get(ta.target.name);
-          if (tgt) a.addTargetedAnimation(ta.animation.clone(), tgt);
+          const bName = ta.target?.name;
+          const tgt = bName && nodeMap.get(bName);
+          const src = bName && srcMap.get(bName);
+          if (!tgt || !src) continue;
+          const L_tgt0 = (tgt.rotationQuaternion ? tgt.rotationQuaternion : Quaternion.FromEulerVector(tgt.rotation)).clone();
+          const L_src0 = (src.rotationQuaternion ? src.rotationQuaternion : Quaternion.FromEulerVector(src.rotation)).clone();
+          const invL_src0 = Quaternion.Inverse(L_src0);
+          const W_src0 = worldRestQ(src, null);
+          const W_tgt0 = worldRestQ(tgt, body);
+          const C = Quaternion.Inverse(W_tgt0).multiply(W_src0);
+          const invC = Quaternion.Inverse(C);
+          const anim = ta.animation.clone();
+          for (const key of anim.getKeys()) {
+            const dL = invL_src0.multiply(key.value);
+            key.value = L_tgt0.multiply(C.multiply(dL).multiply(invC));
+          }
+          a.addTargetedAnimation(anim, tgt);
         }
       }
       // strip the identity scaling keys BEFORE play (see stripScaleKeys):
