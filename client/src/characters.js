@@ -10,10 +10,10 @@
 // server assigns one of the 21 roster entries at random at the start of
 // every match.
 import {
-  LoadAssetContainerAsync, AnimatorAvatar, AnimationGroup, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
+  LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { slimLegs, paintBody, paintVariant, buildHead, buildEyes, measureEyeCentres, buildHips, buildTorso, buildShorts, recolorAccessories, BoneFollower, measureHead, TEXAVG } from './look.js';
+import { paintBody, paintVariant, buildHead, buildEyes, measureEyeCentres, buildHips, buildTorso, buildShorts, buildLegTubes, buildUnderwear, buildWaistband, buildSleeves, buildShoes, recolorAccessories, BoneFollower, measureHead, TEXAVG } from './look.js';
 
 // Per-vertex albedo texel tables (see look.js paintRegions): the baked
 // textures carry strong colours that plain vertex paint cannot override,
@@ -261,13 +261,6 @@ export class CharacterLib {
     const body = new TransformNode('body', this.scene);
     body.parent = holder;
     for (const r of inst.rootNodes) r.parent = body;
-    // Normalize mixamorig_ -> mixamorig: so AnimatorAvatar retargets xbot.glb animations
-    for (const n of body.getChildTransformNodes(false)) {
-      if (n.name.startsWith('mixamorig_')) n.name = n.name.replace(/^mixamorig_/, 'mixamorig:');
-    }
-    for (const sk of inst.skeletons) {
-      for (const b of sk.bones) if (b.name.startsWith('mixamorig_')) b.name = b.name.replace(/^mixamorig_/, 'mixamorig:');
-    }
     // normalise height so feet sit on y = 0
     const meshes = body.getChildMeshes(false).filter(m => m.getTotalVertices() > 0);
     for (const sk of inst.skeletons) { sk.returnToRest(); sk.prepare(true); }
@@ -306,10 +299,6 @@ export class CharacterLib {
       return null;
     };
     if (opts.isStale && opts.isStale()) return bail();
-    const isPuci = /puciowlx/i.test(def.file || '');
-    // bare slim legs (PUBG look) before the paint reads the vertex heights
-    const slimmed = !isPuci && !!look && look.g === 1 && look.bot !== 0; // every female bottom except the baggy salwar gets the slim bare-leg mesh
-    if (slimmed) slimLegs(meshes, inst.skeletons[0]);
     if (look) paintBody(meshes, inst.skeletons[0], look, texLevel, tex);
     else if (def.skin || def.top || def.bot) paintVariant(meshes, inst.skeletons[0], def, texLevel, tex);
     else if (def.tint) {
@@ -327,46 +316,10 @@ export class CharacterLib {
     const anims = {};
     for (const [k, g] of Object.entries(own)) { g.loopAnimation = true; g.weight = 0; g.play(true); anims[k] = g; }
     const retargeted = [];
-    const nodeMap = new Map();
-    for (const n of body.getChildTransformNodes(false)) nodeMap.set(n.name, n);
-    const srcMap = new Map();
-    for (const n of this.animSrc.rootNodes[0].getChildTransformNodes(false)) srcMap.set(n.name, n);
-    const worldRestQ = (node, stopAt) => {
-      let q = (node.rotationQuaternion ? node.rotationQuaternion.clone() : Quaternion.FromEulerVector(node.rotation));
-      for (let p = node.parent; p && p !== stopAt; p = p.parent) {
-        const pq = p.rotationQuaternion ? p.rotationQuaternion : Quaternion.FromEulerVector(p.rotation);
-        q = pq.multiply(q);
-      }
-      return q;
-    };
     for (const [k, g] of Object.entries(this.srcGroups)) {
       if (!g || anims[k] || def.own || k === 'crouch') continue;
       if (opts.preview && k !== 'idle') continue;
-      let a = isPuci ? null : avatar.retargetAnimationGroup(g, { animationGroupName: `${k}_${name}`, fixRootPosition: false, fixGroundReference: false });
-      if (!a || !a.targetedAnimations.length) {
-        if (a) a.dispose();
-        a = new AnimationGroup(`${k}_${name}`, this.scene);
-        for (const ta of g.targetedAnimations) {
-          if (ta.animation.targetProperty !== 'rotationQuaternion') continue;
-          const bName = ta.target?.name;
-          const tgt = bName && nodeMap.get(bName);
-          const src = bName && srcMap.get(bName);
-          if (!tgt || !src) continue;
-          const L_tgt0 = (tgt.rotationQuaternion ? tgt.rotationQuaternion : Quaternion.FromEulerVector(tgt.rotation)).clone();
-          const L_src0 = (src.rotationQuaternion ? src.rotationQuaternion : Quaternion.FromEulerVector(src.rotation)).clone();
-          const invL_src0 = Quaternion.Inverse(L_src0);
-          const W_src0 = worldRestQ(src, null);
-          const W_tgt0 = worldRestQ(tgt, body);
-          const C = Quaternion.Inverse(W_tgt0).multiply(W_src0);
-          const invC = Quaternion.Inverse(C);
-          const anim = ta.animation.clone();
-          for (const key of anim.getKeys()) {
-            const dL = invL_src0.multiply(key.value);
-            key.value = L_tgt0.multiply(C.multiply(dL).multiply(invC));
-          }
-          a.addTargetedAnimation(anim, tgt);
-        }
-      }
+      const a = avatar.retargetAnimationGroup(g, { animationGroupName: `${k}_${name}`, fixRootPosition: false, fixGroundReference: false });
       // strip the identity scaling keys BEFORE play (see stripScaleKeys):
       // a playing group has already built its animatables, so stripping
       // after play would leave the scale keys running.
@@ -381,11 +334,13 @@ export class CharacterLib {
     }
     // The mirror test accounts for the facing (see mirrorFlippedKeys), so
     // the two do not double-apply.
-    const find = suffix => body.getChildTransformNodes(false).find(n => n.name.endsWith(':' + suffix) || n.name.endsWith('_' + suffix) || n.name === suffix);
+    const find = suffix => body.getChildTransformNodes(false).find(n => n.name.endsWith(':' + suffix) || n.name === suffix);
     const bones = {
       spine: find('Spine'), spine1: find('Spine1'),
       lUp: find('LeftUpLeg'), lLeg: find('LeftLeg'), lFoot: find('LeftFoot'),
       rUp: find('RightUpLeg'), rLeg: find('RightLeg'), rFoot: find('RightFoot'),
+      lArm: find('LeftArm'), lFA: find('LeftForeArm'),
+      rArm: find('RightArm'), rFA: find('RightForeArm'),
     };
     const ci = new CharacterInstance(this.scene, holder, meshes, anims, def, body, bones);
     // (round 5) the repaint path needs the paint inputs and the body meshes
@@ -407,7 +362,7 @@ export class CharacterLib {
         // Deltas are large on purpose (14–24%): the old 8–10% was invisible
         // at a glance. A head ~0.17 m wide changes by ~3–4 cm per option —
         // obvious, but still within a human range, not deformed.
-        const FACE_SCALE = [[1, 1, 1], [1.18, 0.90, 1.10], [0.86, 1.18, 0.92], [1.24, 0.96, 1.14]][look.face || 0] || [1, 1, 1];
+        const FACE_SCALE = [[1, 1, 1], [1.12, 0.94, 1.06], [0.90, 1.12, 0.95], [1.15, 0.97, 1.08]][look.face || 0] || [1, 1, 1];
         head.scaling.set(FACE_SCALE[0], FACE_SCALE[1], FACE_SCALE[2]);
       }
       if (look.g === 1) { const chest = find('Spine2'); if (chest) chest.scaling.x *= 0.9; }
@@ -419,7 +374,7 @@ export class CharacterLib {
       // uniformly). The retargeted groups' scaling keys are stripped, so
       // the animation never overwrites the scale (same mechanism as the
       // face shape above).
-      if (!slimmed && !isPuci) for (const leg of [bones.lUp, bones.rUp]) if (leg) { leg.scaling.x *= 0.7; leg.scaling.z *= 0.7; }
+      for (const leg of [bones.lUp, bones.rUp]) if (leg) { leg.scaling.x *= 0.7; leg.scaling.z *= 0.7; }
       // The Head bone the skinning uses is a different object from the
       // TransformNode above — Skeleton.prepare() copies the node's scale
       // into the bone, but only when it runs (once per frame in the game).
@@ -437,29 +392,71 @@ export class CharacterLib {
       // head scale measured from the model's own face (round 3): the old
       // single H = def.height + 0.1 - headY, divided by 0.21, inflated the
       // hair 43% (Michelle) to 116% (Jimmy) in width.
-      buildHead(this.scene, fh.node, look, isPuci ? { x: 1, y: 1, z: 1 } : measureHead(meshes, inst.skeletons[0]), isPuci);
-      if (!isPuci) {
-        fh.update();
-        const headMesh = meshes.find(m => m._headData);
-        let eyes = headMesh ? measureEyeCentres(headMesh, fh.node, tex) : null;
-        if (!eyes) eyes = { left: { x: -0.032, y: 0.117, z: 0.117 }, right: { x: 0.032, y: 0.117, z: 0.117 } };
-        buildEyes(this.scene, fh.node, eyes);
-      }
+      buildHead(this.scene, fh.node, look, measureHead(meshes, inst.skeletons[0]));
+      // real eyeballs (round 6): measured from the model's own socket
+      // texels in the head frame — the paint draws only a dark socket,
+      // these meshes supply the white sclera + dark iris (see buildEyes
+      // in look.js). If the measurement fails (no texel table), the
+      // anatomical default from the live render is used.
+      fh.update();
+      const headMesh = meshes.find(m => m._headData);
+      let eyes = headMesh ? measureEyeCentres(headMesh, fh.node, tex) : null;
+      if (!eyes) eyes = { left: { x: -0.032, y: 0.117, z: 0.117 }, right: { x: 0.032, y: 0.117, z: 0.117 } };
+      buildEyes(this.scene, fh.node, eyes);
       buildHips(this.scene, fp.node, look, legLen, hipW);
       // the upper garment is a fitted shell on the spine (see buildTorso):
       // it covers the torso, so a panjabi / kameez reads as one garment
       // instead of bare skin above a tube.
-      // female vest = bra: painted on the body's own bust (a floating shell never fits it)
-      if (!(look.g === 1 && look.top === 3)) buildTorso(this.scene, fs.node, look, hipW, def.height / 1.74);
-      // short fitted bottoms (round 5): real per-leg garment tubes that
-      // follow the UpLeg bones and cover the printed bars — see buildShorts.
+      buildTorso(this.scene, fs.node, look, hipW, def.height / 1.74);
+      // sleeves (round 8): t-shirt = short sleeves, shirt / panjabi =
+      // long sleeves, on the arm followers. The kameez keeps its painted
+      // sleeves (it is verified as-is); the vest / bra / bare chest are
+      // sleeveless.
       const followers = [fh, fp, fs];
       const isF = look.g === 1;
-      if (!isPuci && ((!isF && look.bot === 1) || (isF && look.bot === 4)) && bones.lUp && bones.rUp) {
+      const shortSleeve = (isF && look.top === 1) || (!isF && look.top === 0);
+      const longSleeve = (isF && look.top === 2) || (!isF && (look.top === 1 || look.top === 2));
+      if ((shortSleeve || longSleeve) && bones.lArm && bones.rArm) {
+        const flArm = new BoneFollower(this.scene, bones.lArm, holder);
+        const frArm = new BoneFollower(this.scene, bones.rArm, holder);
+        let flFA = null, frFA = null;
+        if (longSleeve && bones.lFA && bones.rFA) {
+          flFA = new BoneFollower(this.scene, bones.lFA, holder);
+          frFA = new BoneFollower(this.scene, bones.rFA, holder);
+        }
+        buildSleeves(this.scene, flArm.node, frArm.node, flFA && flFA.node, frFA && frFA.node, look, longSleeve);
+        followers.push(flArm, frArm);
+        if (flFA) followers.push(flFA, frFA);
+      }
+      if (isF && look.bot === 5 && bones.lUp && bones.rUp) {
         const flUp = new BoneFollower(this.scene, bones.lUp, holder);
         const frUp = new BoneFollower(this.scene, bones.rUp, holder);
-        buildShorts(this.scene, flUp.node, frUp.node, look, legLen);
+        buildUnderwear(this.scene, fp.node, flUp.node, frUp.node, look, legLen);
         followers.push(flUp, frUp);
+      } else if (((!isF && look.bot === 1) || (isF && look.bot === 4)) && bones.lUp && bones.rUp) {
+        const flUp = new BoneFollower(this.scene, bones.lUp, holder);
+        const frUp = new BoneFollower(this.scene, bones.rUp, holder);
+        buildWaistband(this.scene, fp.node, look, legLen);
+        buildShorts(this.scene, flUp.node, frUp.node, look, legLen, { cx: [0, 0.005, 0.012], cz: [0, 0.005, 0.005] });
+        followers.push(flUp, frUp);
+      } else if (((isF && (look.bot === 0 || look.bot === 1)) || (!isF && look.bot === 3)) && bones.lUp && bones.rUp && bones.lLeg && bones.rLeg) {
+        // jeans (F bot 1, M bot 3) fitted tubes; salwar (F bot 0) loose
+        // tubes — see buildLegTubes. Pants (M bot 0) stays painted.
+        const flUp = new BoneFollower(this.scene, bones.lUp, holder);
+        const frUp = new BoneFollower(this.scene, bones.rUp, holder);
+        const flLow = new BoneFollower(this.scene, bones.lLeg, holder);
+        const frLow = new BoneFollower(this.scene, bones.rLeg, holder);
+        buildWaistband(this.scene, fp.node, look, legLen);
+        buildLegTubes(this.scene, flUp.node, frUp.node, flLow.node, frLow.node, look, legLen, isF && look.bot === 0);
+        followers.push(flUp, frUp, flLow, frLow);
+      }
+      // shoes (round 8): real shoe meshes on the foot followers, so the
+      // foot does not read as a bare foot in a sock with individual toes.
+      if (bones.lFoot && bones.rFoot) {
+        const flFoot = new BoneFollower(this.scene, bones.lFoot, holder);
+        const frFoot = new BoneFollower(this.scene, bones.rFoot, holder);
+        buildShoes(this.scene, flFoot.node, frFoot.node, look);
+        followers.push(flFoot, frFoot);
       }
       ci.attachFollowers(followers, body);
     }
@@ -469,6 +466,17 @@ export class CharacterLib {
 
 // rotate a bone about a world-space axis, applied on top of the current (animated) pose
 const _m = new Matrix(), _q = new Quaternion();
+const _td = new Vector3();
+// Hip swing of one leg, measured from the thigh direction (hip -> knee) in
+// world space: +ve when the thigh points forward of straight down, -ve
+// when it points back. Used by the stride amplification (round 8).
+function thighSwing(hip, knee, fwd) {
+  if (!hip || !knee) return 0;
+  knee.getAbsolutePosition().subtractToRef(hip.getAbsolutePosition(), _td);
+  if (_td.lengthSquared() < 1e-8) return 0;
+  _td.normalize();
+  return Math.atan2(Vector3.Dot(_td, fwd), -_td.y);
+}
 function bendWorld(node, axisWorld, angle) {
   if (!node || !node.parent) return;
   const pm = node.parent.getWorldMatrix();
@@ -550,10 +558,37 @@ export class CharacterInstance {
       const w = this.weights[n] + (want(n) - this.weights[n]) * k;
       this.weights[n] = w; a.weight = w;
     }
-    const walkRef = this.def.own ? 2.0 : 1.5;
+    // Foot planting (round 8): the walk/run clips are in-place Mixamo cycles
+    // whose stride is short for the game speeds, so the old references made
+    // the feet skid forward across the ground instead of planting — the
+    // character ice-skated (measured in real WebGL, female, game path:
+    // walk 3.5 m/s slid +2.3 m/s, run 6 m/s +2.1 m/s, sprint 8.5 m/s
+    // +3.8 m/s). Two halves: (a) the cadence below, so a planted foot stays
+    // still on the ground — walk stride 0.66 m over a ~0.5 stance fraction
+    // of the 1.933 s clip, run stride 0.71 m over a ~0.3 stance fraction of
+    // the 1.4 s clip; (b) the stride amplification in #applyProcedural,
+    // which lengthens the hip swing so the stride grows toward the ground
+    // speed (cadence alone would need an absurd 6-7x playback). The caps
+    // cover the fastest game speeds (walk 4.2, sprint 8.5). Models with
+    // their own clips (soldier, robot) keep the old references — their
+    // clips were never measured.
+    const walkRef = this.def.own ? 2.0 : 1.13;
     // crouch-walking: shorter, slower steps
-    if (this.anims.walk) this.anims.walk.speedRatio = Math.max(0.5, Math.min(2.2, speed / (crouch ? walkRef * 0.8 : walkRef)));
-    if (this.anims.run) this.anims.run.speedRatio = Math.max(0.7, Math.min(1.6, speed / 5.5));
+    if (this.anims.walk) this.anims.walk.speedRatio = Math.max(0.5, Math.min(3.2, speed / (crouch ? walkRef * 0.8 : walkRef)));
+    if (this.anims.run) this.anims.run.speedRatio = Math.max(0.7, Math.min(3.3, speed / (this.def.own ? 5.5 : 2.6)));
+    // Stride amplification (round 8, applied in #applyProcedural): ramps
+    // in with speed so a slow stroll keeps its natural short stride; none
+    // while crouching (short careful steps) or idle. Walk 1.5x and run
+    // 1.7x are the measured balance: the Mixamo clip's right leg swings
+    // further back than the left, so more amp over-corrects the right foot
+    // (it skids backwards) while less leaves the left foot sliding fwd.
+    // Michelle only: the same bend SHRINKS Jimmy's stride (his VRM
+    // skeleton is mirrored, so the world-frame bend lands the wrong way;
+    // measured 0.50 m -> 0.30 m, slide +3.9). Jimmy keeps the cadence
+    // retune below, which is model-agnostic and helps him on its own.
+    const ampT = Math.max(0, Math.min(1, (speed - 1.2) / 2.0));
+    const isMichelle = /michelle/i.test(this.def.file || '');
+    this._strideAmp = isMichelle && !crouch && target === 'walk' ? 1 + 0.5 * ampT : isMichelle && !crouch && target === 'run' ? 1 + 0.7 * ampT : 1;
     this.crouchW += ((crouch ? 1 : 0) - this.crouchW) * Math.min(1, dt * 10);
   }
 
@@ -595,7 +630,8 @@ export class CharacterInstance {
     const kEnv = this.kickT < 0 ? 0 : Math.sin(Math.PI * Math.min(1, this.kickT / 0.9));
     const sEnv = this.stumbleT < 0 ? 0 : Math.sin(Math.PI * Math.min(1, this.stumbleT / 0.9));
     const tr = this.trembleL;
-    if (w < 0.01 && kEnv === 0 && sEnv === 0 && tr < 0.01) {
+    const amp = this._strideAmp || 1;
+    if (w < 0.01 && kEnv === 0 && sEnv === 0 && tr < 0.01 && amp <= 1.01) {
       this.body.position.y = this.baseY; this.body.position.x = 0; this.body.position.z = 0;
       return;
     }
@@ -615,6 +651,22 @@ export class CharacterInstance {
     this.body.position.x = tr > 0.01 ? Math.sin(tt * 31) * 0.012 * tr : 0;
     this.body.computeWorldMatrix(true);
     for (const n of this.body.getChildTransformNodes(false)) n.computeWorldMatrix(true);
+    // Stride amplification (round 8, see animate()): lengthen the hip swing
+    // so the stride grows toward the ground speed and the feet plant
+    // instead of skidding. The swing is measured from the thigh direction
+    // each frame, so it stays in phase with the clip; the extra bend is
+    // proportional to the current swing, so it amplifies forward and back
+    // alike. Measured for both legs first, then applied, so one leg's bend
+    // cannot contaminate the other's measurement. (bendWorld rotates about
+    // the world right axis; a negative angle swings the thigh forward, as
+    // in the crouch below.)
+    if (amp > 1.01 && b.lUp && b.rUp && b.lLeg && b.rLeg) {
+      const fwd = Vector3.TransformNormal(Vector3.Forward(), this.body.getWorldMatrix()).normalize();
+      const swL = thighSwing(b.lUp, b.lLeg, fwd);
+      const swR = thighSwing(b.rUp, b.rLeg, fwd);
+      bendWorld(b.lUp, right, -swL * (amp - 1));
+      bendWorld(b.rUp, right, -swR * (amp - 1));
+    }
     if (w >= 0.01) {
       bendWorld(b.lUp, right, -a); bendWorld(b.lLeg, right, kb);
       bendWorld(b.rUp, right, -a); bendWorld(b.rLeg, right, kb);

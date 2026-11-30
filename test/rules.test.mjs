@@ -471,6 +471,30 @@ await test('private room: host adds bots and can start alone', async () => {
   h.close(); S.stop();
 });
 
+await test('creator default: PUBG starter look — female bra + underwear, male bare chest + shorts; old defaults migrate', async () => {
+  const { OPTIONS, defaultLook, sanitizeLook, isOldDefaultLook, isPrevDefaultLook } = await import('../client/src/lookdata.js');
+  const f = defaultLook(1);
+  assert.equal(f.top, 4, 'female default top is ব্রা');
+  assert.equal(OPTIONS.top.f[f.top], 'ব্রা');
+  assert.equal(f.bot, 5, 'female default bottom is অন্তর্বাস');
+  assert.equal(OPTIONS.bot.f[f.bot], 'অন্তর্বাস');
+  const m = defaultLook(0);
+  assert.equal(m.top, 4, 'male default top is খালি গা');
+  assert.equal(OPTIONS.top.m[m.top], 'খালি গা');
+  assert.equal(m.bot, 1, 'male default bottom is হাফ প্যান্ট');
+  // the retired defaults are recognised by the lookV '3' migration
+  assert.ok(isPrevDefaultLook({ g: 1, top: 3, bot: 4 }), 'female vest+shorts is the retired default');
+  assert.ok(isPrevDefaultLook({ g: 0, top: 3, bot: 1 }), 'male vest+shorts is the retired default');
+  assert.ok(isOldDefaultLook({ g: 1, top: 1, bot: 0 }), 'old pre-PUBG dress still recognised');
+  // the new default is NOT itself a retired look, and a picked look is not migrated
+  assert.ok(!isPrevDefaultLook(f) && !isOldDefaultLook(f), 'new female default does not re-migrate');
+  assert.ok(!isPrevDefaultLook(sanitizeLook({ g: 1, top: 0, bot: 2 })), 'picked kameez+skirt does not migrate');
+  // sanitize keeps the new indices, and clamps out-of-range to 0
+  const kept = sanitizeLook({ g: 1, top: 4, bot: 5 });
+  assert.equal(kept.top, 4); assert.equal(kept.bot, 5);
+  assert.equal(sanitizeLook({ g: 1, top: 9, bot: 9 }).top, 0);
+});
+
 S1.stop();
 const crit = S1.logs.filter(l => l.startsWith('ERR'));
 console.log(`\n${results.filter(r => r[0] === 'PASS').length}/${results.length} passed; server stderr lines: ${crit.length}`);

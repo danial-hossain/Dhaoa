@@ -84,7 +84,7 @@
         <li><b>ছুঁয়ে ধরা</b> শিকারি ছুঁলেই সংক্রমণ। শিকারি শুরুর খেলোয়াড়ের ২৫% হয়ে গেলে, এরপর ধরা পড়লে বাদ।</li>
         <li><b>হৃদস্পন্দন</b> শিকারি ৩০ মিটারের মধ্যে এলে হার্টবিট শোনা যায় আর গতি কমে (sprint করলে কম)।</li>
         <li><b>জোন</b> নীল দেয়ালের বাইরে HP কমে। সাদা বৃত্ত হলো পরের জোন।</li>
-        <li><b>ভয়েস</b> কাছের খেলোয়াড়ের কথা শোনা যায় (৩০ মিটারের মধ্যে)। মিনিম্যাপের পাশের 🎙 আইকনে ট্যাপ করলে মাইক চালু হয়; ডেস্কটপে <kbd>T</kbd> ধরে কথা বলুন। 👥 আইকনে ট্যাপ করলে অন্যদের কথা বন্ধ/চালু হয়। শিকারির পায়ের শব্দ কাছ থেকে জোরে শোনা যায়।</li>
+        <li><b>ভয়েস</b> কাছের খেলোয়াড়ের কথা শোনা যায় (৩০ মিটারের মধ্যে)। মিনিম্যাপের পাশের 🎙 আইকনে ট্যাপ করলে মাইক চালু হয়; ডেস্কটপে <kbd>T</kbd> ধরে কথা বলুন। মিনিম্যাপের পাশের সাউন্ড আইকনে একবার ট্যাপ করলে সব সাউন্ড বন্ধ/চালু হয়; লবিতে মিউজিক আর অন্যদের কথার ভলিউম আলাদা করে ঠিক করা যায়। শিকারির পায়ের শব্দ কাছ থেকে জোরে শোনা যায়।</li>
         <li><b>জয়</b> সবাই ধরা পড়লে শিকারিরা জেতে; সময় শেষে যারা টিকে থাকে, তারা সবাই জেতে।</li>
       </ol>
       <p class="keys mob">মোবাইলে: বাঁদিকে আঙুল রেখে চলুন, ডানদিকে আঙুল টেনে চারদিকে দেখুন। ডানদিকের বাটনে লাফ, বসা আর দৌড়; ম্যাপের 🗺 আইকন মিনিম্যাপের পাশে।</p>
@@ -102,6 +102,12 @@
       <label for="bmusvol">♪ মিউজিক</label>
       <input id="bmusvol" type="range" min="0" max="100" step="1" value="100" aria-label="মিউজিকের ভলিউম">
       <span id="bmusvoltxt">100%</span>
+    </div>
+    <div class="volrow">
+      <label for="bvoicevol">অন্যদের কথা</label>
+      <input id="bvoicevol" type="range" min="0" max="100" step="1" value="100" aria-label="অন্যদের ভয়েসের ভলিউম">
+      <span id="bvoicevoltxt">100%</span>
+      <button id="bvoicetoggle" class="ghost sm" type="button">শুনছি</button>
     </div>
   </div>
 </section>
@@ -125,27 +131,15 @@
   <!-- zone timer: directly under the minimap (PUBG-style), not in the top bar -->
   <div id="zonepill" class="pill" hidden><span class="ztri">⚠</span><b id="ztime">00:00</b><span id="zdist">· 0 মি</span></div>
   <!-- side icon column (PUBG-style): one small row left of the minimap —
-       map, mic, sound. ONE sound button only: tap the speaker to open
-       #volpop, which holds every sound control (master mute, music volume,
-       others' voices) — no separate music or people buttons in the row. -->
+       map, mic, sound. ONE sound button only: the speaker IS the master
+       on/off — tap it to mute / unmute everything (icon swaps to a
+       speaker-with-X + dims when muted). Music and others'-voices volumes
+       are set-once sliders in the lobby; nothing else in the top bar is a
+       sound control. -->
   <div id="sidecol">
     <button id="tmap" class="icon" type="button" aria-label="ম্যাপ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14"/><path d="M15 6v14"/></svg></button>
     <button id="bmic" class="icon" type="button" aria-label="মাইক বন্ধ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></button>
-    <button id="bmute2" class="icon" type="button" aria-label="সাউন্ড সেটিংস"><svg class="ic ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>
-    <div id="volpop" hidden>
-      <button id="bmaster" class="ghost sm" type="button">সাউন্ড: চালু</button>
-      <div class="volrow">
-        <label for="bmusvol2">♪ মিউজিক</label>
-        <input id="bmusvol2" type="range" min="0" max="100" step="1" value="100" aria-label="মিউজিকের ভলিউম">
-        <span id="bmusvol2txt">100%</span>
-      </div>
-      <div class="volrow">
-        <label for="bvoicevol">অন্যদের কথা</label>
-        <input id="bvoicevol" type="range" min="0" max="100" step="1" value="100" aria-label="অন্যদের ভয়েসের ভলিউম">
-        <span id="bvoicevoltxt">100%</span>
-        <button id="bvoicetoggle" class="ghost sm" type="button">শুনছি</button>
-      </div>
-    </div>
+    <button id="bmute2" class="icon" type="button" aria-label="সাউন্ড চালু — বন্ধ করতে ট্যাপ করুন"><svg class="ic ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>
   </div>
   <button id="bexit" type="button">✕ বের হন</button>
   <div id="feed"></div>
@@ -207,7 +201,7 @@
     <div class="cr-opts panel-g">
       <div class="cr-head"><h2>চরিত্র সাজান</h2><button id="crrnd" class="ghost sm" type="button">এলোমেলো</button></div>
       <div id="cropts"></div>
-      <div class="cr-foot"><div id="crg" class="gtog" role="group" aria-label="লিঙ্গ"></div><button id="crcancel" class="ghost" type="button">বাতিল</button><button id="crsave" class="cta sm yel" type="button">তৈরি করুন</button></div>
+      <div class="row2 cr-foot"><button id="crcancel" class="ghost" type="button">বাতিল</button><button id="crsave" class="cta sm" type="button">সেভ করুন</button></div>
     </div>
   </div>
 </section>

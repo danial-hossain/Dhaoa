@@ -120,23 +120,16 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
    rendered as a blank white box on Windows Chrome, and #tmap was also
    missing the .icon class, so it showed as a big white square. */
 #sidecol button.icon svg.ic { width: 18px; height: 18px; display: block; }
-#bmute2 .ic-off { display: none; }
-#bmute2.muted .ic-off { display: block; }
-#bmute2.muted .ic-on { display: none; }
+/* the icon swap: BOTH svgs live in the button; only one shows. These
+   selectors need two IDs — #sidecol button.icon svg.ic (one ID + two
+   classes) otherwise beats a single-ID rule, so both icons rendered
+   stacked in the button and the on/off state never read. */
+#sidecol #bmute2 .ic-off { display: none; }
+#sidecol #bmute2.muted .ic-off { display: block; }
+#sidecol #bmute2.muted .ic-on { display: none; }
+/* muted = dimmed as well as the X icon, so the off state reads at a glance */
+#bmute2.muted { opacity: .65; }
 #speaking svg.ic { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; }
-/* sound pop-up: EVERY sound control lives here, behind the ONE speaker
-   button in the icon row — master mute toggle on top, then the music
-   slider, then the others'-voices slider + its mute toggle. It opens
-   downward from the icon row, right-aligned to the row: the row's right
-   edge sits 232px from the screen edge while the minimap starts at 224px,
-   so the pop-up's right edge (2px inside the row) stays 10px clear of it.
-   Hidden until the speaker is tapped; tapping anywhere outside the side
-   column closes it again. */
-#volpop { position: absolute; top: calc(100% + 8px); bottom: auto; right: 2px; left: auto; display: flex; flex-direction: column; gap: 8px; width: 280px; padding: 10px 12px; background: var(--glass); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(8px); }
-#volpop[hidden] { display: none; }
-#volpop .volrow { margin-top: 0; }
-#volpop input[type=range] { flex: 1 1 auto; min-width: 0; padding: 0; background: none; border: 0; border-radius: 0; accent-color: var(--gold); pointer-events: auto; }
-#volpop #bmaster { width: 100%; }
 #bvoicetoggle.off { opacity: .5; }
 #bmic.muted { opacity: .5; }
 #bmic.on { background: rgba(111,209,111,.9); color: #08130a; border-color: #b8e6b0; }
@@ -268,24 +261,7 @@ tr.me td { font-weight: 700; color: var(--gold); }
 .sw { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 7px; }
 .swatch { width: 32px; height: 32px; min-height: 0; padding: 0; border-radius: 50%; background: var(--c); border: 2px solid rgba(255,255,255,.25); }
 .swatch[aria-pressed="true"] { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(255,197,61,.45); }
-.cr-foot { margin-top: auto; padding: 14px 0 2px; position: sticky; bottom: -1px; background: #12151b; border-top: 1px solid rgba(255,255,255,.08); display: flex; gap: 8px; align-items: stretch; }
-.cr-foot > button { flex: 0 0 auto; } .cr-foot .yel { flex: 1 1 auto; width: auto; background: var(--gold); color: #1a1205; font-weight: 800; box-shadow: none; border-radius: 4px; }
-.gtog { display: flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: rgba(0,0,0,.35); }
-.gbtn { border-radius: 0; background: transparent; min-height: 46px; padding: 0 12px; font-size: 15px; color: var(--dim); }
-.gbtn[aria-pressed="true"] { background: var(--gold); color: #1a1205; }
-/* PUBG-style thumbnail grids */
-.osec h3 { margin: 14px 0 6px; font-size: 14px; font-weight: 700; color: #fff; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
-.osec h3::before { content: ''; width: 3px; height: 14px; background: var(--gold); }
-.ogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; }
-.ocard { position: relative; aspect-ratio: 1; min-height: 0; padding: 3px; border-radius: 3px; background: linear-gradient(180deg, #2a2d33, #181a1f); border: 2px solid rgba(255,255,255,.1); display: block; overflow: hidden; }
-.ocard svg { width: 100%; height: 100%; display: block; }
-.ocard span { position: absolute; left: 0; right: 0; bottom: 0; padding: 1px 2px; font-size: 10px; line-height: 1.2; text-align: center; background: rgba(0,0,0,.6); color: #ddd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ocard:hover { border-color: rgba(255,197,61,.55); }
-.ocard[aria-pressed="true"] { border-color: var(--gold); }
-.ocard[aria-pressed="true"]::after { content: ''; position: absolute; top: 0; left: 0; border-top: 16px solid var(--gold); border-right: 16px solid transparent; }
-.ocard.odef svg { padding: 12px; }
-.ogrid.shoes { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); }
-.osec .sw { margin-top: 8px; }
+.cr-foot { margin-top: auto; padding: 14px 0 2px; position: sticky; bottom: -1px; background: linear-gradient(transparent, #12151b 30%); }
 @media (max-width: 860px) { .cr-wrap { grid-template-columns: 1fr; } .cr-prev { min-height: 44vh; } .cr-opts { max-height: none; } }
 
 /* ---------- touch controls ---------- */
@@ -367,12 +343,6 @@ tr.me td { font-weight: 700; color: var(--gold); }
      the minimap nor the clock. */
   #sidecol { top: calc(94px + env(safe-area-inset-top)); right: calc(112px + env(safe-area-inset-right)); bottom: auto; left: auto; }
   #sidecol button.icon { width: 32px; height: 32px; font-size: 16px; }
-  /* volume pop-up: opens below the icon row, shifted 28px left of the
-     row's right edge so it stays clear of the zone pill — the pill is
-     centred under the minimap and its left edge can reach ~113px from the
-     screen edge with a long timer + 3-digit distance, so the pop-up's
-     right edge sits 140px out. */
-  #volpop { top: calc(100% + 8px); bottom: auto; right: 28px; left: auto; }
   /* exit: below the one-row top bar, clear of the status bars (top 105px). */
   #bexit { top: calc(66px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); min-height: 32px; }
   #lockhint { display: none !important; }
@@ -396,9 +366,8 @@ tr.me td { font-weight: 700; color: var(--gold); }
   #zonepill { top: calc(279px + env(safe-area-inset-top)); right: calc(66px + env(safe-area-inset-right)); transform: translateX(50%); }
   /* side icon row: below the zone pill, right-aligned under the minimap —
      there is no room left of the minimap in portrait (bars on the left,
-     minimap on the right). The volume pop-up opens below the row. */
+     minimap on the right). */
   #sidecol { top: calc(321px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); }
-  #volpop { right: 2px; left: auto; }
   /* exit: below the two-row top bar, clear of the status bars (top 155px). */
   #bexit { top: calc(110px + env(safe-area-inset-top)); }
   #mini { top: calc(155px + env(safe-area-inset-top)); width: 116px; height: 116px; }

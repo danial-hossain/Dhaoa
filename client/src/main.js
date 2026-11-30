@@ -4,7 +4,7 @@ import { PlayerAvatar, burst } from './avatars.js';
 import { CharacterLib, CharacterInstance } from './characters.js';
 import { TouchControls, isTouch } from './touch.js';
 import { Creator, describeLook } from './creator.js';
-import { randomLook, sanitizeLook, defaultLook, isOldDefaultLook } from './lookdata.js';
+import { randomLook, sanitizeLook, defaultLook, isOldDefaultLook, isPrevDefaultLook } from './lookdata.js';
 import { ZoneView } from './zone.js';
 import { Sound } from './audio.js';
 import { VoiceChat } from './voice.js';
@@ -75,10 +75,11 @@ document.addEventListener('keydown', ensureMusic);
 function updateMuteUI() {
   const m = store.get('dhaoa.muted') === '1';
   const a = $('bmute'); if (a) a.textContent = m ? 'সাউন্ড: বন্ধ' : 'সাউন্ড: চালু';
-  // the HUD speaker is ONE sound button now (it opens the sound pop-up):
-  // the speaker / speaker-x SVGs swap via the .muted class, no emoji.
-  const b = $('bmute2'); if (b) { b.classList.toggle('muted', m); b.setAttribute('aria-label', 'সাউন্ড সেটিংস'); }
-  const c = $('bmaster'); if (c) c.textContent = m ? 'সাউন্ড: বন্ধ' : 'সাউন্ড: চালু';
+  // the HUD speaker IS the one sound button (tap = mute / unmute): the
+  // speaker / speaker-x SVGs swap via the .muted class, no emoji, and the
+  // label says what a tap will do — there is no second master toggle
+  // anywhere (the old #volpop + #bmaster pop-up was the duplicate).
+  const b = $('bmute2'); if (b) { b.classList.toggle('muted', m); b.setAttribute('aria-label', m ? 'সাউন্ড বন্ধ — চালু করতে ট্যাপ করুন' : 'সাউন্ড চালু — বন্ধ করতে ট্যাপ করুন'); }
 }
 function toggleMute() {
   const m = store.get('dhaoa.muted') !== '1';
@@ -89,23 +90,16 @@ function toggleMute() {
   toast(m ? 'সাউন্ড বন্ধ' : 'সাউন্ড চালু');
 }
 $('bmute').onclick = toggleMute;
-// the HUD speaker is the ONE sound button: tap = open/close the sound
-// pop-up (master mute, music volume, others' voices all live inside it).
-// The master mute itself is the toggle at the top of the pop-up; tapping
-// anywhere outside the side column closes the pop-up again.
-$('bmute2').onclick = () => { const p = $('volpop'); if (p) p.hidden = !p.hidden; };
-const _bm = $('bmaster'); if (_bm) _bm.onclick = toggleMute;
-document.addEventListener('pointerdown', e => {
-  const p = $('volpop'); if (!p || p.hidden) return;
-  if (!e.target.closest || !e.target.closest('#sidecol')) p.hidden = true;
-});
+// the HUD speaker is the ONE sound button: tap = master mute / unmute.
+// Music + others'-voices volumes are set-once sliders in the lobby.
+$('bmute2').onclick = toggleMute;
 sound.setMuted(store.get('dhaoa.muted') === '1');
 updateMuteUI();
 
 // ---- music volume (music bus only; heartbeat/cues/voice/steps unaffected)
 // 0–100 in localStorage as dhaoa.musicVol, default 100 (= the original
-// loudness). Both sliders (lobby footer + sound pop-up) write the same
-// value and stay in sync. 0% = music silent, everything else audible.
+// loudness). The lobby slider writes the value. 0% = music silent,
+// everything else audible.
 function readMusicVol() {
   const v = parseInt(store.get('dhaoa.musicVol') || '100', 10);
   return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 100;
@@ -114,13 +108,11 @@ function applyMusicVol(v, save) {
   v = Math.max(0, Math.min(100, v | 0));
   if (save) store.set('dhaoa.musicVol', String(v));
   sound.setMusicVol(v / 100);
-  for (const id of ['bmusvol', 'bmusvol2']) { const el = $(id); if (el) el.value = String(v); }
+  const el = $('bmusvol'); if (el) el.value = String(v);
   const t = $('bmusvoltxt'); if (t) t.textContent = v + '%';
-  const t2 = $('bmusvol2txt'); if (t2) t2.textContent = v + '%';
 }
-const _mv1 = $('bmusvol'), _mv2 = $('bmusvol2');
+const _mv1 = $('bmusvol');
 if (_mv1) _mv1.addEventListener('input', () => applyMusicVol(parseInt(_mv1.value, 10) || 0, true));
-if (_mv2) _mv2.addEventListener('input', () => applyMusicVol(parseInt(_mv2.value, 10) || 0, true));
 applyMusicVol(readMusicVol(), false);
 // pause all audio while the tab is hidden (music, heartbeat, cues)
 document.addEventListener('visibilitychange', () => {
@@ -217,10 +209,10 @@ async function setPTT(on) {
 addEventListener('keydown', e => { if (e.code === 'KeyT' && G.match && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) setPTT(true); });
 addEventListener('keyup', e => { if (e.code === 'KeyT') setPTT(false); });
 
-// ---- others' voices: how loud nearby players sound (in the sound
-// pop-up, under the master mute + music rows). The small toggle stops /
-// starts hearing other players (persisted as dhaoa.othersMuted) and the
-// slider sets their loudness (0% = silent, same as muted, persisted as
+// ---- others' voices: how loud nearby players sound (set in the lobby,
+// next to the music slider). The small toggle stops / starts hearing
+// other players (persisted as dhaoa.othersMuted) and the slider sets
+// their loudness (0% = silent, same as muted, persisted as
 // dhaoa.voiceVol). Only remote voices go through this gain — your own mic,
 // heartbeat and cues are untouched. Master mute still silences everything.
 function readVoiceVol() {
@@ -280,13 +272,14 @@ let myLook = (() => { try { return sanitizeLook(JSON.parse(localStorage.getItem(
 // Round-4 one-time migration: a look saved before the PUBG default (the old
 // auto-saved full dress — female, grey টি-শার্ট + green সালোয়ার) kept
 // overriding the new default, so the character still wore a full dress.
-// Retire it once: start from the PUBG default (small vest + shorts). The
-// version flag makes the migration run only once, so a look the user picks
-// afterwards is never touched.
-// lookV 3: one-time reset to the new PUBG-style default (saved looks from older versions are dropped once).
-try { if (myLook && localStorage.getItem('dhaoa.lookV') !== '4') { myLook = defaultLook(); localStorage.setItem('dhaoa.look', JSON.stringify(myLook)); } } catch {}
+// Retire it once: start from the PUBG default. Round 7 retires the
+// round-5 vest default the same way (lookV '3'): the PUBG default is now
+// bra + underwear (female) / bare chest + shorts (male). The version flag
+// makes the migration run only once, so a look the user picks afterwards
+// is never touched.
+try { if (myLook && (isOldDefaultLook(myLook) || isPrevDefaultLook(myLook)) && localStorage.getItem('dhaoa.lookV') !== '3') myLook = defaultLook(); } catch {}
 if (!myLook) { myLook = defaultLook(); try { localStorage.setItem('dhaoa.look', JSON.stringify(myLook)); } catch {} }
-try { localStorage.setItem('dhaoa.lookV', '4'); } catch {}
+try { localStorage.setItem('dhaoa.lookV', '3'); } catch {}
 const mirpur = { x: (90.3687 - OV.origin[0]) * OV.kx, z: (23.8069 - OV.origin[1]) * OV.ky };
 
 const G = {
