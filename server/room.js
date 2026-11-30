@@ -91,10 +91,10 @@ export class Room {
   canJoin() { return this.state === 'lobby' && this.activeCount() < CFG.maxPlayers; }
   activeCount() { let n = 0; for (const p of this.players.values()) if (!p.removed) n++; return n; }
 
-  addPlayer(ws, name, char, look) {
+  addPlayer(ws, name, char, look, pid = null) {
     const id = this.nextId++;
     const p = {
-      id, name: String(name || 'Player').slice(0, 16), ws, token: crypto.randomBytes(12).toString('hex'), char: pickChar(char), look: null,
+      id, pid, name: String(name || 'Player').slice(0, 16), ws, token: crypto.randomBytes(12).toString('hex'), char: pickChar(char), look: null,
       ready: false, connected: true, discAt: 0, inMatch: false, removed: false,
       // anti-cheat: per-player rate limiter + violation tracker (bots never get one; they have no socket)
       limiter: new RateLimiter(), violations: new ViolationTracker(),
@@ -169,7 +169,7 @@ export class Room {
       t: 'lobby', code: this.code, host: this.hostId, mode: this.mode, state: this.state, public: this.isPublic,
       modes: Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, { name: m.name, total: m.total }])),
       players: [...this.players.values()].filter(p => !p.removed)
-        .map(p => ({ id: p.id, name: p.name, char: p.char, ready: p.ready, connected: p.connected, inMatch: p.inMatch })),
+        .map(p => ({ id: p.id, pid: p.pid || null, name: p.name, char: p.char, ready: p.ready, connected: p.connected, inMatch: p.inMatch })),
       minPlayers: CFG.minPlayers, maxPlayers: CFG.maxPlayers, bots: this.botCount, botDiff: this.botDiff,
       autoIn: this.autoAt ? Math.max(0, Math.ceil((this.autoAt - now()) / 1000)) : null, publicFill: this.publicFill,
     });
@@ -201,13 +201,20 @@ export class Room {
       case 'mode':
         if (this.state === 'lobby' && p.id === this.hostId && MODES[m.mode]) { this.mode = m.mode; this.broadcastLobby(); }
         break;
-      case 'start':
+      case 'start': {
         if (this.state !== 'lobby') return;
-        if (this.isPublic) { this.autoAt = now(); return; }
+        const humans = [...this.players.values()].filter(q => !q.removed && !q.isBot && q.connected);
+        if (this.isPublic) {
+          if (humans.some(q => !q.ready)) return this.send(p, { t: 'error', msg: 'শুরু করতে আগে "প্রস্তুত" বাটনে ক্লিক করুন।' });
+          this.autoAt = now();
+          return;
+        }
         if (p.id !== this.hostId) return this.send(p, { t: 'error', msg: 'শুধু হোস্ট ম্যাচ শুরু করতে পারে।' });
         if (this.connectedCount() + this.botCount < CFG.minPlayers) return this.send(p, { t: 'error', msg: 'কমপক্ষে ২ জন লাগবে। একটা বট যোগ করুন বা বন্ধুকে ডাকুন।' });
+        if (humans.filter(q => q.id !== this.hostId).some(q => !q.ready)) return this.send(p, { t: 'error', msg: 'সবাই প্রস্তুত না হওয়া পর্যন্ত ম্যাচ শুরু করা যাবে না।' });
         this.startMatch();
         break;
+      }
       case 'bots':
         if (this.state === 'lobby' && !this.isPublic && p.id === this.hostId) {
           this.botCount = Math.max(0, Math.min(CFG.maxPlayers - this.connectedCount(), Math.floor(Number(m.n) || 0)));
@@ -419,7 +426,7 @@ export class Room {
       phases: m.def.phases.map(ph => ({ key: ph.key, n: ph.n || 0, dur: ph.dur, final: !!ph.final })),
       area: { name: m.area.name, bn: m.area.bn }, zone: this.currentZone(), cap: m.cap, startPlayers: m.startPlayers,
       you: { id: p.id, char: p.mchar || resolveChar(p.char), look: p.look || null, role: p.inMatch ? p.role : 'spectator', x: p.x ?? m.zones[0].x, z: p.z ?? m.zones[0].z, yaw: p.yaw || 0, alive: !!p.alive },
-      roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, name: q.name, char: q.mchar || resolveChar(q.char), look: q.look || null, bot: !!q.isBot })),
+      roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, pid: q.pid || null, name: q.name, char: q.mchar || resolveChar(q.char), look: q.look || null, bot: !!q.isBot })),
       cfg: { speed: CFG.speed, stamina: CFG.stamina, proximity: CFG.proximity, heartbeatRange: CFG.heartbeatRange, sprintPenaltyScale: CFG.sprintPenaltyScale, maxHp: CFG.maxHp },
       elapsed: m.elapsed, map: { origin: OVERVIEW.origin },
     };
@@ -490,11 +497,13 @@ export class Room {
       if (!p.connected && !p.removed && t - p.discAt > CFG.reconnectGrace * 1000) this.removePlayer(p, 'timeout');
     }
     if (this.state === 'lobby' && this.isPublic) {
-      if (this.connectedCount() > 0) {
+      const humans = [...this.players.values()].filter(q => !q.removed && !q.isBot && q.connected);
+      const allReady = humans.length > 0 && humans.every(q => q.ready);
+      if (allReady) {
         if (!this.autoAt) { this.autoAt = t + CFG.publicCountdown * 1000; this.broadcastLobby(); }
         else if (t >= this.autoAt) { this.startMatch(); return; }
         else if (this.tickN % CFG.tickHz === 0) this.broadcastLobby();
-      } else this.autoAt = null;
+      } else if (this.autoAt) { this.autoAt = null; this.broadcastLobby(); }
     }
     if (this.state !== 'playing') return;
     const m = this.match;
@@ -707,7 +716,7 @@ export class Room {
       else status = p.outcome; // captured | zone | left
       const won = winner === 'hiders' ? (p.alive && p.role === 'hider') : (finalRole === 'hunter' || (p.alive && p.role === 'hunter'));
       return {
-        id: p.id, name: p.name, bot: !!p.isBot, startRole: p.id === m.initialHunter ? 'hunter' : 'hider', finalRole, status, won,
+        id: p.id, pid: p.pid || null, name: p.name, bot: !!p.isBot, startRole: p.id === m.initialHunter ? 'hunter' : 'hider', finalRole, status, won,
         captures: p.captures || 0, time: Math.round(p.alive ? m.elapsed : (p.endedAt ?? m.elapsed)),
         convertedAt: p.convertedAt != null ? Math.round(p.convertedAt) : null,
       };

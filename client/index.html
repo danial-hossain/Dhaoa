@@ -44,6 +44,7 @@
       <h1>ধাওয়া</h1>
       <p class="tag">একজন শিকারি দিয়ে শুরু। যাকে ছোঁবে, সে-ও শিকারি। জোন ছোট হয়, বুক ধুকধুক করে।</p>
       <div id="onlinebadge" class="online-badge" hidden><span class="dot"></span><span id="onlinecount">0</span> জন অনলাইন</div>
+      <div class="idbar"><span>আইডি: <b id="mypid"></b></span><button id="bpidcopy" class="ghost sm" type="button">কপি</button><button id="bfriends" class="ghost sm" type="button">👥 বন্ধু (০)</button></div>
     </header>
 
     <div id="join" class="panel-g">
@@ -116,6 +117,16 @@
     <span>ঢাকা শহর লোড হচ্ছে…</span>
     <div class="cbar"><i id="citybar"></i></div>
   </div>
+  <div id="friendsmodal" class="smodal" hidden>
+    <div class="panel-g scard">
+      <div class="shead"><h3>বন্ধু ও আইডি</h3><button id="bfriendsclose" class="ghost sm" type="button" aria-label="বন্ধ করুন">✕</button></div>
+      <div class="fadd-id"><span>আপনার আইডি: <b id="mypid2"></b></span><button id="bpidcopy2" class="ghost sm" type="button">কপি</button></div>
+      <div class="fadd-row"><input id="faddid" maxlength="12" placeholder="বন্ধুর আইডি (যেমন DH-A1B2C3)" aria-label="বন্ধুর আইডি"><button id="bfadd" class="cta sm" type="button">যোগ করুন</button></div>
+      <div id="freqwrap" hidden><span class="lbl">বন্ধু অনুরোধ</span><ul id="freqlist" class="flist"></ul></div>
+      <span class="lbl">বন্ধু তালিকা</span>
+      <ul id="flist" class="flist"></ul>
+    </div>
+  </div>
   <div id="settingsmodal" class="smodal" hidden>
     <div class="panel-g smodal-card">
       <div class="smodal-head">
@@ -161,6 +172,7 @@
   <div class="hud-tl">
     <div id="role" class="pill"></div>
     <button id="bexit" type="button" aria-label="ম্যাচ থেকে বের হন">✕ বের হন</button>
+    <button id="btab" type="button" aria-label="খেলোয়াড় তালিকা">👥 তালিকা (Tab)</button>
   </div>
 
   <div class="hud-tc">
@@ -254,6 +266,14 @@
   <button id="bmapclose" class="ghost" type="button">বন্ধ</button>
 </section>
 <div id="rotate" hidden><div><b>ফোনটা আড়াআড়ি করে ধরুন</b><p>পাশাপাশি (landscape) ধরলে খেলা সবচেয়ে ভালো লাগে।</p><button id="brotate" class="ghost" type="button">এভাবেই খেলব</button></div></div>
+
+<!-- ============ TAB SCOREBOARD ============ -->
+<section id="scoreboard" class="screen" hidden aria-label="ম্যাচের খেলোয়াড় তালিকা">
+  <div class="res panel-g sb-card">
+    <div class="shead"><h3>ম্যাচের খেলোয়াড় তালিকা</h3><button id="bsbclose" class="ghost sm" type="button">বন্ধ (Tab)</button></div>
+    <div class="scroll"><table id="sbtable"><thead><tr><th class="num">#</th><th>খেলোয়াড়</th><th>অবস্থা</th><th class="num">ধরেছে</th></tr></thead><tbody id="sbtbody"></tbody></table></div>
+  </div>
+</section>
 
 <!-- ============ RESULTS ============ -->
 <!-- Layout: centred glass card (max 960px, 92dvh) with 3-part flex column:

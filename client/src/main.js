@@ -607,7 +607,7 @@ function connect(join) {
     const ws = new WebSocket(`${proto}://${location.host}/ws`);
     G.ws = ws;
     let welcomed = false;
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', ...join }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', pid: myPid, ...join }));
     ws.onmessage = e => {
       const m = JSON.parse(e.data);
       if (m.t === 'welcome') { welcomed = true; resolve(m); }
@@ -654,6 +654,13 @@ function onMessage(m) {
     case 'corr': ctl.applyCorrection(m.x, m.z); break;
     case 'ev': onEvent(m); break;
     case 'end': onEnd(m); break;
+    case 'friend-req': onFriendReq(m); break;
+    case 'friend-acc': addSavedFriend(m.fromPid, m.fromName); toast(`${m.fromName} আপনার বন্ধু হয়েছে!`); renderFriends(); break;
+    case 'friend-inv': toast(`${m.fromName} রুমে ডেকেছে: ${m.code}`, 5000); if ($('code')) { $('code').value = m.code; syncJoinBtn(); } break;
+    case 'friend-ack':
+      if (m.kind === 'friend-req') toast(m.online ? `${m.toName || m.toPid}-কে অনুরোধ পাঠানো হয়েছে` : `${m.toPid} অনলাইনে নেই — তালিকায় সেভ করা হয়েছে`);
+      else if (m.kind === 'friend-inv') toast(m.online ? `${m.toName || m.toPid}-কে আমন্ত্রণ পাঠানো হয়েছে` : `${m.toPid} এখন অনলাইনে নেই`);
+      break;
     case 'v-offer': case 'v-answer': case 'v-ice': voice.handleSignal(m); break;
   }
 }
@@ -895,7 +902,84 @@ $('rcode').onclick = async () => {
   try { await navigator.clipboard.writeText(G.code); toast('রুম কোড কপি হয়েছে ✓'); } catch { toast(G.code); }
 };
 $('rcode').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('rcode').click(); } });
-$('bback').onclick = () => { $('results').hidden = true; $('lobby').hidden = false; renderLobby(); };
+// ---- Player ID & Friend System ----
+const genPid = () => 'DH-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+const myPid = (() => {
+  let id = store.get('dhaoa.pid');
+  if (!id || !/^DH-[A-Z0-9]{4,8}$/.test(id)) { id = genPid(); store.set('dhaoa.pid', id); }
+  return id;
+})();
+if ($('mypid')) $('mypid').textContent = myPid;
+if ($('mypid2')) $('mypid2').textContent = myPid;
+const copyPid = async () => { try { await navigator.clipboard.writeText(myPid); toast('আইডি কপি হয়েছে ✓'); } catch { toast(myPid); } };
+if ($('bpidcopy')) $('bpidcopy').onclick = copyPid;
+if ($('bpidcopy2')) $('bpidcopy2').onclick = copyPid;
+
+let friends = (() => { try { return JSON.parse(store.get('dhaoa.friends') || '[]'); } catch { return []; } })();
+let friendReqs = [];
+const saveFriends = () => store.set('dhaoa.friends', JSON.stringify(friends));
+const isFriend = pid => !!pid && friends.some(f => f.pid === pid);
+function addSavedFriend(pid, name) {
+  if (!pid || pid === myPid) return;
+  const ex = friends.find(f => f.pid === pid);
+  if (ex) { if (name && name !== pid) ex.name = name; }
+  else friends.push({ pid, name: name || pid });
+  saveFriends();
+  renderFriends();
+}
+function sendFriendReq(pid, name) {
+  if (!pid || pid === myPid) return;
+  if (isFriend(pid)) { toast('ইতিমধ্যে বন্ধু'); return; }
+  addSavedFriend(pid, name);
+  send({ t: 'friend-req', toPid: pid });
+}
+function onFriendReq(m) {
+  if (!m.fromPid || isFriend(m.fromPid)) return;
+  if (!friendReqs.some(r => r.pid === m.fromPid)) friendReqs.push({ pid: m.fromPid, name: m.fromName || m.fromPid });
+  toast(`${m.fromName || m.fromPid} বন্ধু হতে চায়`);
+  renderFriends();
+}
+const friendBtnHtml = (pid, name) => (!pid || pid === myPid) ? ''
+  : isFriend(pid) ? '<span class="rchip win">বন্ধু ✓</span>'
+  : `<button class="ghost fbtn" type="button" data-fpid="${esc(pid)}" data-fname="${esc(name)}">+ বন্ধু</button>`;
+
+function renderFriends() {
+  if ($('bfriends')) $('bfriends').textContent = `👥 বন্ধু (${bn(friends.length)})${friendReqs.length ? ' •' : ''}`;
+  const rw = $('freqwrap'), rl = $('freqlist'), fl = $('flist');
+  if (rw && rl) {
+    rw.hidden = friendReqs.length === 0;
+    rl.innerHTML = friendReqs.map(r => `<li><span>${esc(r.name)} <small>(${esc(r.pid)})</small></span><span class="fbtns"><button class="cta fbtn" type="button" data-facc="${esc(r.pid)}" data-fname="${esc(r.name)}">গ্রহণ</button><button class="ghost fbtn" type="button" data-fdec="${esc(r.pid)}">বাতিল</button></span></li>`).join('');
+  }
+  if (fl) {
+    fl.innerHTML = friends.length ? friends.map(f => `<li><span>${esc(f.name)} <small>(${esc(f.pid)})</small></span><span class="fbtns">${G.code ? `<button class="ghost fbtn" type="button" data-finv="${esc(f.pid)}">আমন্ত্রণ</button>` : ''}<button class="ghost fbtn" type="button" data-fdel="${esc(f.pid)}">মুছুন</button></span></li>`).join('')
+      : '<li class="empty"><span>কোনো বন্ধু নেই — আইডি দিয়ে বা প্লেয়ার তালিকা থেকে যোগ করুন</span></li>';
+  }
+}
+renderFriends();
+if ($('bfriends')) $('bfriends').onclick = () => { renderFriends(); $('friendsmodal').hidden = false; };
+if ($('bfriendsclose')) $('bfriendsclose').onclick = () => { $('friendsmodal').hidden = true; };
+if ($('friendsmodal')) $('friendsmodal').addEventListener('click', e => { if (e.target === $('friendsmodal')) $('friendsmodal').hidden = true; });
+if ($('bfadd')) $('bfadd').onclick = () => {
+  const pid = ($('faddid')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (pid.length < 4 || pid === myPid) { toast('সঠিক বন্ধু আইডি দিন'); return; }
+  $('faddid').value = '';
+  sendFriendReq(pid, pid);
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-fpid], button[data-facc], button[data-fdec], button[data-finv], button[data-fdel]');
+  if (!b) return;
+  if (b.dataset.fpid) { sendFriendReq(b.dataset.fpid, b.dataset.fname); renderLobby(); if (!$('scoreboard').hidden) renderScoreboard(); }
+  else if (b.dataset.facc) { addSavedFriend(b.dataset.facc, b.dataset.fname); friendReqs = friendReqs.filter(r => r.pid !== b.dataset.facc); send({ t: 'friend-acc', toPid: b.dataset.facc }); renderFriends(); }
+  else if (b.dataset.fdec) { friendReqs = friendReqs.filter(r => r.pid !== b.dataset.fdec); renderFriends(); }
+  else if (b.dataset.finv) { send({ t: 'friend-inv', toPid: b.dataset.finv, code: G.code }); }
+  else if (b.dataset.fdel) { friends = friends.filter(f => f.pid !== b.dataset.fdel); saveFriends(); renderFriends(); }
+});
+
+$('bback').onclick = () => {
+  $('results').hidden = true;
+  if (G.lobby && G.inRoom) { showRoom(); renderLobby(); $('lobby').hidden = false; }
+  else { leaveToStart(); }
+};
 $('bleave2').onclick = () => { $('results').hidden = true; leaveRoom(); };
 $('bleave').onclick = () => leaveRoom();
 
@@ -920,7 +1004,7 @@ function renderLobby() {
   const host = L.host === G.id;
   sel.disabled = !host || L.state !== 'lobby';
   // TODO: add host-only "বের করুন" (kick) button on other players' rows once server supports a host-kick socket message
-  const rows = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''}</span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">প্রস্তুত</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`);
+  const rows = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''} ${friendBtnHtml(p.pid, p.name)}</span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">প্রস্তুত</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`);
   const maxSlots = Math.min(L.maxPlayers || 24, Math.max(L.players.length + 2, 6));
   for (let i = L.players.length; i < maxSlots; i++) rows.push('<li class="empty"><span>অপেক্ষায়...</span><span class="tag">খালি</span></li>');
   $('plist').innerHTML = rows.join('');
@@ -933,22 +1017,23 @@ function renderLobby() {
   $('pubinfo').hidden = !L.public;
   $('nbots').value = String(L.bots || 0); $('nbots').disabled = !host || L.state !== 'lobby';
   const me = L.players.find(p => p.id === G.id);
-  const allReady = L.players.filter(p => p.connected && p.id !== L.host).every(p => p.ready);
+  const allReady = L.players.filter(p => p.connected && (L.public || p.id !== L.host)).every(p => p.ready);
   if (L.public) {
     const fill = Math.max(0, (L.publicFill || 6) - humans);
     const pct = L.autoIn != null ? Math.max(0, Math.min(100, (1 - L.autoIn / 15) * 100)) : 0;
     $('pubinfo').innerHTML = L.state === 'playing' ? '<b>ম্যাচ চলছে</b>পরের ম্যাচে আপনি খেলবেন।'
+      : !allReady ? `<b>প্রস্তুত হোন</b>সবাই "প্রস্তুত" চাপলে ${bn(15)} সেকেন্ডে ম্যাচ শুরু হবে (${bn(humans)} জন অনলাইন${fill ? ` + ${bn(fill)} বট` : ''})`
       : `<b>${L.autoIn != null ? bn(L.autoIn) : '…'} সেকেন্ডে শুরু</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · দ্রুত ম্যাচ (৬ মিনিট)<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
-    $('bstart').hidden = L.state !== 'lobby'; $('bstart').disabled = false; $('bstart').textContent = 'এখনই শুরু করুন';
-    $('startreason').textContent = '';
-    $('bready').hidden = true;
+    $('bstart').hidden = L.state !== 'lobby'; $('bstart').disabled = !allReady; $('bstart').textContent = 'এখনই শুরু করুন';
+    $('startreason').textContent = !allReady ? 'শুরু করতে আগে "প্রস্তুত" বাটনে ক্লিক করুন' : '';
+    $('bready').hidden = L.state !== 'lobby';
     $('waitmsg').textContent = 'অন্য খেলোয়াড় এলে তারা এই রুমে যোগ দেবে। খালি জায়গা বট দিয়ে ভরা হবে।';
     $('waitmsg').hidden = false;
   } else {
     $('bstart').hidden = !host; $('bready').hidden = false; $('bstart').textContent = 'ম্যাচ শুরু করুন';
     const lackPlayers = humans + (L.bots || 0) < L.minPlayers;
-    $('bstart').disabled = lackPlayers || L.state !== 'lobby';
-    $('startreason').textContent = !host ? '' : L.state !== 'lobby' ? 'ম্যাচ চলছে' : lackPlayers ? `কমপক্ষে ${bn(L.minPlayers)} জন লাগবে` : !allReady ? 'সবাই প্রস্তুত নয় (চাইলে শুরু করতে পারেন)' : '';
+    $('bstart').disabled = lackPlayers || !allReady || L.state !== 'lobby';
+    $('startreason').textContent = !host ? '' : L.state !== 'lobby' ? 'ম্যাচ চলছে' : lackPlayers ? `কমপক্ষে ${bn(L.minPlayers)} জন লাগবে` : !allReady ? 'সবাই প্রস্তুত না হলে শুরু করা যাবে না' : '';
     const hasBots = (L.bots || 0) > 0;
     $('waitmsg').hidden = hasBots && L.state === 'lobby' && !lackPlayers;
     $('waitmsg').textContent = L.state === 'playing' ? 'একটা ম্যাচ চলছে। আপনি দর্শক হিসেবে দেখছেন, পরের ম্যাচে খেলবেন।'
@@ -980,7 +1065,10 @@ function startMatch(m, spectate) {
   G.match = m;
   ctl.cfg = { ...DEFAULT_CFG, ...m.cfg };
   G.roster = new Map(m.roster.map(r => [r.id, r.name]));
+  G.rosterPid = new Map(m.roster.map(r => [r.id, r.pid || null]));
   G.rosterBot = new Map(m.roster.map(r => [r.id, !!r.bot]));
+  G.rosterCaps = new Map(m.roster.map(r => [r.id, 0]));
+  G.rosterState = new Map(m.roster.map(r => [r.id, r.id === G.id && !spectate ? (m.you.role === 'hunter' ? 'hunter' : 'hider') : 'alive']));
   G.rosterChar = new Map(m.roster.map(r => [r.id, r.char]));
   G.rosterLook = new Map(m.roster.map(r => [r.id, r.look]));
   for (const c of new Set(m.roster.map(r => r.char))) chars.template(c).catch(() => { });
@@ -1106,7 +1194,10 @@ function onEvent(e) {
       break;
     case 'zone': feed('পরের জোন ঘোষণা হয়েছে (সাদা বৃত্ত)', 'yel'); sound.cue('zone'); break;
     case 'convert': {
+      G.rosterState?.set(e.id, 'infected');
+      if (e.by) G.rosterCaps?.set(e.by, (G.rosterCaps.get(e.by) || 0) + 1);
       feed(`${e.byName} ধরেছে ${e.name}-কে → এখন শিকারি (${e.hunters}/${e.cap})`, 'red');
+      if (!$('scoreboard').hidden) renderScoreboard();
       const a = G.avatars.get(e.id); if (a) burst(world.scene, a.root.position.x, a.root.position.z, '#e2453c');
       // the catch kick: Hunter kicks, caught player stumbles (visual only, ~0.9s)
       const hunter = avatarOf(e.by); if (hunter) hunter.kick();
@@ -1121,7 +1212,10 @@ function onEvent(e) {
       break;
     }
     case 'elim': {
+      G.rosterState?.set(e.id, e.cause === 'captured' ? 'captured' : e.cause === 'zone' ? 'zone' : 'left');
+      if (e.by) G.rosterCaps?.set(e.by, (G.rosterCaps.get(e.by) || 0) + 1);
       const txt = e.cause === 'captured' ? `${e.byName} ধরেছে ${e.name}-কে · শিকারি পূর্ণ, তাই বাদ` : e.cause === 'zone' ? `${e.name} জোনের বাইরে বাদ পড়েছে` : `${e.name} চলে গেছে`;
+      if (!$('scoreboard').hidden) renderScoreboard();
       feed(txt, e.cause === 'zone' ? 'blue' : 'red');
       const a = avatarOf(e.id);
       if (a) {
@@ -1140,9 +1234,54 @@ function onEvent(e) {
       break;
     }
     case 'promote': feed(`${e.name} এখন শিকারি (আগের শিকারি চলে গেছে)`, 'red'); if (mine) center('আপনি এখন শিকারি', 'শিকারি চলে যাওয়ায় আপনাকে বাছাই করা হয়েছে', 3000); break;
-    case 'left': feed(`${e.name} খেলা ছেড়ে গেছে`); break;
+    case 'left': G.rosterState?.set(e.id, 'left'); feed(`${e.name} খেলা ছেড়ে গেছে`); if (!$('scoreboard').hidden) renderScoreboard(); break;
   }
 }
+
+function renderScoreboard() {
+  if (!G.match || !$('sbtbody')) return;
+  const plMap = new Map((G.snap?.pl || []).map(r => [r[0], r]));
+  const STATE_LBL = {
+    hunter: '<span class="rchip win">🔍 শিকারি</span>',
+    infected: '<span class="rchip win">🔍 সংক্রমিত</span>',
+    hider: '<span class="rchip">🙈 লুকানো</span>',
+    alive: '<span class="rchip">জীবিত</span>',
+    captured: '<span class="rchip out">✕ ধরা পড়ে বাদ</span>',
+    zone: '<span class="rchip out">✕ জোনে বাদ</span>',
+    left: '<span class="rchip out">✕ চলে গেছে</span>',
+  };
+  const rows = [...G.roster.entries()].map(([id, name]) => {
+    const live = plMap.get(id);
+    let st = G.rosterState?.get(id) || 'alive';
+    if (live) st = live[5] ? (st === 'infected' ? 'infected' : 'hunter') : (id === G.id ? 'hider' : 'alive');
+    const caps = G.rosterCaps?.get(id) || 0;
+    const pid = G.rosterPid?.get(id);
+    const bot = G.rosterBot?.get(id);
+    return { id, name, st, caps, pid, bot };
+  }).sort((a, b) => (b.caps - a.caps) || a.name.localeCompare(b.name));
+  $('sbtbody').innerHTML = rows.map((r, i) => `<tr class="${r.id === G.id ? 'me' : ''}">` +
+    `<td class="num">${bn(i + 1)}</td>` +
+    `<td><span class="res-pname"><span>${esc(r.name)}${r.id === G.id ? ' (আপনি)' : ''}</span>${!r.bot ? friendBtnHtml(r.pid, r.name) : ''}</span></td>` +
+    `<td>${STATE_LBL[r.st] || r.st}</td>` +
+    `<td class="num">${bn(r.caps)}</td>` +
+    `</tr>`).join('');
+}
+function toggleScoreboard(v) {
+  if (!$('scoreboard')) return;
+  $('scoreboard').hidden = !v;
+  if (v) renderScoreboard();
+}
+if ($('btab')) $('btab').onclick = () => toggleScoreboard($('scoreboard').hidden);
+if ($('bsbclose')) $('bsbclose').onclick = () => toggleScoreboard(false);
+addEventListener('keydown', e => {
+  if (e.code === 'Tab' && G.match && !(e.target && e.target.tagName === 'INPUT')) {
+    e.preventDefault();
+    if ($('scoreboard').hidden) toggleScoreboard(true);
+  }
+});
+addEventListener('keyup', e => {
+  if (e.code === 'Tab' && G.match && !$('scoreboard').hidden) toggleScoreboard(false);
+});
 
 const bnFmt = new Intl.NumberFormat('bn-BD');
 const bnNum = n => bnFmt.format(Number(n) || 0);
@@ -1212,9 +1351,10 @@ function onEnd(m) {
     const conv = r.convertedAt != null && r.status !== 'hunter' ? ` (${bnTime(r.convertedAt)})` : '';
     const meChip = r.id === G.id ? '<span class="rchip me">আপনি</span>' : '';
     const mvpChip = r.id === mvpId ? '<span class="rchip mvp">🏆 MVP</span>' : '';
+    const fChip = !r.bot ? friendBtnHtml(r.pid, r.name) : '';
     return `<tr class="${r.won ? 'won' : ''} ${r.id === G.id ? 'me' : ''}">` +
       `<td class="num">${bnNum(i + 1)}</td>` +
-      `<td><span class="res-pname"><span>${esc(r.name)}</span>${meChip}${mvpChip}</span></td>` +
+      `<td><span class="res-pname"><span>${esc(r.name)}</span>${meChip}${mvpChip}${fChip}</span></td>` +
       `<td>${startTxt}</td>` +
       `<td>${resChip} ${esc(ST[r.status] || r.status)}${conv}</td>` +
       `<td class="num">${bnNum(r.captures)}</td>` +
@@ -1230,7 +1370,7 @@ function endMatchView() {
   for (const a of G.avatars.values()) a.dispose(); G.avatars.clear();
   if (G.me) { G.me.dispose(); G.me = null; }
   zoneView.hide(); toggleBig(false);
-  $('hud').hidden = true; $('zonepill').hidden = true; $('leaveconfirm').hidden = true; sound.heartbeat(0); sound.musicStop();
+  $('hud').hidden = true; $('zonepill').hidden = true; $('leaveconfirm').hidden = true; if ($('scoreboard')) $('scoreboard').hidden = true; sound.heartbeat(0); sound.musicStop();
   releaseWakeLock();
   voice.stop(); sound.ambientStop(); // voice mesh + ambient beds close with the match
   if (tc) tc.show(false);

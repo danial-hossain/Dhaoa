@@ -55,8 +55,10 @@ function createRoom(isPublic) {
   return room;
 }
 
+const onlineByPid = new Map(); // pid -> { ws, name, getCode }
+
 wss.on('connection', ws => {
-  let room = null, player = null;
+  let room = null, player = null, myPid = null, myName = 'Player';
   // anti-cheat: one limiter per socket. '*' counts every message, even
   // garbage that never parses; 'join' caps room-join attempts.
   const limiter = new RateLimiter();
@@ -68,6 +70,26 @@ wss.on('connection', ws => {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m.t !== 'string') return;
+    if (m.t === 'ident') {
+      const pid = String(m.pid || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+      const nm = String(m.name || '').trim().slice(0, 16) || 'Player';
+      if (pid) { myPid = pid; myName = nm; onlineByPid.set(pid, { ws, name: nm, getCode: () => room?.code || null }); }
+      return;
+    }
+    if (m.t === 'friend-req' || m.t === 'friend-acc' || m.t === 'friend-inv') {
+      const toPid = String(m.toPid || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+      if (!myPid || !toPid || toPid === myPid) return;
+      const target = onlineByPid.get(toPid);
+      if (target && target.ws.readyState === 1) {
+        const fromName = player?.name || myName;
+        const payload = { t: m.t, fromPid: myPid, fromName, code: m.t === 'friend-inv' ? (room?.code || String(m.code || '').slice(0, 4)) : undefined };
+        try { target.ws.send(JSON.stringify(payload)); } catch {}
+        try { ws.send(JSON.stringify({ t: 'friend-ack', kind: m.t, toPid, toName: target.name, online: true })); } catch {}
+      } else {
+        try { ws.send(JSON.stringify({ t: 'friend-ack', kind: m.t, toPid, online: false })); } catch {}
+      }
+      return;
+    }
     if (m.t === 'join') {
       if (player) return;
       if (!limiter.allow('join', t)) {
@@ -76,6 +98,8 @@ wss.on('connection', ws => {
         return;
       }
       const name = String(m.name || '').trim().slice(0, 16) || 'Player';
+      const pid = String(m.pid || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12) || null;
+      if (pid) { myPid = pid; myName = name; onlineByPid.set(pid, { ws, name, getCode: () => room?.code || null }); }
       const code = String(m.code || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
       if (m.token && code && rooms.has(code)) {
         const r = rooms.get(code), p = r.reconnect(ws, String(m.token));
@@ -87,17 +111,20 @@ wss.on('connection', ws => {
         room = rooms.get(code);
         if (!room) { ws.send(JSON.stringify({ t: 'error', msg: `Room ${code} was not found.` })); room = null; return; }
         if (!room.canJoin()) {
-          if (room.state === 'playing' && room.activeCount() < 24) { player = room.addPlayer(ws, name, m.char, m.look); return; }
+          if (room.state === 'playing' && room.activeCount() < 24) { player = room.addPlayer(ws, name, m.char, m.look, pid); return; }
           ws.send(JSON.stringify({ t: 'error', msg: 'That room is full.' })); room = null; return;
         }
       } else return;
-      player = room.addPlayer(ws, name, m.char, m.look);
+      player = room.addPlayer(ws, name, m.char, m.look, pid);
       log(`room ${room.code}: ${player.name} joined`);
       return;
     }
     if (room && player) room.onMessage(player, m);
   });
-  ws.on('close', () => { if (room && player && player.ws === ws) room.disconnect(player); });
+  ws.on('close', () => {
+    if (myPid && onlineByPid.get(myPid)?.ws === ws) onlineByPid.delete(myPid);
+    if (room && player && player.ws === ws) room.disconnect(player);
+  });
   ws.on('error', () => {});
 });
 
