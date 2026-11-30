@@ -593,6 +593,7 @@ export class CharacterInstance {
     dt *= CharacterInstance.timeScale; // catch slow-mo stretches the blend
     let target = speed < 0.3 ? 'idle' : speed < 4.2 ? 'walk' : 'run';
     if (!this.anims[target]) target = 'idle';
+    this.animState = crouch ? `crouch-${target}` : target;
     const k = Math.min(1, dt * 8);
     // crouch-walking blends walk with idle for short, careful steps
     const want = n => (crouch && target === 'walk') ? (n === 'walk' ? 0.55 : n === 'idle' ? 0.45 : 0) : (n === target ? 1 : 0);

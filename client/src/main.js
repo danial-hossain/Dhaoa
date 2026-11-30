@@ -798,6 +798,7 @@ function startMatch(m, spectate) {
   G.myChar = m.you.char || 'xbot';
   G.me.setRole(G.role === 'hunter' ? 'hunter' : 'hider');
   ctl.place(m.you.x, m.you.z, m.you.yaw);
+  ctl.pitch = 0.18; ctl.camSnap = true;
   ctl.stamina = ctl.cfg.stamina.max; ctl.pf = 1; ctl.crouch = false;
   ctl.mode = G.alive ? 'play' : 'spectate';
   if (!G.alive) { ctl.y = 90; ctl.pitch = 0.7; G.me.setVisible(false); }
@@ -1247,10 +1248,10 @@ world.scene.onBeforeRenderObservable.add(() => {
   }
   if (tick % 3 === 0) updateCompass();
   if (tick % 6 === 0) { drawMini(); updateLockHint(); if (tc) tc.sync(G.alive && G.role === 'hunter'); }
-  if (SHOW_DBG && tick % 30 === 0 && $('dbg')) {
-    const st = world.getStats();
+  if (SHOW_DBG && tick % 15 === 0 && $('dbg')) {
+    const st = world.getStats(), cr = world.camera.rotation;
     $('dbg').hidden = false;
-    setTxt($('dbg'), `FPS:${st.fps} DC:${st.draws} TRI:${st.tris} PR:${st.pr} Q:${st.q}`);
+    setTxt($('dbg'), `FPS:${st.fps} DC:${st.draws} TRI:${st.tris} PR:${st.pr} Q:${st.q} | CAM:(${cr.x.toFixed(2)},${cr.y.toFixed(2)},${cr.z.toFixed(2)}) ANIM:${G.me?.animState || '-'} SPD:${ctl.speed.toFixed(1)}`);
   }
   // voice proximity (~4x/s): connect to nearby humans, drop far ones, set
   // every peer's gain from distance. Bots never get voice (no mic).

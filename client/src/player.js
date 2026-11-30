@@ -30,7 +30,7 @@ export class Controller {
       const locked = document.pointerLockElement === canvas;
       if (!locked && !this.dragging) return;
       this.yaw += e.movementX * this.sens;
-      this.pitch = Math.max(-0.5, Math.min(1.2, this.pitch + e.movementY * this.sens));
+      this.pitch = Math.max(-1.047, Math.min(1.047, this.pitch + e.movementY * this.sens));
     });
     canvas.addEventListener('wheel', e => { this.camDist = Math.max(1.8, Math.min(9, this.camDist + e.deltaY * 0.004)); }, { passive: true });
   }
@@ -189,7 +189,6 @@ export class Controller {
       const t = performance.now() / 1000;
       cam.position.x += Math.sin(t * 47.3) * this.catchShake * 0.6;
       cam.position.y += Math.sin(t * 39.7 + 1.3) * this.catchShake * 0.4;
-      cam.rotation.z += Math.sin(t * 51.7) * this.catchShake * 0.008;
     }
   }
 
@@ -222,7 +221,6 @@ export class Controller {
       cam.position.x += Math.sin(t * 47.3) * a;
       cam.position.y += Math.sin(t * 39.7 + 1.3) * a * 0.7;
       cam.position.z += Math.cos(t * 43.1 + 2.1) * a;
-      cam.rotation.z += Math.sin(t * 51.7) * sh * 0.008;
     }
   }
 }
