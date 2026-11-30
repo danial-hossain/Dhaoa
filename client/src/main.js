@@ -717,12 +717,18 @@ $('nbots').innerHTML = Array.from({ length: 11 }, (_, i) => `<option value="${i}
 $('nbots').onchange = () => send({ t: 'bots', n: Number($('nbots').value) });
 $('bcopy').onclick = async () => {
   const link = `${location.origin}/?room=${G.code}`;
+  const sp = $('bcopy').querySelector('span');
   try {
     await navigator.clipboard.writeText(link);
-    $('bcopy').textContent = 'কপি হয়েছে ✓';
-    setTimeout(() => { $('bcopy').textContent = 'লিংক কপি'; }, 2000);
+    if (sp) sp.textContent = 'কপি হয়েছে ✓';
+    setTimeout(() => { if (sp) sp.textContent = 'লিংক কপি'; }, 1500);
   } catch { toast(link); }
 };
+const howEl = document.querySelector('.how');
+if (howEl) howEl.addEventListener('toggle', () => {
+  const s = howEl.querySelector('summary');
+  if (s) s.setAttribute('aria-expanded', String(howEl.open));
+});
 $('rcode').onclick = async () => {
   if (!G.code) return;
   try { await navigator.clipboard.writeText(G.code); toast('রুম কোড কপি হয়েছে ✓'); } catch { toast(G.code); }
@@ -769,8 +775,9 @@ function renderLobby() {
   const allReady = L.players.filter(p => p.connected && p.id !== L.host).every(p => p.ready);
   if (L.public) {
     const fill = Math.max(0, (L.publicFill || 6) - humans);
+    const pct = L.autoIn != null ? Math.max(0, Math.min(100, (1 - L.autoIn / 15) * 100)) : 0;
     $('pubinfo').innerHTML = L.state === 'playing' ? '<b>ম্যাচ চলছে</b>পরের ম্যাচে আপনি খেলবেন।'
-      : `<b>${L.autoIn != null ? bn(L.autoIn) : '…'} সেকেন্ডে শুরু</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · দ্রুত ম্যাচ (৬ মিনিট)`;
+      : `<b>${L.autoIn != null ? bn(L.autoIn) : '…'} সেকেন্ডে শুরু</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · দ্রুত ম্যাচ (৬ মিনিট)<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
     $('bstart').hidden = L.state !== 'lobby'; $('bstart').disabled = false; $('bstart').textContent = 'এখনই শুরু করুন';
     $('startreason').textContent = '';
     $('bready').hidden = true;
