@@ -219,7 +219,8 @@ td { padding: 9px 6px; border-bottom: 1px solid rgba(255,255,255,.06); white-spa
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr.won td:first-child::after { content: ' · বিজয়ী'; color: var(--green); font-weight: 700; }
 tr.me td { font-weight: 700; color: var(--gold); }
-#bback { min-width: 200px; }
+#bback, #bleave2 { min-width: 200px; }
+#bleave { width: 100%; margin-top: 10px; }
 
 #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--glass); border: 1px solid var(--line); color: var(--ink); padding: 9px 16px; border-radius: 12px; opacity: 0; transition: opacity .2s; z-index: 30; pointer-events: none; }
 #toast.on { opacity: 1; }

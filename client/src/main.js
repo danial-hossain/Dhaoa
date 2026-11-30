@@ -14,7 +14,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]); // Bangla digits for status lines
-const store = { get: (k, s = localStorage) => { try { return s.getItem(k); } catch { return null; } }, set: (k, v, s = localStorage) => { try { s.setItem(k, v); } catch {} } };
+const store = { get: (k, s = localStorage) => { try { return s.getItem(k); } catch { return null; } }, set: (k, v, s = localStorage) => { try { s.setItem(k, v); } catch {} }, del: (k, s = localStorage) => { try { s.removeItem(k); } catch {} } };
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2600); }
 
 const DEFAULT_CFG = { speed: { walk: 3.5, run: 6, sprint: 8.5, crouch: 2 }, stamina: { max: 100, drain: 20, regen: 15, regenDelay: 1 }, sprintPenaltyScale: 0.5, maxHp: 100 };
@@ -598,6 +598,8 @@ $('bcopy').onclick = async () => {
   try { await navigator.clipboard.writeText(link); toast('লিংক কপি হয়েছে'); } catch { toast(link); }
 };
 $('bback').onclick = () => { $('results').hidden = true; $('lobby').hidden = false; renderLobby(); };
+$('bleave2').onclick = () => { $('results').hidden = true; leaveRoom(); };
+$('bleave').onclick = () => leaveRoom();
 
 // ---- characters are random now: there is no picker any more. The server
 // assigns one of the 21 roster characters at the start of every match, so
@@ -643,9 +645,19 @@ function renderLobby() {
   $('bready').textContent = me && me.ready ? 'Ready ✓' : 'Ready';
 }
 function leaveToStart() {
+  // the saved session would auto-rejoin this same room on the next page
+  // load — leaving must clear it, or a quick-match room (which auto-starts
+  // the next match 15 s after the last one) drags the player straight back in
+  store.del('dhaoa.session', sessionStorage);
   G.inRoom = false; try { G.ws && G.ws.close(); } catch {}
   endMatchView(); $('room').hidden = true; $('join').hidden = false; $('lobby').hidden = false;
 }
+
+// Leave the room entirely (the server drops us from the roster at once)
+// and go back to the start screen. Used by the results screen and the room
+// lobby — the only exits from a quick-match room, whose next match
+// auto-starts 15 s after the previous one ends.
+function leaveRoom() { send({ t: 'leave' }); setTimeout(leaveToStart, 200); }
 
 // ---------------------------------------------------------------- match
 const PHASE = (k, n, final) => k === 'hide' ? 'লুকানোর সময়' : k === 'shrink' ? (final ? 'শেষ জোন ছোট হচ্ছে' : `জোন ছোট হচ্ছে (${n})`) : final ? 'শেষ শিকার' : `শিকার ${n}`;

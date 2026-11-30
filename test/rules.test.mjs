@@ -412,6 +412,29 @@ await test('quick play: public room auto-starts, bots fill to 6, bots play a ful
   assert.ok(!S.logs.some(l => /error/i.test(l)), 'no bot errors in server log');
 });
 
+await test('quick play: after a match ends, a player who leaves is NOT dragged into the next auto-started match', async () => {
+  // Regression test for the reported trap: a quick-match room auto-starts
+  // the next match 15 s after the previous one ends, and the room lobby had
+  // no exit — the player was yanked into match after match with no way out.
+  // The fix is the leave path ({t:'leave'} from the results screen / room
+  // lobby): the leaver must be out of the roster before the next auto-start.
+  const S = await startServer({ GAME_TIME_SCALE: '12', GAME_TEST: JSON.stringify({ area: 0, publicCountdown: 1 }) });
+  const h1 = await new Bot(S.url, 'Leaver').connect({ quick: true });
+  const h2 = await new Bot(S.url, 'Stayer').connect({ quick: true });
+  assert.ok(await waitFor(() => h1.lobby && h2.lobby && h1.lobby.public && h1.lobby.code === h2.lobby.code, 2000), 'both in the same public room');
+  assert.ok(await waitFor(() => h1.start && h2.start, 5000), 'auto-started');
+  assert.ok(await waitFor(() => h1.end && h2.end, 60000), 'match ended');
+  const firstStart = h1.start;
+  const secondStart = h2.start;
+  h1.send({ t: 'leave' });
+  // the loop itself still works: the stayer is auto-started into the next match
+  assert.ok(await waitFor(() => h2.start && h2.start !== secondStart, 8000), 'next match auto-started for the stayer');
+  assert.ok(!h2.start.roster.some(r => r.id === h1.id), 'leaver not in the next match roster');
+  assert.equal(h1.start, firstStart, 'leaver got no second start');
+  h1.close(); h2.close(); S.stop();
+  assert.ok(!S.logs.some(l => /error/i.test(l)), 'no errors in server log');
+});
+
 await test('voice: signalling is relayed only to the target in the same match, invalid payloads dropped', async () => {
   const S = await startServer({ GAME_TIME_SCALE: '1', GAME_TEST: JSON.stringify({ spawn: 'cluster', area: 0, captureDistance: -1 }) });
   const bots = await makeRoom(S.url, 2);
