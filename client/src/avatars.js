@@ -109,15 +109,20 @@ export class PlayerAvatar {
     this.scene = scene; this.id = id; this.name = name; this.char = charId;
     this.root = new TransformNode('pa' + id, scene);
     this.role = 'hider'; this.inst = null; this.tag = null; this.buf = []; this.dead = false;
+    this.fallback = new Avatar(scene, id, name);
+    this.fallback.root.parent = this.root;
+    this.fallback.setRole(this.role);
     // charId is either a roster id or a custom look object (character creator)
     const look = charId && typeof charId === 'object' ? charId : null;
     lib.create(look ? 'xbot' : charId, `${id}_${Math.random().toString(36).slice(2, 7)}`, look).then(inst => {
       if (this.dead) { inst.dispose(); return; }
+      if (this.fallback) { this.fallback.dispose(); this.fallback = null; }
       inst.root.parent = this.root; this.inst = inst; inst.setRole(this.role);
+      for (const m of inst.meshes) m.alwaysSelectAsActiveMesh = true;
       if (this._detailFar) inst.setDetail(true);
-    }).catch(e => console.warn('character load failed', e));
+    }).catch(e => console.error('character load failed', charId, e));
   }
-  setRole(role) { this.role = role; if (this.inst) this.inst.setRole(role); }
+  setRole(role) { this.role = role; if (this.fallback) this.fallback.setRole(role); if (this.inst) this.inst.setRole(role); }
   // LOD (see CharacterInstance.setDetail): the model may still be loading,
   // so remember the wanted level and apply it once the instance arrives.
   setDetail(far) { this._detailFar = far; if (this.inst) this.inst.setDetail(far); }
@@ -133,7 +138,8 @@ export class PlayerAvatar {
     this.root.position.set(x, y, z);
     this.root.rotation.y = yaw;
     if (this.inst) { this.inst.animate(speed, crouch, dt); this.inst.updateFollowers(); }
+    else if (this.fallback) this.fallback.pose(0, 0, 0, 0, crouch, speed, dt);
   }
   setVisible(v) { this.root.setEnabled(v); }
-  dispose() { this.dead = true; if (this.inst) this.inst.dispose(); this.root.dispose(false, true); }
+  dispose() { this.dead = true; if (this.fallback) { this.fallback.dispose(); this.fallback = null; } if (this.inst) this.inst.dispose(); this.root.dispose(false, true); }
 }

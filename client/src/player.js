@@ -197,13 +197,14 @@ export class Controller {
     const tx = this.x, ty = this.y + (this.crouch ? 1.15 : 1.6), tz = this.z;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const bx = -Math.sin(this.yaw) * cp, bz = -Math.cos(this.yaw) * cp;
-    let d = this.camDist;
-    // pull the camera in front of walls between it and the player
+    let d = this.camDist, blockedAt = null;
+    // pull the camera in front of walls between it and the player, enforcing min 1.5 m distance
     for (let t = 0.6; t <= this.camDist; t += 0.25) {
-      if (this.world.blocked(tx + bx * t, tz + bz * t)) { d = Math.max(0.5, t - 0.35); break; }
+      if (this.world.blocked(tx + bx * t, tz + bz * t)) { blockedAt = t; d = Math.max(1.5, t - 0.35); break; }
     }
+    const lift = blockedAt !== null && blockedAt < 1.85 ? (1.85 - blockedAt) * 0.75 : 0;
     const sideX = Math.cos(this.yaw) * 0.55, sideZ = -Math.sin(this.yaw) * 0.55;
-    const px = tx + bx * d + sideX * Math.min(1, d / 3), py = Math.max(0.4, ty + sp * d + 0.25), pz = tz + bz * d + sideZ * Math.min(1, d / 3);
+    const px = tx + bx * d + sideX * Math.min(1, d / 3), py = Math.max(0.4, ty + sp * d + 0.25 + lift), pz = tz + bz * d + sideZ * Math.min(1, d / 3);
     // follow smoothly, but never lag behind a wall (d shrank) or after a teleport
     const k = this.camSnap || d < this.camDist - 0.01 ? 1 : 1 - Math.exp(-dt * 18);
     this.camSnap = false;

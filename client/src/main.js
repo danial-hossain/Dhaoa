@@ -1254,10 +1254,13 @@ world.scene.onBeforeRenderObservable.add(() => {
   if (tick % 3 === 0) updateCompass();
   if (tick % 6 === 0) { drawMini(); updateLockHint(); if (tc) tc.sync(G.alive && G.role === 'hunter'); }
   if (SHOW_DBG && tick % 15 === 0 && $('dbg')) {
-    const st = world.getStats(), cr = world.camera.rotation;
+    const st = world.getStats(), cp = world.camera.position, cr = world.camera.rotation;
+    const camD = Math.hypot(cp.x - ctl.x, cp.y - ctl.y, cp.z - ctl.z);
+    if (G.alive && camD < 1.0) console.warn('Camera distance < 1.0m:', camD.toFixed(2));
+    const vis = G.me ? G.me.root.isEnabled() : false;
     const locked = document.pointerLockElement === $('c') ? 'Y' : 'N';
     $('dbg').hidden = false;
-    setTxt($('dbg'), `FPS:${st.fps} DC:${st.draws} TRI:${st.tris} Q:${st.q} LOCK:${locked} | CAM:(${cr.x.toFixed(2)},${cr.y.toFixed(2)},${cr.z.toFixed(2)}) ANIM:${G.me?.animState || '-'} SPD:${ctl.speed.toFixed(1)}`);
+    setTxt($('dbg'), `FPS:${st.fps} DC:${st.draws} Q:${st.q} LOCK:${locked} D:${camD.toFixed(1)}m VIS:${vis ? 'Y' : 'N'} | CAM:(${cp.x.toFixed(1)},${cp.y.toFixed(1)},${cp.z.toFixed(1)}) R:(${cr.x.toFixed(2)},${cr.y.toFixed(2)},${cr.z.toFixed(2)}) ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')}`);
   }
   // voice proximity (~4x/s): connect to nearby humans, drop far ones, set
   // every peer's gain from distance. Bots never get voice (no mic).

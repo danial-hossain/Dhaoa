@@ -3,7 +3,7 @@
 // (network-first) so updates still arrive; the game server itself is
 // still needed for matches (WebSocket), so offline means the lobby
 // opens, not a full match.
-const SHELL_CACHE = 'dhaoa-shell-v24';
+const SHELL_CACHE = 'dhaoa-shell-v25';
 const PACK_CACHE = 'dhaoa-packs-v2';
 const PRECACHE = ['/', '/manifest.webmanifest', '/icons/icon.svg'];
 
