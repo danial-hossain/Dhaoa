@@ -502,26 +502,52 @@ function drawBig() {
   drawZones(bctx, toS, scale);
   // Merge overview places + tiled Dhaka places (zone-boosted) with 2D bounding-box collision check
   const bigItems = places.query(z.x, z.z, hw * 1.2, z).map(p => ({
-    label: p.nameBn || p.nameEn, x: p.x, z: p.z, prio: p._prio ?? p.priority, type: p.type,
+    label: p.nameBn || p.nameEn, x: p.x, z: p.z, geom: p.geom, prio: p._prio ?? p.priority, type: p.type,
   }));
   for (const p of OV.places) {
     if (p[0] === 2 && scale < 2) continue;
-    bigItems.push({ label: p[2], x: p[3], z: p[4], prio: p[0] === 2 ? 56 : 74, type: 'place' });
+    bigItems.push({ label: p[2], x: p[3], z: p[4], geom: null, prio: p[0] === 2 ? 56 : 74, type: 'place' });
   }
   bigItems.sort((a, b) => b.prio - a.prio);
   const placed = [];
-  bctx.textAlign = 'center';
+  const tryPlaceLabel = (lbl, sx, sy, ang, prio, isRoad) => {
+    if (sx < 16 || sy < 16 || sx > W - 16 || sy > H - 16) return false;
+    bctx.font = prio >= 80 ? '700 14px "Hind Siliguri", sans-serif' : '600 12px "Hind Siliguri", sans-serif';
+    const tw = bctx.measureText(lbl).width + 10, th = 16;
+    const bx = sx - tw / 2, by = sy - th / 2;
+    if (placed.some(b => bx < b[2] && bx + tw > b[0] && by < b[3] && by + th > b[1])) return false;
+    placed.push([bx, by, bx + tw, by + th]);
+    bctx.save(); bctx.translate(sx, sy); if (ang) bctx.rotate(ang);
+    bctx.textAlign = 'center'; bctx.textBaseline = 'middle';
+    bctx.lineWidth = 3.5; bctx.strokeStyle = 'rgba(255,255,255,.92)'; bctx.strokeText(lbl, 0, 0);
+    bctx.fillStyle = isRoad ? '#2c4a6e' : '#1d232a'; bctx.fillText(lbl, 0, 0);
+    bctx.restore();
+    return true;
+  };
   for (const p of bigItems) {
     if (!p.label) continue;
     if (p.prio < 60 && scale < 1.8) continue;
-    const s = toS(p.x, p.z); if (s[0] < 16 || s[1] < 16 || s[0] > W - 16 || s[1] > H - 16) continue;
-    bctx.font = p.prio >= 80 ? '700 14px "Hind Siliguri", sans-serif' : '600 12px "Hind Siliguri", sans-serif';
-    const tw = bctx.measureText(p.label).width + 10, th = 16;
-    const bx = s[0] - tw / 2, by = s[1] - th / 2;
-    if (placed.some(b => bx < b[2] && bx + tw > b[0] && by < b[3] && by + th > b[1])) continue;
-    placed.push([bx, by, bx + tw, by + th]);
-    bctx.lineWidth = 3.5; bctx.strokeStyle = 'rgba(255,255,255,.92)'; bctx.strokeText(p.label, s[0], s[1]);
-    bctx.fillStyle = p.type === 'road' ? '#2c4a6e' : '#1d232a'; bctx.fillText(p.label, s[0], s[1]);
+    if (Array.isArray(p.geom) && p.geom.length >= 2) {
+      // Repeat text-on-path labels along merged road polyline every ~220px
+      let acc = 110;
+      for (let i = 1; i < p.geom.length; i++) {
+        const a = toS(p.geom[i - 1][0], p.geom[i - 1][1]), b = toS(p.geom[i][0], p.geom[i][1]);
+        const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (segLen < 1) continue;
+        acc += segLen;
+        if (acc >= 220) {
+          acc = 0;
+          const mx = (a[0] + b[0]) * 0.5, my = (a[1] + b[1]) * 0.5;
+          let ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+          if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
+          tryPlaceLabel(p.label, mx, my, ang, p.prio, true);
+          if (placed.length >= 60) break;
+        }
+      }
+    } else {
+      const s = toS(p.x, p.z);
+      tryPlaceLabel(p.label, s[0], s[1], 0, p.prio, p.type === 'road');
+    }
     if (placed.length >= 60) break;
   }
   for (const r of teammates()) { const p = toS(r[1], r[3]); bctx.beginPath(); bctx.arc(p[0], p[1], 7, 0, 7); bctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; bctx.fill(); bctx.strokeStyle = '#fff'; bctx.lineWidth = 2; bctx.stroke(); }

@@ -27,6 +27,7 @@ if (fs.existsSync(DIST)) {
     maxAge: '7d',
     setHeaders: (res, fp) => { if (/\.glb$/i.test(fp)) res.setHeader('Content-Type', 'model/gltf-binary'); },
   }));
+  app.use('/places', express.static(path.join(DIST, 'places'), { maxAge: '7d' }));
   app.use('/map', express.static(path.join(DIST, 'map'), { maxAge: '1d' }));
   app.use('/assets', express.static(path.join(DIST, 'assets'), { maxAge: '30d', immutable: true }));
   app.use(express.static(DIST, { maxAge: 0, setHeaders: res => res.setHeader('Cache-Control', 'no-cache') }));
