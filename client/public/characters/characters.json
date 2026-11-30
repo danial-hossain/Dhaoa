@@ -8,20 +8,84 @@
   },
   "characters": [
     {
+      "bn": "কেট",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_038/100Avatars_038_Kate.vrm",
+      "height": 1.68,
+      "id": "kate",
+      "name": "Kate"
+    },
+    {
+      "bn": "স্যামুয়েলা",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_050/100Avatars_050_Samuela.vrm",
+      "height": 1.66,
+      "id": "samuela",
+      "name": "Samuela"
+    },
+    {
+      "bn": "জেনিফার",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_052/100Avatars_052_Jennifer.vrm",
+      "height": 1.66,
+      "id": "jennifer",
+      "name": "Jennifer"
+    },
+    {
+      "bn": "এরিকা",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_053/100Avatars_053_Erika.vrm",
+      "height": 1.68,
+      "id": "erika",
+      "name": "Erika"
+    },
+    {
+      "bn": "লিডিয়া",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_054/100Avatars_054_Lydia.vrm",
+      "height": 1.66,
+      "id": "lydia",
+      "name": "Lydia"
+    },
+    {
+      "bn": "অলিভিয়া",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_056/100Avatars_056_Olivia.vrm",
+      "height": 1.66,
+      "id": "olivia",
+      "name": "Olivia"
+    },
+    {
+      "bn": "উইচ",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_039/100Avatars_039_Witch.vrm",
+      "height": 1.68,
+      "id": "witch",
+      "name": "Witch"
+    },
+    {
+      "bn": "নার্স",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_041/100Avatars_041_HorrorNurse.vrm",
+      "height": 1.66,
+      "id": "nurse",
+      "name": "HorrorNurse"
+    },
+    {
+      "bn": "মিশেল",
+      "facing": 0,
+      "file": "michelle.glb",
+      "height": 1.68,
+      "id": "michelle",
+      "name": "Michelle"
+    },
+    {
       "bn": "ক্রিমসন",
       "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_001/100Avatars_001_Crimsom.vrm",
       "height": 1.74,
       "id": "crimsom",
       "name": "Crimsom"
-    },
-    {
-      "bn": "এলিয়েন",
-      "facing": 3.14159,
-      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_002/100Avatars_002_CoolAlien.vrm",
-      "height": 1.74,
-      "id": "alien",
-      "name": "CoolAlien"
     },
     {
       "bn": "জিমি",
@@ -32,22 +96,6 @@
       "name": "Jimmy"
     },
     {
-      "bn": "চাচা",
-      "facing": 3.14159,
-      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_004/100Avatars_004_OldMoustache.vrm",
-      "height": 1.74,
-      "id": "moustache",
-      "name": "OldMoustache"
-    },
-    {
-      "bn": "স্কাল",
-      "facing": 3.14159,
-      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_005/100Avatars_005_Skull.vrm",
-      "height": 1.76,
-      "id": "skull",
-      "name": "Skull"
-    },
-    {
       "bn": "ক্যাপি",
       "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_006/100Avatars_006_Cappy.vrm",
@@ -56,44 +104,12 @@
       "name": "Cappy"
     },
     {
-      "bn": "অবজারভার",
-      "facing": 3.14159,
-      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_007/100Avatars_007_Observer.vrm",
-      "height": 1.74,
-      "id": "observer",
-      "name": "Observer"
-    },
-    {
       "bn": "হুগো",
       "facing": 3.14159,
       "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_008/100Avatars_008_Hugo.vrm",
       "height": 1.76,
       "id": "hugo",
       "name": "Hugo"
-    },
-    {
-      "bn": "ক্যাকটাস",
-      "facing": 3.14159,
-      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_009/100Avatars_009_CactusBoy.vrm",
-      "height": 1.72,
-      "id": "cactus",
-      "name": "CactusBoy"
-    },
-    {
-      "bn": "ফ্রগি",
-      "facing": 3.14159,
-      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_010/100Avatars_010_Froggy.vrm",
-      "height": 1.7,
-      "id": "froggy",
-      "name": "Froggy"
-    },
-    {
-      "bn": "টেডি",
-      "facing": 3.14159,
-      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_011/100Avatars_011_Teddy.vrm",
-      "height": 1.74,
-      "id": "teddy",
-      "name": "Teddy"
     },
     {
       "bn": "চিল",
@@ -112,12 +128,44 @@
       "name": "Mint"
     },
     {
-      "bn": "অ্যাঙ্কর",
+      "bn": "রেট্রোম্যান",
       "facing": 3.14159,
-      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_014/100Avatars_014_Anchor.vrm",
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_018/100Avatars_018_Retroman.vrm",
+      "height": 1.74,
+      "id": "retroman",
+      "name": "Retroman"
+    },
+    {
+      "bn": "ড্যান্সার",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_021/100Avatars_021_Polydancer.vrm",
+      "height": 1.72,
+      "id": "polydancer",
+      "name": "Polydancer"
+    },
+    {
+      "bn": "মাফিওসিনি",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_046/100Avatars_046_Mafiossini.vrm",
       "height": 1.76,
-      "id": "anchor",
-      "name": "Anchor"
+      "id": "mafiossini",
+      "name": "Mafiossini"
+    },
+    {
+      "bn": "ডেভিড",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_047/100Avatars_047_David.vrm",
+      "height": 1.76,
+      "id": "david",
+      "name": "David"
+    },
+    {
+      "bn": "অ্যাস্ট্রোনাট",
+      "facing": 3.14159,
+      "file": "https://raw.githubusercontent.com/PolygonalMind/100Avatars/master/100Avatars_048/100Avatars_048_Astronaut.vrm",
+      "height": 1.76,
+      "id": "astronaut",
+      "name": "Astronaut"
     },
     {
       "bn": "সৈনিক",
