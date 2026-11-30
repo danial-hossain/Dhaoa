@@ -3,6 +3,7 @@
 import { Engine, Scene, ArcRotateCamera, HemisphericLight, DirectionalLight, Vector3, Color3, Color4, MeshBuilder, StandardMaterial, CubeTexture } from '@babylonjs/core';
 import { CharacterLib } from './characters.js';
 import { OPTIONS, randomLook, defaultLook, sanitizeLook, isOldDefaultLook } from './lookdata.js';
+import { optionsHTML } from './creatorIcons.js';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -17,7 +18,8 @@ export class Creator {
     document.getElementById('crrnd').onclick = () => { this.look = randomLook(); this.#render(); this.#rebuild(); };
     document.getElementById('crcancel').onclick = () => this.close();
     document.getElementById('crsave').onclick = () => { this.onSave(sanitizeLook(this.look)); this.close(); };
-    this.optsEl.addEventListener('click', e => {
+    this.genderEl = document.getElementById('crg');
+    const onPick = e => {
       const b = e.target.closest('[data-k]'); if (!b) return;
       const k = b.dataset.k;
       // "ডিফল্ট" (PUBG) chips: reset just this row to the PUBG default
@@ -40,7 +42,9 @@ export class Creator {
         this.#rebuild(); return;
       }
       this.#rebuild();
-    });
+    };
+    this.optsEl.addEventListener('click', onPick);
+    this.genderEl.addEventListener('click', onPick);
     addEventListener('keydown', e => { if (e.key === 'Escape' && !this.el.hidden) this.close(); });
   }
 
@@ -138,27 +142,11 @@ export class Creator {
   }
 
   #render() {
-    const L = this.look, g = L.g ? 'f' : 'm', def = defaultLook(L.g);
-    const chips = (k, labels) => `<div class="chips">${labels.map((t, i) => `<button type="button" class="chip" data-k="${k}" data-v="${i}" aria-pressed="${L[k] === i}">${esc(t)}</button>`).join('')}</div>`;
-    const sw = (k, cols) => `<div class="sw">${cols.map((c, i) => `<button type="button" class="swatch" data-k="${k}" data-v="${i}" aria-pressed="${L[k] === i}" style="--c:${c}" aria-label="রং ${i + 1}"></button>`).join('')}</div>`;
-    // the explicit PUBG "ডিফল্ট" option for each clothing row: tapping it
-    // restores just that row to the PUBG default (vest / shorts), so the
-    // user can always get back to the default look with one tap.
-    const defChip = (k, cur, dflt) => `<button type="button" class="chip" data-k="${k}" data-v="0" aria-pressed="${cur === dflt}">ডিফল্ট</button>`;
-    const hijab = L.g === 1 && L.hair === 5;
-    const rows = [
-      ['লিঙ্গ', chips('g', OPTIONS.g)],
-      ['মুখের গড়ন', chips('face', OPTIONS.face)],
-      ['গায়ের রং', sw('skin', OPTIONS.skin)],
-      [L.g ? 'চুল / হিজাব' : 'চুল', chips('hair', OPTIONS.hair[g])],
-      hijab ? null : ['চুলের রং', sw('hc', OPTIONS.hc)],
-      L.g ? null : ['দাড়ি-গোঁফ', chips('beard', OPTIONS.beard)],
-      L.g ? null : ['টুপি', chips('hat', OPTIONS.hat)],
-      ['উপরের পোশাক', chips('top', OPTIONS.top[g]) + defChip('topdef', L.top, def.top) + sw('tc', OPTIONS.cloth)],
-      ['নিচের পোশাক', chips('bot', OPTIONS.bot[g]) + defChip('botdef', L.bot, def.bot) + sw('bc', OPTIONS.cloth)],
-      ['জুতা', sw('shoe', OPTIONS.shoe)],
-    ].filter(Boolean);
-    this.optsEl.innerHTML = rows.map(([t, h]) => `<div class="crrow"><span class="lbl">${t}</span>${h}</div>`).join('');
+    const L = this.look;
+    // PUBG layout: titled sections of thumbnail cards (creatorIcons.js); the male/female
+    // switch lives in the bottom bar next to the create button.
+    this.optsEl.innerHTML = optionsHTML(L);
+    this.genderEl.innerHTML = OPTIONS.g.map((t, i) => `<button type="button" class="gbtn" data-k="g" data-v="${i}" aria-pressed="${L.g === i}"><span aria-hidden="true">${i ? '♀' : '♂'}</span> ${t}</button>`).join('');
   }
 }
 
