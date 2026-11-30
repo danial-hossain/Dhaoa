@@ -13,7 +13,7 @@ import {
   LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { paintBody, paintVariant, buildHead, buildEyes, measureEyeCentres, buildHips, buildTorso, buildShorts, recolorAccessories, BoneFollower, measureHead, TEXAVG } from './look.js';
+import { slimLegs, paintBody, paintVariant, buildHead, buildEyes, measureEyeCentres, buildHips, buildTorso, buildShorts, recolorAccessories, BoneFollower, measureHead, TEXAVG } from './look.js';
 
 // Per-vertex albedo texel tables (see look.js paintRegions): the baked
 // textures carry strong colours that plain vertex paint cannot override,
@@ -299,6 +299,9 @@ export class CharacterLib {
       return null;
     };
     if (opts.isStale && opts.isStale()) return bail();
+    // bare slim legs (PUBG look) before the paint reads the vertex heights
+    const slimmed = !!look && look.g === 1 && look.bot !== 0; // every female bottom except the baggy salwar gets the slim bare-leg mesh
+    if (slimmed) slimLegs(meshes, inst.skeletons[0]);
     if (look) paintBody(meshes, inst.skeletons[0], look, texLevel, tex);
     else if (def.skin || def.top || def.bot) paintVariant(meshes, inst.skeletons[0], def, texLevel, tex);
     else if (def.tint) {
@@ -372,12 +375,7 @@ export class CharacterLib {
       // uniformly). The retargeted groups' scaling keys are stripped, so
       // the animation never overwrites the scale (same mechanism as the
       // face shape above).
-      for (const leg of [bones.lUp, bones.rUp]) if (leg) { leg.scaling.x *= 0.7; leg.scaling.z *= 0.7; }
-      if (look.g === 1) {
-        // Michelle's calves are baggy cargo pants; slim the shins further and restore foot width
-        for (const shin of [bones.lLeg, bones.rLeg]) if (shin) { shin.scaling.x *= 0.52; shin.scaling.z *= 0.52; }
-        for (const foot of [bones.lFoot, bones.rFoot]) if (foot) { foot.scaling.x /= 0.52; foot.scaling.z /= 0.52; }
-      }
+      if (!slimmed) for (const leg of [bones.lUp, bones.rUp]) if (leg) { leg.scaling.x *= 0.7; leg.scaling.z *= 0.7; }
       // The Head bone the skinning uses is a different object from the
       // TransformNode above — Skeleton.prepare() copies the node's scale
       // into the bone, but only when it runs (once per frame in the game).
@@ -410,7 +408,8 @@ export class CharacterLib {
       // the upper garment is a fitted shell on the spine (see buildTorso):
       // it covers the torso, so a panjabi / kameez reads as one garment
       // instead of bare skin above a tube.
-      buildTorso(this.scene, fs.node, look, hipW, def.height / 1.74);
+      // female vest = bra: painted on the body's own bust (a floating shell never fits it)
+      if (!(look.g === 1 && look.top === 3)) buildTorso(this.scene, fs.node, look, hipW, def.height / 1.74);
       // short fitted bottoms (round 5): real per-leg garment tubes that
       // follow the UpLeg bones and cover the printed bars — see buildShorts.
       const followers = [fh, fp, fs];
