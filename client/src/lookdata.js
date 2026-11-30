@@ -26,7 +26,7 @@ const LIM = { g: 2, skin: 6, hair: 6, hc: 6, beard: 5, face: 4, top: 5, tc: 12, 
 // starter whites (cloth 0), so the default reads as underwear, not an outfit.
 export function defaultLook(g = 1) {
   const f = g === 1;
-  return { g, skin: 2, hair: f ? 2 : 0, hc: 0, beard: 0, face: 0, top: 4, tc: 0, bot: f ? 5 : 1, bc: 0, shoe: 0, hat: 0 };
+  return { g, skin: 2, hair: f ? 1 : 0, hc: 0, beard: 0, face: 0, top: 4, tc: 0, bot: f ? 5 : 1, bc: 0, shoe: 0, hat: 0 };
 }
 
 // The pre-PUBG auto-saved look: the old default was a full dress (female,

@@ -10,7 +10,7 @@
 // server assigns one of the 21 roster entries at random at the start of
 // every match.
 import {
-  LoadAssetContainerAsync, AnimatorAvatar, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
+  LoadAssetContainerAsync, AnimatorAvatar, AnimationGroup, TransformNode, Color3, MeshBuilder, StandardMaterial, Vector3, Quaternion, Matrix,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
 import { paintBody, paintVariant, buildHead, buildEyes, measureEyeCentres, buildHips, buildTorso, buildShorts, buildLegTubes, buildUnderwear, buildWaistband, buildSleeves, buildShoes, recolorAccessories, BoneFollower, measureHead, TEXAVG } from './look.js';
@@ -261,6 +261,15 @@ export class CharacterLib {
     const body = new TransformNode('body', this.scene);
     body.parent = holder;
     for (const r of inst.rootNodes) r.parent = body;
+    const isPuci = /puciowlx/i.test(def.file || '');
+    if (isPuci) {
+      for (const n of body.getChildTransformNodes(false)) {
+        if (n.name.startsWith('mixamorig_')) n.name = n.name.replace(/^mixamorig_/, 'mixamorig:');
+      }
+      for (const sk of inst.skeletons) {
+        for (const b of sk.bones) if (b.name.startsWith('mixamorig_')) b.name = b.name.replace(/^mixamorig_/, 'mixamorig:');
+      }
+    }
     // normalise height so feet sit on y = 0
     const meshes = body.getChildMeshes(false).filter(m => m.getTotalVertices() > 0);
     for (const sk of inst.skeletons) { sk.returnToRest(); sk.prepare(true); }
@@ -316,10 +325,46 @@ export class CharacterLib {
     const anims = {};
     for (const [k, g] of Object.entries(own)) { g.loopAnimation = true; g.weight = 0; g.play(true); anims[k] = g; }
     const retargeted = [];
+    const nodeMap = new Map();
+    for (const n of body.getChildTransformNodes(false)) nodeMap.set(n.name, n);
+    const srcMap = new Map();
+    for (const n of this.animSrc.rootNodes[0].getChildTransformNodes(false)) srcMap.set(n.name, n);
+    const worldRestQ = (node, stopAt) => {
+      let q = (node.rotationQuaternion ? node.rotationQuaternion.clone() : Quaternion.FromEulerVector(node.rotation));
+      for (let p = node.parent; p && p !== stopAt; p = p.parent) {
+        const pq = p.rotationQuaternion ? p.rotationQuaternion : Quaternion.FromEulerVector(p.rotation);
+        q = pq.multiply(q);
+      }
+      return q;
+    };
     for (const [k, g] of Object.entries(this.srcGroups)) {
       if (!g || anims[k] || def.own || k === 'crouch') continue;
       if (opts.preview && k !== 'idle') continue;
-      const a = avatar.retargetAnimationGroup(g, { animationGroupName: `${k}_${name}`, fixRootPosition: false, fixGroundReference: false });
+      let a = isPuci ? null : avatar.retargetAnimationGroup(g, { animationGroupName: `${k}_${name}`, fixRootPosition: false, fixGroundReference: false });
+      if (!a || !a.targetedAnimations.length) {
+        if (a) a.dispose();
+        a = new AnimationGroup(`${k}_${name}`, this.scene);
+        for (const ta of g.targetedAnimations) {
+          if (ta.animation.targetProperty !== 'rotationQuaternion') continue;
+          const bName = ta.target?.name;
+          const tgt = bName && nodeMap.get(bName);
+          const src = bName && srcMap.get(bName);
+          if (!tgt || !src) continue;
+          const L_tgt0 = (tgt.rotationQuaternion ? tgt.rotationQuaternion : Quaternion.FromEulerVector(tgt.rotation)).clone();
+          const L_src0 = (src.rotationQuaternion ? src.rotationQuaternion : Quaternion.FromEulerVector(src.rotation)).clone();
+          const invL_src0 = Quaternion.Inverse(L_src0);
+          const W_src0 = worldRestQ(src, null);
+          const W_tgt0 = worldRestQ(tgt, body);
+          const C = Quaternion.Inverse(W_tgt0).multiply(W_src0);
+          const invC = Quaternion.Inverse(C);
+          const anim = ta.animation.clone();
+          for (const key of anim.getKeys()) {
+            const dL = invL_src0.multiply(key.value);
+            key.value = L_tgt0.multiply(C.multiply(dL).multiply(invC));
+          }
+          a.addTargetedAnimation(anim, tgt);
+        }
+      }
       // strip the identity scaling keys BEFORE play (see stripScaleKeys):
       // a playing group has already built its animatables, so stripping
       // after play would leave the scale keys running.
@@ -374,7 +419,7 @@ export class CharacterLib {
       // uniformly). The retargeted groups' scaling keys are stripped, so
       // the animation never overwrites the scale (same mechanism as the
       // face shape above).
-      for (const leg of [bones.lUp, bones.rUp]) if (leg) { leg.scaling.x *= 0.7; leg.scaling.z *= 0.7; }
+      if (!isPuci) for (const leg of [bones.lUp, bones.rUp]) if (leg) { leg.scaling.x *= 0.7; leg.scaling.z *= 0.7; }
       // The Head bone the skinning uses is a different object from the
       // TransformNode above — Skeleton.prepare() copies the node's scale
       // into the bone, but only when it runs (once per frame in the game).
@@ -392,22 +437,19 @@ export class CharacterLib {
       // head scale measured from the model's own face (round 3): the old
       // single H = def.height + 0.1 - headY, divided by 0.21, inflated the
       // hair 43% (Michelle) to 116% (Jimmy) in width.
-      buildHead(this.scene, fh.node, look, measureHead(meshes, inst.skeletons[0]));
-      // real eyeballs (round 6): measured from the model's own socket
-      // texels in the head frame — the paint draws only a dark socket,
-      // these meshes supply the white sclera + dark iris (see buildEyes
-      // in look.js). If the measurement fails (no texel table), the
-      // anatomical default from the live render is used.
-      fh.update();
-      const headMesh = meshes.find(m => m._headData);
-      let eyes = headMesh ? measureEyeCentres(headMesh, fh.node, tex) : null;
-      if (!eyes) eyes = { left: { x: -0.032, y: 0.117, z: 0.117 }, right: { x: 0.032, y: 0.117, z: 0.117 } };
-      buildEyes(this.scene, fh.node, eyes);
+      buildHead(this.scene, fh.node, look, isPuci ? { x: 1, y: 1, z: 1 } : measureHead(meshes, inst.skeletons[0]), isPuci);
+      if (!isPuci) {
+        fh.update();
+        const headMesh = meshes.find(m => m._headData);
+        let eyes = headMesh ? measureEyeCentres(headMesh, fh.node, tex) : null;
+        if (!eyes) eyes = { left: { x: -0.032, y: 0.117, z: 0.117 }, right: { x: 0.032, y: 0.117, z: 0.117 } };
+        buildEyes(this.scene, fh.node, eyes);
+      }
       buildHips(this.scene, fp.node, look, legLen, hipW);
       // the upper garment is a fitted shell on the spine (see buildTorso):
       // it covers the torso, so a panjabi / kameez reads as one garment
       // instead of bare skin above a tube.
-      buildTorso(this.scene, fs.node, look, hipW, def.height / 1.74);
+      if (!(isPuci && look.g === 1 && look.top === 4)) buildTorso(this.scene, fs.node, look, hipW, def.height / 1.74);
       // sleeves (round 8): t-shirt = short sleeves, shirt / panjabi =
       // long sleeves, on the arm followers. The kameez keeps its painted
       // sleeves (it is verified as-is); the vest / bra / bare chest are
@@ -428,12 +470,12 @@ export class CharacterLib {
         followers.push(flArm, frArm);
         if (flFA) followers.push(flFA, frFA);
       }
-      if (isF && look.bot === 5 && bones.lUp && bones.rUp) {
+      if (!isPuci && isF && look.bot === 5 && bones.lUp && bones.rUp) {
         const flUp = new BoneFollower(this.scene, bones.lUp, holder);
         const frUp = new BoneFollower(this.scene, bones.rUp, holder);
         buildUnderwear(this.scene, fp.node, flUp.node, frUp.node, look, legLen);
         followers.push(flUp, frUp);
-      } else if (((!isF && look.bot === 1) || (isF && look.bot === 4)) && bones.lUp && bones.rUp) {
+      } else if (!isPuci && ((!isF && look.bot === 1) || (isF && look.bot === 4)) && bones.lUp && bones.rUp) {
         const flUp = new BoneFollower(this.scene, bones.lUp, holder);
         const frUp = new BoneFollower(this.scene, bones.rUp, holder);
         buildWaistband(this.scene, fp.node, look, legLen);

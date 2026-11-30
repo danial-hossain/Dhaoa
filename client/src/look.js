@@ -114,7 +114,46 @@ function region(name) {
 // Michelle's faces +Z (the face direction is read off the eye band).
 function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
   const names = skeleton.bones.map(b => region(b.name));
+  const isPuci = meshes.some(m => m.material?.name === 'female_muscle_13442');
   for (const m of meshes) {
+    const mn = m.material?.name || '';
+    if (mn === 'ponytail01') {
+      m.setEnabled(!!colors.puciPonytail);
+      if (colors.puciPonytail && m.material?.albedoColor !== undefined) {
+        m.material.albedoColor = (colors.hair || new Color3(0.2, 0.12, 0.08)).clone();
+        m.material.metallic = 0; m.material.roughness = 0.72;
+        m.useVertexColors = false;
+      }
+      continue;
+    }
+    if (mn === 'eyebrow001' || mn === 'eyelashes02' || mn === 'teeth_shape03' || mn === 'tongue01') {
+      if (m.material?.albedoColor !== undefined) {
+        if (mn === 'eyebrow001') m.material.albedoColor = (colors.brow || colors.hair || new Color3(0.2, 0.12, 0.08)).clone();
+        else if (mn === 'eyelashes02') m.material.albedoColor = new Color3(0.08, 0.06, 0.05);
+        else if (mn === 'teeth_shape03') m.material.albedoColor = new Color3(0.92, 0.90, 0.85);
+        else if (mn === 'tongue01') m.material.albedoColor = new Color3(0.72, 0.42, 0.40);
+        m.material.metallic = 0;
+        m.useVertexColors = false;
+      }
+      continue;
+    }
+    if (mn === 'high-poly') {
+      m.makeGeometryUnique();
+      const epos = m.getVerticesData(VertexBuffer.PositionKind);
+      const en = m.getTotalVertices();
+      if (epos && en) {
+        const ecols = new Float32Array(en * 4);
+        for (let i = 0; i < en; i++) {
+          const isIris = epos[i * 3 + 2] > 1.145;
+          const r = isIris ? 0.10 : 0.94, g = isIris ? 0.07 : 0.94, b = isIris ? 0.05 : 0.92;
+          ecols[i * 4] = r; ecols[i * 4 + 1] = g; ecols[i * 4 + 2] = b; ecols[i * 4 + 3] = 1;
+        }
+        m.setVerticesData(VertexBuffer.ColorKind, ecols, false, 4);
+        m.useVertexColors = true;
+      }
+      if (m.material?.albedoColor !== undefined) { m.material.albedoColor = Color3.White(); m.material.metallic = 0; m.material.roughness = 0.25; }
+      continue;
+    }
     m.makeGeometryUnique();
     const idx = m.getVerticesData(VertexBuffer.MatricesIndicesKind), w = m.getVerticesData(VertexBuffer.MatricesWeightsKind);
     const pos = m.getVerticesData(VertexBuffer.PositionKind);
@@ -312,7 +351,7 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       // waist: under-bust to upper chest, matching the bra garment in
       // buildTorso). Above the band is bare upper chest, below it bare
       // midriff.
-      if (colors.bra && tMax > tMin) { braTopY = tMin + 0.85 * (tMax - tMin); braBotY = tMin + 0.53 * (tMax - tMin); }
+      if (colors.bra && tMax > tMin) { braTopY = tMin + (isPuci ? 0.58 : 0.85) * (tMax - tMin); braBotY = tMin + (isPuci ? 0.24 : 0.53) * (tMax - tMin); }
       // Shorts (round 6): the shorts are a real garment mesh now
       // (buildShorts) — two fitted tubes per leg that end at mid-thigh.
       // The paint only needs cloth above the tube hem (hidden under the
@@ -323,7 +362,7 @@ function paintRegions(meshes, skeleton, colors, texLevel = 1, tex = null) {
       if (colors.shorts && thMax > thMin) thighSplitY = thMin + 0.38 * (thMax - thMin);
       // Underwear (round 7): the brief's leg tubes end higher (-0.18 L,
       // 0.58 of the thigh from the knee), so its split sits at 0.63.
-      if (colors.underwear && thMax > thMin) underSplitY = thMin + 0.63 * (thMax - thMin);
+      if (colors.underwear && thMax > thMin) underSplitY = thMin + (isPuci ? 0.84 : 0.63) * (thMax - thMin);
     }
     // skin-like texel average per region (round 6b/6c): warm,
     // mid-luminance texels — the skin being neutralized. Grey cloth
@@ -613,7 +652,8 @@ export function paintBody(meshes, skeleton, look, texLevel = 1, tex = null) {
   // cover it, and the inner-thigh / crotch area between them read as a
   // beige flap when it was cloth-painted.
   const tubes = (f && (look.bot === 0 || look.bot === 1)) || (!f && look.bot === 3);
-  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: bareChest ? skin : top, hips: bot, thigh: tubes ? skin : bot, shin: (shorts || underwear || tubes) ? skin : bot, foot: shoe, hair: hairPaint, brow: hair, lips: C('#b0524a'), vest, shorts, bra, underwear };
+  const isPuci = meshes.some(m => m.material?.name === 'female_muscle_13442');
+  const bare = { head: skin, hand: skin, forearm: sleeveLong ? top : skin, upperarm: sleeveless ? skin : top, torso: bareChest ? skin : top, hips: bot, thigh: tubes ? skin : bot, shin: (shorts || underwear || tubes) ? skin : bot, foot: shoe, hair: hairPaint, brow: hair, lips: C('#b0524a'), vest, shorts, bra, underwear, puciPonytail: isPuci && f && look.hair === 1 };
   if (f && look.bot >= 2 && look.bot !== 4) bare.shin = skin; // skirts: bare legs under the skirt mesh
   paintRegions(meshes, skeleton, bare, texLevel, tex);
 }
@@ -720,7 +760,7 @@ const V = (x, y, z) => new Vector3(x, y, z);
 // The model's own hair is now collapsed onto the skull by paintRegions, so
 // the side masses that used to "join" it to the cap are gone — they were
 // the long black oval drops hanging to the shoulders.
-export function buildHead(scene, frame, look, hs) {
+export function buildHead(scene, frame, look, hs, isPuci = false) {
   const skin = C(OPTIONS.skin[look.skin]), hair = C(OPTIONS.hc[look.hc]);
   const ky = (hs && typeof hs === 'object' ? hs.y : hs / 0.21) || 1;
   const kx = (hs && typeof hs === 'object' && hs.x) || ky;
@@ -782,7 +822,8 @@ export function buildHead(scene, frame, look, hs) {
   } else {
     switch (look.hair) {
       case 0: cap(1.04); box(scene, frame, S(0.18, 0.3, 0.04), P(0, 0.0, -0.08), hair, undefined, undefined, 'hair'); for (const sx of [-1, 1]) box(scene, frame, S(0.03, 0.2, 0.08), P(sx * 0.085, 0.04, -0.02), hair, undefined, undefined, 'hair'); break;
-      case 1: cap(1.02); // ponytail (round 8): the old stretched sphere
+      case 1: if (isPuci) break;
+        cap(1.02); // ponytail (round 8): the old stretched sphere
         // (0.07 wide x 0.17 tall x 0.05 deep) read as a single flat board
         // hanging down the back — it IS the board the user reported (hiding
         // the 'hair' meshes removes it; the model's own hair is a round
