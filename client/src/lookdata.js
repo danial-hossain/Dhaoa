@@ -26,7 +26,8 @@ const LIM = { g: 2, skin: 6, hair: 6, hc: 6, beard: 5, face: 4, top: 4, tc: 12, 
 // default (grey top, green bottom, skin 2) so only the shapes change.
 export function defaultLook(g = 1) {
   const f = g === 1;
-  return { g, skin: 2, hair: f ? 1 : 0, hc: 0, beard: 0, face: 0, top: 3, tc: 9, bot: f ? 4 : 1, bc: 5, shoe: 0, hat: 0 };
+  // PUBG-style start: light skin, auburn ponytail (female), beige top + shorts.
+  return { g, skin: 1, hair: f ? 1 : 0, hc: f ? 3 : 0, beard: 0, face: 0, top: 3, tc: 11, bot: f ? 4 : 1, bc: 11, shoe: 0, hat: 0 };
 }
 
 // The pre-PUBG auto-saved look: the old default was a full dress (female,

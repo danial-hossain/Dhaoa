@@ -73,7 +73,7 @@ export class Creator {
     // Safety net for the round-4 migration: if the creator is ever opened
     // with the retired pre-PUBG full dress (female, grey টি-শার্ট + green
     // সালোয়ার), open on the PUBG default instead.
-    try { if (isOldDefaultLook(l) && localStorage.getItem('dhaoa.lookV') !== '2') l = defaultLook(); } catch {}
+    try { if (localStorage.getItem('dhaoa.lookV') !== '3') l = defaultLook(); } catch {}
     this.look = { ...l };
     this.el.hidden = false;
     this.#render();
