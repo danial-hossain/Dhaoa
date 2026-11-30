@@ -804,7 +804,6 @@ $('bstart').onclick = () => { $('rerr').textContent = ''; send({ t: 'start' }); 
 $('mode').onchange = () => send({ t: 'mode', mode: $('mode').value });
 $('nbots').innerHTML = Array.from({ length: 11 }, (_, i) => `<option value="${i}">${i === 0 ? 'কোনো বট নয়' : bn(i) + ' টা বট'}</option>`).join('');
 $('nbots').onchange = () => send({ t: 'bots', n: Number($('nbots').value) });
-if ($('botdiff')) $('botdiff').onchange = () => send({ t: 'botdiff', diff: $('botdiff').value });
 $('bcopy').onclick = async () => {
   const link = `${location.origin}/?room=${G.code}`;
   const sp = $('bcopy').querySelector('span');
@@ -861,7 +860,6 @@ function renderLobby() {
   $('privopts').hidden = L.public;
   $('pubinfo').hidden = !L.public;
   $('nbots').value = String(L.bots || 0); $('nbots').disabled = !host || L.state !== 'lobby';
-  if ($('botdiff')) { $('botdiff').value = L.botDiff || 'medium'; $('botdiff').disabled = !host || L.state !== 'lobby'; }
   const me = L.players.find(p => p.id === G.id);
   const allReady = L.players.filter(p => p.connected && p.id !== L.host).every(p => p.ready);
   if (L.public) {

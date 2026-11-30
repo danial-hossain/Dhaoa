@@ -74,7 +74,7 @@ export class Room {
     this.hostId = null;
     this.mode = isPublic ? 'quick' : DEFAULT_MODE;
     this.botCount = 0;          // private rooms: bots the host adds
-    this.botDiff = 'medium';    // bot difficulty: easy | medium | hard | adaptive
+    this.botDiff = 'hard';      // bot difficulty locked to hard
     this.humanHistory = [];     // last 5 human win outcomes (1/0) for adaptive mode
     this.aiDebug = false;       // dev-only bot AI debug overlay toggle
     this.autoAt = null;         // public rooms: auto-start time
@@ -215,8 +215,8 @@ export class Room {
         }
         break;
       case 'botdiff':
-        if (this.state === 'lobby' && !this.isPublic && p.id === this.hostId && ['easy', 'medium', 'hard', 'adaptive'].includes(m.diff)) {
-          this.botDiff = m.diff;
+        if (this.state === 'lobby' && !this.isPublic && p.id === this.hostId) {
+          this.botDiff = 'hard';
           this.broadcastLobby();
         }
         break;
