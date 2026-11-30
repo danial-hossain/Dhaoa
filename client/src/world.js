@@ -169,7 +169,7 @@ export class World {
     scene.fogMode = Scene.FOGMODE_LINEAR; scene.fogColor = FOG; scene.fogStart = 160; scene.fogEnd = 620;
     scene.skipPointerMovePicking = true;
     this.camera = new FreeCamera('cam', new Vector3(0, 2, 0), scene);
-    this.camera.minZ = 0.25; this.camera.maxZ = 5000; this.camera.fov = 1.0; this.camera.inputs.clear();
+    this.camera.minZ = 0.25; this.camera.maxZ = 5000; this.camera.fov = 1.25; this.camera.inputs.clear();
     const hl = new HemisphericLight('h', new Vector3(0, 1, 0), scene); hl.intensity = 0.55; hl.groundColor = new Color3(0.42, 0.38, 0.34);
     const dl = new DirectionalLight('d', SUN.scale(-1), scene); dl.intensity = 1.6; dl.diffuse = new Color3(1, 0.92, 0.8);
     this.mat = new ShaderMaterial('city', scene, { vertex: 'city', fragment: 'city' },

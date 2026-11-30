@@ -556,10 +556,10 @@ export class CharacterInstance {
     this.weights = Object.fromEntries(Object.keys(anims).map(k => [k, k === 'idle' ? 1 : 0]));
     if (anims.idle) anims.idle.weight = 1;
     this.role = null;
-    // ground ring that marks hunters
-    this.ring = MeshBuilder.CreateTorus('ring', { diameter: 1.1, thickness: 0.06, tessellation: 32 }, scene);
+    // ground ring that marks hunters (subtle)
+    this.ring = MeshBuilder.CreateTorus('ring', { diameter: 0.95, thickness: 0.035, tessellation: 32 }, scene);
     const rm = new StandardMaterial('ringm', scene);
-    rm.emissiveColor = new Color3(1, 0.2, 0.15); rm.disableLighting = true; rm.alpha = 0.85;
+    rm.emissiveColor = new Color3(1, 0.2, 0.15); rm.disableLighting = true; rm.alpha = 0.42;
     this.ring.material = rm; this.ring.parent = holder; this.ring.position.y = 0.17; this.ring.isPickable = false; this.ring.setEnabled(false);
   }
 

@@ -16,7 +16,7 @@
 <meta property="og:type" content="website">
 <title>ধাওয়া · Dhaoa — Infection Hide &amp; Seek in Dhaka</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700;800&family=Galada&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Galada&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
@@ -39,42 +39,47 @@
       <p class="kicker">ঢাকার আসল রাস্তায় · মাল্টিপ্লেয়ার</p>
       <h1>ধাওয়া</h1>
       <p class="tag">একজন শিকারি দিয়ে শুরু। যাকে ছোঁবে, সে-ও শিকারি। জোন ছোট হয়, বুক ধুকধুক করে।</p>
+      <div id="onlinebadge" class="online-badge" hidden><span class="dot"></span><span id="onlinecount">0</span> জন অনলাইন</div>
     </header>
 
     <div id="join" class="panel-g">
       <label for="name">আপনার নাম</label>
-      <input id="name" maxlength="16" autocomplete="nickname" placeholder="যেমন: Danial">
+      <input id="name" maxlength="16" autocomplete="nickname" placeholder="আপনার নাম লিখুন">
       <div class="mechar" hidden><div><span class="lbl">আপনার চরিত্র</span><b id="lookdesc"></b></div><button id="bcreator" class="ghost sm" type="button">চরিত্র সাজান</button></div>
       <button id="bquick" class="cta" type="button"><span>দ্রুত খেলুন</span><small>অনলাইন খেলোয়াড় + বট · ১৫ সেকেন্ডে শুরু</small></button>
       <div class="or"><span>অথবা বন্ধুদের সাথে</span></div>
       <div class="row2">
         <button id="bcreate" class="ghost" type="button">নতুন রুম বানান</button>
-        <div class="codejoin"><input id="code" maxlength="4" placeholder="কোড" autocapitalize="characters" aria-label="রুম কোড"><button id="bjoin" class="ghost" type="button">যোগ দিন</button></div>
+        <div class="codejoin"><input id="code" maxlength="6" placeholder="রুম কোড" autocapitalize="characters" aria-label="রুম কোড"><button id="bjoin" class="ghost" type="button" disabled>যোগ দিন</button></div>
       </div>
       <p id="jerr" class="err" role="alert"></p>
     </div>
 
     <div id="room" class="panel-g" hidden>
       <div class="roomhead">
-        <div><span class="lbl">রুম কোড</span><b id="rcode">----</b></div>
+        <div><span class="lbl">রুম কোড (কপি করতে ক্লিক)</span><b id="rcode" title="কোড কপি করুন" role="button" tabindex="0">----</b></div>
         <button id="bcopy" class="ghost sm" type="button">লিংক কপি</button>
       </div>
       <div id="pubinfo" class="pub" hidden></div>
       <div class="mechar" hidden><div><span class="lbl">আপনার চরিত্র</span><b id="lookdesc2"></b></div><button id="bcreator2" class="ghost sm" type="button">চরিত্র সাজান</button></div>
       <span class="lbl">খেলোয়াড়</span>
-      <ul id="plist"></ul>
-      <p class="muted" id="pcount"></p>
+      <ul id="plist" class="plist-scroll"></ul>
+      <div class="rcounts">
+        <p class="muted" id="pcount"></p>
+        <p class="muted" id="hcount"></p>
+      </div>
       <div id="privopts" class="opts">
         <div><label for="mode">ম্যাচের ধরন</label><select id="mode"></select></div>
         <div><label for="nbots">বট</label><select id="nbots"></select></div>
       </div>
       <div class="row2">
-        <button id="bready" class="ghost" type="button">Ready</button>
+        <button id="bready" class="ghost" type="button">প্রস্তুত</button>
         <button id="bstart" class="cta sm" type="button">ম্যাচ শুরু করুন</button>
       </div>
+      <p id="startreason" class="muted start-reason"></p>
       <button id="bleave" class="ghost" type="button">রুম ছেড়ে যান</button>
       <p id="rerr" class="err" role="alert"></p>
-      <p id="waitmsg" class="muted"></p>
+      <p id="waitmsg" class="muted wait-hi"></p>
     </div>
 
     <details class="panel-g how">
@@ -91,29 +96,47 @@
       <p class="keys"><kbd>W A S D</kbd> চলা <kbd>Shift</kbd> sprint <kbd>V</kbd> হাঁটা/দৌড় <kbd>C</kbd> বসা <kbd>Space</kbd> লাফ <kbd>T</kbd> ভয়েস (ধরে রাখুন) <kbd>মাউস</kbd> চারদিকে দেখা <kbd>M</kbd> ম্যাপ <kbd>Esc</kbd> মাউস ছাড়ুন</p>
     </details>
 
-    <div class="foot">
-      <label for="gq">গ্রাফিক্স</label>
-      <select id="gq"><option value="auto">স্বয়ংক্রিয়</option><option value="high">উচ্চ</option><option value="medium">মাঝারি</option><option value="low">নিম্ন (দ্রুত)</option><option value="ultralow">অতি হালকা (খুব দ্রুত)</option></select>
-      <button id="bmute" class="ghost sm" type="button">সাউন্ড: চালু</button>
-      <button id="binstall" class="ghost sm" type="button" hidden>ইনস্টল করুন</button>
-      <span class="credit">ম্যাপ © OpenStreetMap contributors</span>
-    </div>
-    <div class="volrow">
-      <label for="bmusvol">♪ মিউজিক</label>
-      <input id="bmusvol" type="range" min="0" max="100" step="1" value="100" aria-label="মিউজিকের ভলিউম">
-      <span id="bmusvoltxt">100%</span>
-    </div>
-    <div class="volrow">
-      <label for="bvoicevol">অন্যদের কথা</label>
-      <input id="bvoicevol" type="range" min="0" max="100" step="1" value="100" aria-label="অন্যদের ভয়েসের ভলিউম">
-      <span id="bvoicevoltxt">100%</span>
-      <button id="bvoicetoggle" class="ghost sm" type="button">শুনছি</button>
+  </div>
+  <button id="bsettings" class="ghost sm settings-btn" type="button" aria-label="সেটিংস">⚙ সেটিংস</button>
+  <span class="credit">ম্যাপ © OpenStreetMap contributors</span>
+  <div id="cityload" class="cityload" hidden>
+    <span>ঢাকা শহর লোড হচ্ছে…</span>
+    <div class="cbar"><i id="citybar"></i></div>
+  </div>
+  <div id="settingsmodal" class="smodal" hidden>
+    <div class="panel-g smodal-card">
+      <div class="smodal-head">
+        <b>সেটিংস</b>
+        <button id="bsettingsclose" class="ghost sm" type="button" aria-label="বন্ধ করুন">✕</button>
+      </div>
+      <div class="srow">
+        <label for="gq">গ্রাফিক্স</label>
+        <select id="gq"><option value="auto">স্বয়ংক্রিয়</option><option value="high">উচ্চ</option><option value="medium">মাঝারি</option><option value="low">নিম্ন (দ্রুত)</option><option value="ultralow">অতি হালকা (খুব দ্রুত)</option></select>
+      </div>
+      <div class="srow">
+        <label>সাউন্ড</label>
+        <button id="bmute" class="ghost sm" type="button">🔊 সাউন্ড: চালু</button>
+      </div>
+      <div class="volrow">
+        <label for="bmusvol">♪ মিউজিক</label>
+        <input id="bmusvol" type="range" min="0" max="100" step="1" value="100" aria-label="মিউজিকের ভলিউম">
+        <span id="bmusvoltxt">100%</span>
+      </div>
+      <div class="volrow">
+        <label for="bvoicevol">ভয়েস চ্যাট ভলিউম</label>
+        <input id="bvoicevol" type="range" min="0" max="100" step="1" value="100" aria-label="ভয়েস চ্যাট ভলিউম">
+        <span id="bvoicevoltxt">100%</span>
+        <button id="bvoicetoggle" class="ghost sm" type="button">শুনছি</button>
+      </div>
+      <button id="binstall" class="ghost sm install-btn" type="button" hidden>ইনস্টল করুন</button>
     </div>
   </div>
 </section>
 
 <!-- ============ HUD ============ -->
 <section id="hud" hidden>
+  <div id="reconn" class="reconn" hidden><span class="spin"></span><span id="reconntxt">সংযোগ বিচ্ছিন্ন! আবার যুক্ত হচ্ছে…</span></div>
+  <div id="compass" class="compass"><div id="compasstrack"></div><div class="cmark">▼</div></div>
   <div id="topbar">
   <div id="role" class="pill"></div>
   <div id="clock">
@@ -123,19 +146,14 @@
     <span id="zinfo"></span>
   </div>
   <div id="teams" class="pill">
-    <span class="hunt">শিকারি <b id="nh">0</b><small id="cap"></small></span>
-    <span class="hide">লুকানো <b id="nd">0</b></span>
+    <span class="hunt"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="3" y1="12" x2="7" y2="12"/><line x1="17" y1="12" x2="21" y2="12"/></svg> শিকারি <b id="nh">0</b><small id="cap"></small></span>
+    <span class="hide"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg> লুকানো <b id="nd">0</b></span>
+    <span id="ping" class="ping"></span>
     <span id="speaking" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg> <b id="speaknames"></b></span>
   </div>
   </div>
   <!-- zone timer: directly under the minimap (PUBG-style), not in the top bar -->
-  <div id="zonepill" class="pill" hidden><span class="ztri">⚠</span><b id="ztime">00:00</b><span id="zdist">· 0 মি</span></div>
-  <!-- side icon column (PUBG-style): one small row left of the minimap —
-       map, mic, sound. ONE sound button only: the speaker IS the master
-       on/off — tap it to mute / unmute everything (icon swaps to a
-       speaker-with-X + dims when muted). Music and others'-voices volumes
-       are set-once sliders in the lobby; nothing else in the top bar is a
-       sound control. -->
+  <div id="zonepill" class="pill" hidden><span class="ztri">⚠</span><b id="ztime">00:00</b><span id="zdist">· জোনের ভেতরে আছেন ✓</span></div>
   <div id="sidecol">
     <button id="tmap" class="icon" type="button" aria-label="ম্যাপ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14"/><path d="M15 6v14"/></svg></button>
     <button id="bmic" class="icon" type="button" aria-label="মাইক বন্ধ"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></button>
@@ -144,18 +162,27 @@
   <button id="bexit" type="button">✕ বের হন</button>
   <div id="feed"></div>
   <div id="bars">
-    <div class="bar"><span>HP</span><i><em id="hp"></em></i></div>
-    <div class="bar st"><span>দম</span><i><em id="st"></em></i></div>
+    <div class="bar" id="hpbar"><span>HP</span><i><em id="hp"></em></i><b id="hpnum" class="bnum">100/100</b></div>
+    <div class="bar st" id="stbar"><span>দম</span><i><em id="st"></em></i><b id="stnum" class="bnum">100/100</b></div>
     <div id="hbeat" class="hb" hidden><span class="heart">♥</span><span id="hbtxt"></span></div>
     <div id="stance" class="muted"></div>
   </div>
-  <div id="mini"><canvas id="mc" width="360" height="360"></canvas></div>
+  <div id="mini">
+    <canvas id="mc" width="360" height="360"></canvas>
+    <div class="mzoom">
+      <button id="mzout" type="button" aria-label="জুম আউট">−</button>
+      <button id="mzin" type="button" aria-label="জুম ইন">+</button>
+    </div>
+  </div>
+  <div id="crosshair" hidden><i></i></div>
+  <div id="catchprompt" class="pill" hidden>ধরো (E / Click)</div>
+  <div id="crouchhint" class="pill" hidden>শিকারি কাছে! বসে লুকান (C)</div>
   <div id="vignette"></div>
   <div id="catchflash"></div>
   <div id="outside"></div>
-  <div id="blind" hidden><div><b>আপনি শিকারি</b><p>লুকানোর সময় চলছে। চোখ খুলবে</p><strong id="blindt">0:30</strong></div></div>
+  <div id="blind" hidden><div><b>আপনি শিকারি</b><p>লুকানোর সময় চলছে। চোখ খুলবে</p><strong id="blindt">0:15</strong></div></div>
   <div id="center"></div>
-  <button id="lockhint" type="button" hidden><b>ক্লিক করুন</b><span>মাউস দিয়ে চারদিকে দেখুন · Esc চাপলে মাউস ছাড়া পাবে</span></button>
+  <button id="lockhint" type="button" hidden><b>ক্লিক করে মাউস লক করুন</b><span>Esc চাপলে মাউস ছাড়া পাবে</span></button>
   <div id="loading" class="pill" hidden>ম্যাপ লোড হচ্ছে…</div>
   <div id="touch" hidden>
     <div id="tjoyzone" aria-label="চলার জয়স্টিক"></div>
@@ -181,7 +208,15 @@
   </div>
 </section>
 
-<section id="bigmap" hidden><canvas id="bc"></canvas><div class="pill maptip">নীল = জোন, সাদা = পরের জোন · <kbd>M</kbd> বা ট্যাপ করে বন্ধ</div><button id="bmapclose" class="ghost" type="button">বন্ধ</button></section>
+<section id="bigmap" hidden>
+  <canvas id="bc"></canvas>
+  <div id="maptip" class="pill maptip"></div>
+  <div class="pill mapwarn">⚠ map খোলা, আশেপাশে নজর রাখুন</div>
+  <div class="pill maplegend"><span>● টিমমেট</span><span>▲ আপনি</span><span id="legnext" hidden>○ পরের জোন</span></div>
+  <div class="pill mapnorth">N ↑</div>
+  <div class="pill mapscale"><i class="sline"></i><span>100 মি</span></div>
+  <button id="bmapclose" class="ghost" type="button">বন্ধ</button>
+</section>
 <div id="rotate" hidden><div><b>ফোনটা আড়াআড়ি করে ধরুন</b><p>পাশাপাশি (landscape) ধরলে খেলা সবচেয়ে ভালো লাগে।</p><button id="brotate" class="ghost" type="button">এভাবেই খেলব</button></div></div>
 
 <!-- ============ RESULTS ============ -->

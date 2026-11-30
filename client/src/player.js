@@ -3,7 +3,7 @@ export class Controller {
   constructor(canvas, world, cfg) {
     this.canvas = canvas; this.world = world; this.cfg = cfg;
     this.x = 0; this.y = 0; this.z = 0; this.vy = 0;
-    this.yaw = 0; this.pitch = 0.18; this.camDist = 4.2;
+    this.yaw = 0; this.pitch = 0.18; this.camDist = 4.5;
     this.vx = 0; this.vz = 0; this.camSnap = true;
     this.face = 0; // body facing (turns toward the direction of movement); yaw is the camera
     this.keys = {}; this.crouch = false; this.walk = false;
@@ -201,7 +201,7 @@ export class Controller {
     for (let t = 0.6; t <= this.camDist; t += 0.25) {
       if (this.world.blocked(tx + bx * t, tz + bz * t)) { d = Math.max(0.5, t - 0.35); break; }
     }
-    const sideX = Math.cos(this.yaw) * 0.45, sideZ = -Math.sin(this.yaw) * 0.45;
+    const sideX = Math.cos(this.yaw) * 0.55, sideZ = -Math.sin(this.yaw) * 0.55;
     const px = tx + bx * d + sideX * Math.min(1, d / 3), py = Math.max(0.4, ty + sp * d + 0.25), pz = tz + bz * d + sideZ * Math.min(1, d / 3);
     // follow smoothly, but never lag behind a wall (d shrank) or after a teleport
     const k = this.camSnap || d < this.camDist - 0.01 ? 1 : 1 - Math.exp(-dt * 18);

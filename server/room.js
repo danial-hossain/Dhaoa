@@ -28,14 +28,16 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // a random named area so a match always starts. Returns the label, the
 // centre, and the World built for validation (reused by the match).
 function pickRandomCentre(nPlayers, r0) {
-  const margin = r0 + 150;
+  const margin = r0 + 150, need = Math.max(80, nPlayers * 3);
+  let best = null, bestPts = -1;
   for (let tries = 0; tries < 8; tries++) {
     const x = margin + rnd() * (OVERVIEW.w - margin * 2);
     const z = margin + rnd() * (OVERVIEW.h - margin * 2);
     const world = new World(x, z, r0 + 50);
     const pts = world.spawnPoints(x, z, r0 * 0.8, rnd);
-    if (pts.length >= Math.max(80, nPlayers * 3)) return { area: labelFor(x, z), c: { x, z }, world };
+    if (pts.length >= need && pts.length > bestPts) { best = { area: labelFor(x, z), c: { x, z }, world }; bestPts = pts.length; }
   }
+  if (best) return best;
   const area = AREAS[Math.floor(rnd() * AREAS.length)];
   return { area, c: lonLatToXZ(area.lon, area.lat), world: null };
 }
@@ -783,8 +785,16 @@ export class Room {
     };
     for (const p of this.players.values()) {
       if (!p.connected) continue;
-      // During hiding, hunters are blindfolded: they do not receive hider positions.
-      const pl = hiding && p.inMatch && p.alive && p.role === 'hunter' ? noHiders : all;
+      // Fairness: during hiding, hunters never see hider positions; during play,
+      // only send same-team positions globally and enemy positions within 110 m (3D render range).
+      let pl = all;
+      if (p.inMatch && p.alive) {
+        if (hiding && p.role === 'hunter') pl = noHiders;
+        else {
+          const isH = p.role === 'hunter' ? 1 : 0;
+          pl = all.filter(r => r[5] === isH || Math.hypot(r[1] - p.x, r[3] - p.z) <= 110);
+        }
+      }
       const me = p.inMatch ? { role: p.alive ? p.role : 'eliminated', hp: +(p.hp || 0).toFixed(1), st: +(p.stamina || 0).toFixed(1),
         pf: p.role === 'hider' ? +p.pf.toFixed(3) : 1, hb: p.role === 'hider' ? +p.hb.toFixed(3) : 0, x: p.x, z: p.z } : { role: 'spectator' };
       this.send(p, { ...base, pl, me });

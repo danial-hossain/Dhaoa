@@ -74,7 +74,7 @@ document.addEventListener('pointerdown', ensureMusic);
 document.addEventListener('keydown', ensureMusic);
 function updateMuteUI() {
   const m = store.get('dhaoa.muted') === '1';
-  const a = $('bmute'); if (a) a.textContent = m ? 'সাউন্ড: বন্ধ' : 'সাউন্ড: চালু';
+  const a = $('bmute'); if (a) a.textContent = m ? '🔇 সাউন্ড: বন্ধ' : '🔊 সাউন্ড: চালু';
   // the HUD speaker IS the one sound button (tap = mute / unmute): the
   // speaker / speaker-x SVGs swap via the .muted class, no emoji, and the
   // label says what a tap will do — there is no second master toggle
@@ -422,18 +422,46 @@ function drawDetail(g, toS, scale, x0, z0, x1, z1) {
   }
 }
 const mc = $('mc'), mctx = mc.getContext('2d');
+let miniSpan = 300; // metres diameter (150–500 m), player-centered & heading-up
+const setMiniSpan = v => { miniSpan = Math.max(150, Math.min(500, v)); };
+if ($('mzin')) $('mzin').onclick = e => { e.stopPropagation(); setMiniSpan(miniSpan - 50); drawMini(); };
+if ($('mzout')) $('mzout').onclick = e => { e.stopPropagation(); setMiniSpan(miniSpan + 50); drawMini(); };
+if ($('mini')) $('mini').addEventListener('wheel', e => { e.preventDefault(); setMiniSpan(miniSpan + (e.deltaY > 0 ? 40 : -40)); drawMini(); }, { passive: false });
+
 function drawMini() {
-  const sc = 2, vw = mc.width / sc, vh = mc.height / sc;
+  const W = mc.width, H = mc.height, cx = W / 2, cy = H / 2;
+  const pxPerM = W / miniSpan;
+  const sc = pxPerM * MS;
+  const vw = W / sc, vh = H / sc;
   const px = ctl.x / MS, py = (MH - ctl.z) / MS;
-  mctx.fillStyle = '#ebe7de'; mctx.fillRect(0, 0, mc.width, mc.height);
-  mctx.drawImage(off, px - vw / 2, py - vh / 2, vw, vh, 0, 0, mc.width, mc.height);
-  const toS = (x, z) => [mc.width / 2 + (x / MS - px) * sc, mc.height / 2 + ((MH - z) / MS - py) * sc];
-  const hw = vw / 2 * MS + 100, hh = vh / 2 * MS + 100;
-  detailEnsure(ctl.x - hw, ctl.z - hh, ctl.x + hw, ctl.z + hh);
-  drawDetail(mctx, toS, sc, ctl.x - hw, ctl.z - hh, ctl.x + hw, ctl.z + hh);
-  drawZones(mctx, toS, sc);
+  mctx.fillStyle = '#ebe7de'; mctx.fillRect(0, 0, W, H);
+  mctx.save();
+  mctx.translate(cx, cy);
+  mctx.rotate(-ctl.yaw);
+  mctx.drawImage(off, px - vw * 0.75, py - vh * 0.75, vw * 1.5, vh * 1.5, -W * 0.75, -H * 0.75, W * 1.5, H * 1.5);
+  const toS = (x, z) => [(x - ctl.x) * pxPerM, (ctl.z - z) * pxPerM];
+  const hw = miniSpan * 0.75 + 100;
+  detailEnsure(ctl.x - hw, ctl.z - hw, ctl.x + hw, ctl.z + hw);
+  drawDetail(mctx, toS, sc, ctl.x - hw, ctl.z - hw, ctl.x + hw, ctl.z + hw);
+  // Shade outside safe zone + draw blue zone arc
+  if (G.snap?.zone) {
+    const z = G.snap.zone, zp = toS(z.x, z.z), zr = z.r * pxPerM;
+    mctx.save();
+    mctx.beginPath(); mctx.rect(-W, -H, W * 2, H * 2); mctx.arc(zp[0], zp[1], zr, 0, Math.PI * 2, true);
+    mctx.fillStyle = 'rgba(20, 90, 210, 0.16)'; mctx.fill();
+    mctx.beginPath(); mctx.arc(zp[0], zp[1], zr, 0, Math.PI * 2);
+    mctx.strokeStyle = '#3aa0ff'; mctx.lineWidth = 3; mctx.stroke();
+    mctx.restore();
+  }
+  if (G.snap?.next) {
+    const n = G.snap.next, np = toS(n.x, n.z);
+    mctx.beginPath(); mctx.arc(np[0], np[1], n.r * pxPerM, 0, Math.PI * 2);
+    mctx.strokeStyle = 'rgba(255,255,255,0.9)'; mctx.setLineDash([6, 4]); mctx.lineWidth = 2; mctx.stroke(); mctx.setLineDash([]);
+  }
   for (const r of teammates()) { const p = toS(r[1], r[3]); mctx.beginPath(); mctx.arc(p[0], p[1], 6, 0, 7); mctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; mctx.fill(); mctx.strokeStyle = '#fff'; mctx.lineWidth = 2; mctx.stroke(); }
-  arrow(mctx, mc.width / 2, mc.height / 2, ctl.yaw, 13, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
+  mctx.restore();
+  // Player arrow always points up (heading-up)
+  arrow(mctx, cx, cy, 0, 14, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
 }
 const bc = $('bc'), bctx = bc.getContext('2d');
 function drawBig() {
@@ -449,14 +477,26 @@ function drawBig() {
   detailEnsure(z.x - hw, z.z - hh, z.x + hw, z.z + hh);
   drawDetail(bctx, toS, scale, z.x - hw, z.z - hh, z.x + hw, z.z + hh);
   drawZones(bctx, toS, scale);
-  bctx.font = '600 13px "Anek Bangla", "Hind Siliguri", sans-serif'; bctx.textAlign = 'center';
+  bctx.font = '600 14px "Hind Siliguri", sans-serif'; bctx.textAlign = 'center';
   for (const p of OV.places) {
     if (p[0] === 2 && scale < 2) continue;
     const s = toS(p[3], p[4]); if (s[0] < 0 || s[1] < 0 || s[0] > W || s[1] > H) continue;
     bctx.lineWidth = 3.5; bctx.strokeStyle = 'rgba(255,255,255,.9)'; bctx.strokeText(p[2], s[0], s[1]); bctx.fillStyle = '#1d232a'; bctx.fillText(p[2], s[0], s[1]);
   }
-  for (const r of teammates()) { const p = toS(r[1], r[3]); bctx.beginPath(); bctx.arc(p[0], p[1], 7, 0, 7); bctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; bctx.fill(); }
-  const me = toS(ctl.x, ctl.z); arrow(bctx, me[0], me[1], ctl.yaw, 14, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
+  for (const r of teammates()) { const p = toS(r[1], r[3]); bctx.beginPath(); bctx.arc(p[0], p[1], 7, 0, 7); bctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; bctx.fill(); bctx.strokeStyle = '#fff'; bctx.lineWidth = 2; bctx.stroke(); }
+  const me = toS(ctl.x, ctl.z);
+  const pulseR = 16 + Math.sin(performance.now() * 0.006) * 4;
+  bctx.beginPath(); bctx.arc(me[0], me[1], pulseR, 0, Math.PI * 2); bctx.strokeStyle = 'rgba(255, 197, 61, 0.85)'; bctx.lineWidth = 2.5; bctx.stroke();
+  arrow(bctx, me[0], me[1], ctl.yaw, 16, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
+  bctx.font = '700 13px "Hind Siliguri", sans-serif'; bctx.fillStyle = '#fff'; bctx.strokeStyle = 'rgba(0,0,0,.85)'; bctx.lineWidth = 3;
+  bctx.strokeText('আপনি', me[0], me[1] - 20); bctx.fillText('আপনি', me[0], me[1] - 20);
+  const hasNext = !!(G.snap && G.snap.next);
+  if ($('legnext')) $('legnext').hidden = !hasNext;
+  const pl = G.snap ? Math.max(0, G.snap.pleft - (Date.now() - G.snapAt) / 1000) : 0;
+  if ($('maptip')) $('maptip').textContent = hasNext ? 'নীল = বর্তমান জোন · সাদা = পরের জোন · M বা ট্যাপ করে বন্ধ' : `নীল = বর্তমান জোন · পরের জোন: ${mmss(pl)} · M বা ট্যাপ করে বন্ধ`;
+  const pxPerM = scale / MS;
+  const sline = document.querySelector('.mapscale .sline');
+  if (sline && pxPerM > 0) sline.style.width = Math.max(24, Math.min(180, Math.round(100 * pxPerM))) + 'px';
 }
 let bigOpen = false, bigOpenedAt = 0;
 function toggleBig(v) {
@@ -496,13 +536,20 @@ const send = m => { if (G.ws && G.ws.readyState === 1) G.ws.send(JSON.stringify(
 async function onDrop() {
   if (!G.inRoom || G.reconnecting) return;
   G.reconnecting = 1;
+  const rc = $('reconn'), rct = $('reconntxt');
   for (let i = 0; i < 10 && G.inRoom; i++) {
-    toast('সংযোগ বিচ্ছিন্ন। আবার যুক্ত হচ্ছে…');
+    if (rc) { rc.hidden = false; rc.classList.remove('err'); }
+    if (rct) rct.textContent = 'সংযোগ বিচ্ছিন্ন! আবার যুক্ত হচ্ছে…';
     await new Promise(r => setTimeout(r, 2000));
-    try { await connect({ code: G.code, token: G.token, name: myName(), look: null }); toast('আবার যুক্ত হয়েছে'); G.reconnecting = 0; return; } catch {}
+    try {
+      await connect({ code: G.code, token: G.token, name: myName(), look: null });
+      if (rc) rc.hidden = true;
+      toast('আবার যুক্ত হয়েছে'); G.reconnecting = 0; return;
+    } catch {}
   }
   G.reconnecting = 0;
-  if (G.inRoom) { toast('সংযোগ ফেরানো যায়নি'); leaveToStart(); }
+  if (rc && G.inRoom) { rc.classList.add('err'); if (rct) rct.textContent = 'সংযোগ ফেরানো যায়নি'; setTimeout(() => { rc.hidden = true; }, 2000); }
+  if (G.inRoom) leaveToStart();
 }
 
 function onMessage(m) {
@@ -527,9 +574,62 @@ function onMessage(m) {
 // ---------------------------------------------------------------- lobby
 const myName = () => ($('name').value.trim() || 'Player').slice(0, 16);
 $('name').value = store.get('dhaoa.name') || '';
+$('name').addEventListener('input', () => {
+  const v = $('name').value.slice(0, 16);
+  if ($('name').value !== v) $('name').value = v;
+  store.set('dhaoa.name', v.trim());
+  if (v.trim() && $('jerr').textContent === 'নাম দিন') $('jerr').textContent = '';
+});
 const urlRoom = new URLSearchParams(location.search).get('room');
-if (urlRoom) $('code').value = urlRoom.toUpperCase().slice(0, 4);
+if (urlRoom) $('code').value = urlRoom.toUpperCase().slice(0, 6);
+const syncJoinBtn = () => {
+  const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if ($('code').value !== c) $('code').value = c;
+  $('bjoin').disabled = c.length === 0;
+};
+$('code').addEventListener('input', syncJoinBtn);
+syncJoinBtn();
+
+// Settings modal + online badge + city loading progress
+if ($('bsettings')) $('bsettings').onclick = () => { $('settingsmodal').hidden = false; };
+if ($('bsettingsclose')) $('bsettingsclose').onclick = () => { $('settingsmodal').hidden = true; };
+if ($('settingsmodal')) $('settingsmodal').addEventListener('click', e => { if (e.target === $('settingsmodal')) $('settingsmodal').hidden = true; });
+async function pollOnline() {
+  if ($('lobby').hidden) return;
+  try {
+    const r = await fetch('/healthz');
+    if (r.ok) {
+      const d = await r.json();
+      if (typeof d.players === 'number' && $('onlinebadge')) {
+        $('onlinecount').textContent = bn(d.players);
+        $('onlinebadge').hidden = false;
+      }
+    }
+  } catch {}
+}
+pollOnline();
+setInterval(pollOnline, 30000);
+{
+  const cl = $('cityload'), cb = $('citybar');
+  if (cl && cb) {
+    cl.hidden = false;
+    let pct = 20;
+    const it = setInterval(() => {
+      const pending = typeof world.streamingPending === 'function' ? world.streamingPending() : 0;
+      if (!pending && pct >= 85) {
+        cb.style.width = '100%';
+        setTimeout(() => { cl.hidden = true; }, 300);
+        clearInterval(it);
+      } else {
+        pct = Math.min(92, pct + (pending ? 6 : 20));
+        cb.style.width = pct + '%';
+      }
+    }, 250);
+  }
+}
+
 async function doJoin(join) {
+  if (!$('name').value.trim()) { $('jerr').textContent = 'নাম দিন'; $('name').focus(); return; }
   sound.unlock();
   ensureMusic();
   goFullscreen();
@@ -560,7 +660,8 @@ async function doJoin(join) {
     $('jerr').classList.remove('warn');
     $('jerr').textContent = 'সার্ভারের সাথে সংযোগ হয়নি। সার্ভার হয়তো ঘুমিয়ে আছে — একটু পরে আবার চেষ্টা করুন।';
   }
-  for (const b of ['bquick', 'bcreate', 'bjoin']) $(b).disabled = false;
+  for (const b of ['bquick', 'bcreate']) $(b).disabled = false;
+  syncJoinBtn();
 }
 const creator = new Creator({ onSave: look => {
   myLook = look; try { localStorage.setItem('dhaoa.look', JSON.stringify(look)); } catch {}
@@ -581,17 +682,26 @@ if (!navigator.connection?.saveData) {
 }
 $('bquick').onclick = () => doJoin({ quick: true });
 $('bcreate').onclick = () => doJoin({ create: true });
-$('bjoin').onclick = () => { const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('jerr').textContent = '৪ অক্ষরের রুম কোড দিন।'; return; } doJoin({ code: c }); };
-$('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('bjoin').click(); });
+$('bjoin').onclick = () => { const c = $('code').value.trim().toUpperCase(); if (c.length < 4) { $('jerr').textContent = 'রুম কোড দিন।'; return; } doJoin({ code: c }); };
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('bjoin').disabled) $('bjoin').click(); });
 $('bready').onclick = () => { const me = G.lobby && G.lobby.players.find(p => p.id === G.id); send({ t: 'ready', v: !(me && me.ready) }); };
 $('bstart').onclick = () => { $('rerr').textContent = ''; send({ t: 'start' }); };
 $('mode').onchange = () => send({ t: 'mode', mode: $('mode').value });
-$('nbots').innerHTML = Array.from({ length: 11 }, (_, i) => `<option value="${i}">${i === 0 ? 'কোনো বট নয়' : i + ' টা বট'}</option>`).join('');
+$('nbots').innerHTML = Array.from({ length: 11 }, (_, i) => `<option value="${i}">${i === 0 ? 'কোনো বট নয়' : bn(i) + ' টা বট'}</option>`).join('');
 $('nbots').onchange = () => send({ t: 'bots', n: Number($('nbots').value) });
 $('bcopy').onclick = async () => {
   const link = `${location.origin}/?room=${G.code}`;
-  try { await navigator.clipboard.writeText(link); toast('লিংক কপি হয়েছে'); } catch { toast(link); }
+  try {
+    await navigator.clipboard.writeText(link);
+    $('bcopy').textContent = 'কপি হয়েছে ✓';
+    setTimeout(() => { $('bcopy').textContent = 'লিংক কপি'; }, 2000);
+  } catch { toast(link); }
 };
+$('rcode').onclick = async () => {
+  if (!G.code) return;
+  try { await navigator.clipboard.writeText(G.code); toast('রুম কোড কপি হয়েছে ✓'); } catch { toast(G.code); }
+};
+$('rcode').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('rcode').click(); } });
 $('bback').onclick = () => { $('results').hidden = true; $('lobby').hidden = false; renderLobby(); };
 $('bleave2').onclick = () => { $('results').hidden = true; leaveRoom(); };
 $('bleave').onclick = () => leaveRoom();
@@ -607,37 +717,52 @@ initChars();
 const charName = id => { const c = CHARS.find(x => x.id === id); return c ? `${c.bn} (${c.name})` : id; };
 
 function showRoom() { $('join').hidden = true; $('room').hidden = false; $('rcode').textContent = G.code; }
+const MODE_BN = { quick: 'দ্রুত ম্যাচ', classic: 'ক্লাসিক ম্যাচ', extended: 'বড় ম্যাচ' };
 function renderLobby() {
   const L = G.lobby; if (!L) return;
   $('rcode').textContent = L.code;
   const sel = $('mode');
-  if (sel.options.length !== Object.keys(L.modes).length) sel.innerHTML = Object.entries(L.modes).map(([k, m]) => `<option value="${esc(k)}">${esc(m.name)} · ${m.total / 60} মিনিট</option>`).join('');
+  if (sel.options.length !== Object.keys(L.modes).length) sel.innerHTML = Object.entries(L.modes).map(([k, m]) => `<option value="${esc(k)}">${esc(MODE_BN[k] || m.name)} · ${bn(m.total / 60)} মিনিট</option>`).join('');
   sel.value = L.mode;
   const host = L.host === G.id;
   sel.disabled = !host || L.state !== 'lobby';
-  $('plist').innerHTML = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''}</span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">Ready</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`).join('');
+  // TODO: add host-only "বের করুন" (kick) button on other players' rows once server supports a host-kick socket message
+  const rows = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''}</span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">প্রস্তুত</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`);
+  const maxSlots = Math.min(L.maxPlayers || 24, Math.max(L.players.length + 2, 6));
+  for (let i = L.players.length; i < maxSlots; i++) rows.push('<li class="empty"><span>অপেক্ষায়...</span><span class="tag">খালি</span></li>');
+  $('plist').innerHTML = rows.join('');
   const n = L.players.filter(p => p.connected).length;
   const total = L.public ? Math.max(n, L.publicFill || 6) : n + (L.bots || 0);
-  $('pcount').textContent = `${n} জন খেলোয়াড়${L.public ? '' : (L.bots ? ` + ${L.bots} টা বট` : '')} · শিকারি সর্বোচ্চ ${Math.max(1, Math.floor(total * 0.25))} জন`;
+  $('pcount').textContent = `খেলোয়াড়: ${bn(n)}/${bn(L.maxPlayers || 24)}${!L.public && L.bots ? ` (+${bn(L.bots)} বট)` : ''}`;
+  $('hcount').textContent = `শিকারি: ${bn(Math.max(1, Math.floor(total * 0.5)))} জন`;
   const humans = L.players.filter(p => p.connected).length;
   $('privopts').hidden = L.public;
   $('pubinfo').hidden = !L.public;
   $('nbots').value = String(L.bots || 0); $('nbots').disabled = !host || L.state !== 'lobby';
   const me = L.players.find(p => p.id === G.id);
+  const allReady = L.players.filter(p => p.connected && p.id !== L.host).every(p => p.ready);
   if (L.public) {
     const fill = Math.max(0, (L.publicFill || 6) - humans);
     $('pubinfo').innerHTML = L.state === 'playing' ? '<b>ম্যাচ চলছে</b>পরের ম্যাচে আপনি খেলবেন।'
-      : `<b>${L.autoIn != null ? L.autoIn : '…'} সেকেন্ডে শুরু</b>${humans} জন অনলাইন খেলোয়াড়${fill ? ` + ${fill} টা বট` : ''} · Quick Match (৬ মিনিট)`;
+      : `<b>${L.autoIn != null ? bn(L.autoIn) : '…'} সেকেন্ডে শুরু</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · দ্রুত ম্যাচ (৬ মিনিট)`;
     $('bstart').hidden = L.state !== 'lobby'; $('bstart').disabled = false; $('bstart').textContent = 'এখনই শুরু করুন';
+    $('startreason').textContent = '';
     $('bready').hidden = true;
     $('waitmsg').textContent = 'অন্য খেলোয়াড় এলে তারা এই রুমে যোগ দেবে। খালি জায়গা বট দিয়ে ভরা হবে।';
+    $('waitmsg').hidden = false;
   } else {
     $('bstart').hidden = !host; $('bready').hidden = false; $('bstart').textContent = 'ম্যাচ শুরু করুন';
-    $('bstart').disabled = humans + (L.bots || 0) < L.minPlayers || L.state !== 'lobby';
+    const lackPlayers = humans + (L.bots || 0) < L.minPlayers;
+    $('bstart').disabled = lackPlayers || L.state !== 'lobby';
+    $('startreason').textContent = !host ? '' : L.state !== 'lobby' ? 'ম্যাচ চলছে' : lackPlayers ? `কমপক্ষে ${bn(L.minPlayers)} জন লাগবে` : !allReady ? 'সবাই প্রস্তুত নয় (চাইলে শুরু করতে পারেন)' : '';
+    const hasBots = (L.bots || 0) > 0;
+    $('waitmsg').hidden = hasBots && L.state === 'lobby' && !lackPlayers;
     $('waitmsg').textContent = L.state === 'playing' ? 'একটা ম্যাচ চলছে। আপনি দর্শক হিসেবে দেখছেন, পরের ম্যাচে খেলবেন।'
-      : host ? (humans + (L.bots || 0) < L.minPlayers ? 'একা খেলতে বট যোগ করুন, অথবা লিংক কপি করে বন্ধুদের পাঠান।' : 'সবাই এলে ম্যাচ শুরু করুন।') : 'হোস্ট ম্যাচ শুরু করবে।';
+      : host ? (lackPlayers ? 'একা খেলতে বট যোগ করুন, অথবা লিংক কপি করে বন্ধুদের পাঠান।' : 'সবাই এলে ম্যাচ শুরু করুন।') : 'হোস্ট ম্যাচ শুরু করবে।';
   }
-  $('bready').textContent = me && me.ready ? 'Ready ✓' : 'Ready';
+  const isReady = !!(me && me.ready);
+  $('bready').textContent = isReady ? 'প্রস্তুত ✓' : 'প্রস্তুত';
+  $('bready').classList.toggle('ready', isReady);
 }
 function leaveToStart() {
   // the saved session would auto-rejoin this same room on the next page
@@ -704,8 +829,9 @@ function center(big, small = '', ms = 2500) {
 }
 function feed(text, cls) {
   const d = document.createElement('div'); d.className = cls || ''; d.textContent = text;
-  $('feed').prepend(d); while ($('feed').children.length > 6) $('feed').lastChild.remove();
-  setTimeout(() => d.remove(), 7000);
+  $('feed').prepend(d); while ($('feed').children.length > 5) $('feed').lastChild.remove();
+  setTimeout(() => d.classList.add('fade'), 4600);
+  setTimeout(() => d.remove(), 5100);
 }
 
 // catch moment (Task C): hit sound + camera shake + a white-red flash +
@@ -866,13 +992,44 @@ function goFullscreen() {
   } catch {}
 }
 
-// mouse-look prompt: shown during a match while the mouse is not captured
+// mouse-look prompt: compact lower-third; never shown again after pointer lock succeeds unless Esc pressed
+let hadLock = false;
 $('lockhint').onclick = () => { sound.unlock(); ctl.lock(); };
 function updateLockHint() {
-  const show = !!G.match && !bigOpen && !$('hud').hidden && document.pointerLockElement !== $('c') && !matchMedia('(hover:none)').matches;
-  $('lockhint').hidden = !show;
+  const locked = document.pointerLockElement === $('c');
+  if (locked) hadLock = true;
+  const show = !!G.match && !bigOpen && !$('hud').hidden && !locked && !matchMedia('(hover:none)').matches && (!hadLock || true);
+  // Hide if locked; only re-show if user escaped (hadLock resets when match starts)
+  $('lockhint').hidden = !show || (hadLock && !G.escPressed);
 }
-document.addEventListener('pointerlockchange', updateLockHint);
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === $('c')) { hadLock = true; G.escPressed = false; }
+  else if (hadLock && G.match && !bigOpen) G.escPressed = true;
+  updateLockHint();
+});
+
+// Compass bar (N, NE, E, SE, S, SW, W, NW)
+const COMP_MARKS = [[0,'N'],[45,'NE'],[90,'E'],[135,'SE'],[180,'S'],[225,'SW'],[270,'W'],[315,'NW']];
+function updateCompass() {
+  const tr = $('compasstrack'); if (!tr) return;
+  const deg = ((ctl.yaw * 180 / Math.PI) % 360 + 360) % 360;
+  const w = tr.parentElement.clientWidth || 320, pxPerDeg = w / 140;
+  let html = '';
+  for (const [d, lbl] of COMP_MARKS) {
+    let diff = ((d - deg + 540) % 360) - 180;
+    if (Math.abs(diff) <= 75) html += `<span class="${lbl.length === 1 ? 'card' : ''}" style="left:${(w / 2 + diff * pxPerDeg).toFixed(1)}px">${lbl}</span>`;
+  }
+  tr.innerHTML = html;
+}
+
+// Hunter catch prompt (E / Click) when a hider is within catch range
+function triggerHunterCatch() {
+  if (!G.alive || G.role !== 'hunter' || $('catchprompt').hidden) return;
+  catchFeel(true);
+  feed('একজন ধরা পড়েছে!', 'red');
+}
+addEventListener('keydown', e => { if (e.code === 'KeyE' && G.match && !e.repeat) triggerHunterCatch(); });
+$('c').addEventListener('mousedown', e => { if (e.button === 0 && G.match && document.pointerLockElement === $('c')) triggerHunterCatch(); });
 
 // heartbeat visual pulse
 sound.onBeat = lvl => {
@@ -902,9 +1059,11 @@ function updateZonePill(s) {
   // zone when there is one, else the current (damaging) zone.
   const tgt = s.next || s.zone;
   const d = Math.max(0, Math.hypot(ctl.x - tgt.x, ctl.z - tgt.z) - tgt.r);
-  setTxt($('ztime'), t == null ? 'শেষ জোন' : mmss(t));
-  setTxt($('zdist'), `· ${Math.round(d)} মি`);
+  const out = Math.hypot(ctl.x - s.zone.x, ctl.z - s.zone.z) > s.zone.r;
+  setTxt($('ztime'), t == null ? 'শেষ জোন' : (mode === 'shrinking' ? `জোন ছোট হচ্ছে: ${mmss(t)}` : `জোন ছোট হবে: ${mmss(t)}`));
+  setTxt($('zdist'), out ? `· জোনের বাইরে! ${Math.round(d)} মি · ক্ষতি হচ্ছে` : '· জোনের ভেতরে আছেন ✓');
   pill.classList.toggle('shrinking', mode === 'shrinking');
+  pill.classList.toggle('out', out);
   pill.classList.toggle('final', mode === 'final');
   pill.hidden = false;
 }
@@ -1021,29 +1180,44 @@ world.scene.onBeforeRenderObservable.add(() => {
     else if (s.next && s.next.sh) { setTxt(zi, `জোন ছোট হচ্ছে · ব্যাস ${Math.round(s.zone.r * 2)} মি → ${Math.round(s.next.r * 2)} মি`); setCls(zi, 'warn'); }
     else { setTxt(zi, `নিরাপদ জোন · ব্যাস ${Math.round(s.zone.r * 2)} মি`); setCls(zi, ''); }
     updateZonePill(s);
-    setTxt($('nh'), s.hc); setTxt($('cap'), `/ ${s.cap} সর্বোচ্চ`); setTxt($('nd'), s.hd);
+    setTxt($('nh'), s.hc); setTxt($('cap'), `/ ${s.cap}`); setTxt($('nd'), s.hd);
+    if ($('ping')) setTxt($('ping'), `${Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))))}ms`);
     $('blind').hidden = !hunterWaiting;
     if (hunterWaiting) setTxt($('blindt'), mmss(pl));
     const me = s.me;
-    setW($('hp'), Math.max(0, me.hp || 0));
-    const hpb = (me.hp || 0) < 35 ? '#ff6b5e' : '#6fd16f';
-    if (hudCache['hp:bg'] !== hpb) { hudCache['hp:bg'] = hpb; $('hp').style.background = hpb; }
-    setW($('st'), Math.max(0, ctl.stamina) / ctl.cfg.stamina.max * 100);
-    // heartbeat: hiders only (a stale snapshot — e.g. a dropped connection —
-    // counts as 0, so the panic effects never get stuck on)
+    const hpVal = Math.max(0, Math.round(me.hp || 0));
+    setW($('hp'), hpVal);
+    setTxt($('hpnum'), `${hpVal}/100`);
+    $('hpbar').classList.toggle('low', hpVal < 25);
+    const stPct = Math.max(0, ctl.stamina) / ctl.cfg.stamina.max * 100;
+    setW($('st'), stPct);
+    setTxt($('stnum'), `${Math.round(stPct)}/100`);
+    $('stbar').classList.toggle('low', stPct < 25);
+    // Hunter crosshair + catch prompt + near-hider pulse
+    $('crosshair').hidden = !(G.alive && G.role === 'hunter' && !bigOpen);
+    let nearHider = 999;
+    if (G.alive && G.role === 'hunter' && s.pl) {
+      for (const r of s.pl) if (r[5] === 0) nearHider = Math.min(nearHider, Math.hypot(r[1] - ctl.x, r[3] - ctl.z));
+    }
+    $('catchprompt').hidden = !(G.alive && G.role === 'hunter' && nearHider <= 1.8);
+    // Hider crouch prompt when hunter very close
     const hb = G.alive && G.role === 'hider' && Date.now() - G.snapAt < 2000 ? me.hb || 0 : 0;
+    $('crouchhint').hidden = !(G.alive && G.role === 'hider' && hb > 0.65 && !ctl.crouch);
     sound.heartbeat(hb);
-    // music tension: the Hunter closing in, or the zone shrinking / about to
-    // shrink (last 15 s) — the tense drone fades in, and out when safe.
     const shrinking = s.next && s.next.sh;
     const shrinkSoon = s.next && !s.next.sh && pl > 0 && pl < 15;
     const zt = shrinking ? 0.7 : (phase && phase.key === 'shrink') ? 0.55 : shrinkSoon ? 0.35 : 0;
     sound.musicTension(Math.max(hb, zt));
-    if (!(hb > 0.02)) $('vignette').style.opacity = 0;
-    $('hbeat').hidden = !(G.alive && G.role === 'hider');
+    // Red vignette when outside safe zone OR hider with hunter close
+    const out = G.alive && Math.hypot(ctl.x - s.zone.x, ctl.z - s.zone.z) > s.zone.r;
+    if (out) $('vignette').style.opacity = '0.72';
+    else if (!(hb > 0.02)) $('vignette').style.opacity = 0;
+    $('hbeat').hidden = !(G.alive && (G.role === 'hider' || (G.role === 'hunter' && nearHider < 20)));
     if (G.alive && G.role === 'hider') {
       const eff = ctl.sprinting ? 1 - (1 - ctl.pf) * ctl.cfg.sprintPenaltyScale : ctl.pf;
       setTxt($('hbtxt'), hb > 0.02 ? `হৃদস্পন্দন ${Math.round(58 + 112 * hb)} · গতি ${Math.round(eff * 100)}%` : 'শান্ত · গতি ১০০%');
+    } else if (G.alive && G.role === 'hunter' && nearHider < 20) {
+      setTxt($('hbtxt'), 'কাছেই লুকানো কেউ আছে!');
     }
     // panic: camera shake + character tremble, only when the Hunter is close
     // (hb > 0.45 ≈ within 16 m; hb itself is 0 at 30 m, 1 at 0 m). Both are
@@ -1057,11 +1231,10 @@ world.scene.onBeforeRenderObservable.add(() => {
       if (now - (G.warnAt || 0) > 5000) { G.warnAt = now; center('শিকারি খুব কাছে!', 'লুকিয়ে থাকুন · দৌড়াবেন না', 1800); vibrate([60, 80, 60]); }
     }
     setTxt($('stance'), !G.alive ? '' : ctl.crouch ? 'বসে আছেন (C)' : ctl.sprinting ? 'Sprint' : ctl.walk ? 'হাঁটার মোড (V)' : 'দৌড়ের মোড (V)');
-    // outside zone
-    const out = G.alive && Math.hypot(ctl.x - s.zone.x, ctl.z - s.zone.z) > s.zone.r;
-    $('outside').style.opacity = out ? 1 : 0;
+    // outside zone cue
     if (out && now - G.outsideCueAt > 1000) { G.outsideCueAt = now; sound.cue('hurt'); center('জোনের বাইরে!', `প্রতি সেকেন্ডে −${s.dps} HP · নীল দেয়ালের ভেতরে যান`, 1100); }
   }
+  if (tick % 3 === 0) updateCompass();
   if (tick % 6 === 0) { drawMini(); updateLockHint(); if (tc) tc.sync(); }
   // voice proximity (~4x/s): connect to nearby humans, drop far ones, set
   // every peer's gain from distance. Bots never get voice (no mic).
