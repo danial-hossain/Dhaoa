@@ -421,6 +421,7 @@ export class Room {
       : 0.5;
     for (const p of parts) { if (p.isBot) p.brain = new BotBrain(p, this, { diff: this.botDiff, adaptiveRate }); p.mchar = resolveChar(p.char); }
     this.state = 'playing';
+    for (const p of parts) if (!p.isBot) this.onPresence?.(p);
     this.log(`room ${this.code}: match start mode=${this.mode} players=${N} cap=${cap} area=${area.name} hunter=${hunter.name} radii=[${zoneRadius.join(',')}] street=${streetPts} phases=[${def.phases.map(p => p.dur).join(',')}]`);
     for (const p of this.players.values()) this.send(p, { t: p.inMatch ? 'start' : 'spectate', ...this.matchInfo(p) });
     this.broadcastLobby();
@@ -770,6 +771,7 @@ export class Room {
     this.match = null;
     for (const p of [...this.players.values()]) {
       p.inMatch = false; p.ready = false; p.alive = false; p.brain = null; p.mchar = null;
+      if (!p.isBot) this.onPresence?.(p);
       if (p.removed || p.isBot) this.players.delete(p.id);
     }
     if (!this.players.get(this.hostId)) this.pickHost();

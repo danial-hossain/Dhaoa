@@ -10,6 +10,7 @@ import { Sound } from './audio.js';
 import { VoiceChat } from './voice.js';
 import { ZoneSampler } from './ambience.js';
 import { PlacesManager } from './places.js';
+import { FriendsUI } from './friends.js';
 
 const places = new PlacesManager();
 
@@ -726,14 +727,8 @@ function onMessage(m) {
       if (G.role === 'hider') feed('রাডার পালস! শিকারিরা আপনার আনুমানিক দিক পেয়েছে', 'yel');
       break;
     case 'end': onEnd(m); break;
-    case 'friend-req': onFriendReq(m); break;
-    case 'friend-acc': addSavedFriend(m.fromPid, m.fromName); toast(`${m.fromName} আপনার বন্ধু হয়েছে!`); renderFriends(); break;
-    case 'friend-inv': toast(`${m.fromName} রুমে ডেকেছে: ${m.code}`, 5000); if ($('code')) { $('code').value = m.code; syncJoinBtn(); } break;
-    case 'friend-ack':
-      if (m.kind === 'friend-req') toast(m.online ? `${m.toName || m.toPid}-কে অনুরোধ পাঠানো হয়েছে` : `${m.toPid} অনলাইনে নেই — তালিকায় সেভ করা হয়েছে`);
-      else if (m.kind === 'friend-inv') toast(m.online ? `${m.toName || m.toPid}-কে আমন্ত্রণ পাঠানো হয়েছে` : `${m.toPid} এখন অনলাইনে নেই`);
-      break;
     case 'v-offer': case 'v-answer': case 'v-ice': case 'v-pcm': voice.handleSignal(m); break;
+    default: if (m.t && m.t.startsWith('friend:')) friendsUI.onMessage(m); break;
   }
 }
 
@@ -976,11 +971,12 @@ $('rcode').onclick = async () => {
 $('rcode').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('rcode').click(); } });
 // ---- Player ID, Google Sign-In & Friend System ----
 const genPid = () => 'DH-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+const normalizePid = id => String(id || '').replace(/^G-/, 'DH-');
 let googleUser = (() => { try { return JSON.parse(store.get('dhaoa.google') || 'null'); } catch { return null; } })();
 let myPid = (() => {
-  if (googleUser?.pid) return googleUser.pid;
-  let id = store.get('dhaoa.pid');
-  if (!id || !/^(DH|G)-[A-Z0-9]{4,8}$/.test(id)) { id = genPid(); store.set('dhaoa.pid', id); }
+  if (googleUser?.pid) { googleUser.pid = normalizePid(googleUser.pid); return googleUser.pid; }
+  let id = normalizePid(store.get('dhaoa.pid'));
+  if (!id || !/^DH-[A-Z0-9]{4,8}$/.test(id)) { id = genPid(); store.set('dhaoa.pid', id); }
   return id;
 })();
 function syncPidUI() {
@@ -1020,6 +1016,7 @@ async function verifyGoogleToken(credential) {
     myPid = d.pid;
     if (!$('name').value.trim() && d.name) { $('name').value = d.name; store.set('dhaoa.name', d.name); }
     syncPidUI();
+    friendsUI.ident(G.ws && G.ws.readyState === 1 ? G.ws : friendsUI.ws);
     toast(`স্বাগতম, ${d.name} (${d.pid})`);
   } catch { toast('Google সাইন-ইন ব্যর্থ হয়েছে'); }
 }
@@ -1031,15 +1028,6 @@ if (location.hash.includes('id_token=')) {
     verifyGoogleToken(tok);
   }
 }
-if ($('bfrestore')) $('bfrestore').onclick = () => {
-  const pid = ($('frestoreid')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
-  if (!/^(DH|G)-[A-Z0-9]{4,8}$/.test(pid)) { toast('সঠিক আইডি দিন (যেমন DH-A1B2C3)'); return; }
-  myPid = pid;
-  store.set('dhaoa.pid', pid);
-  $('frestoreid').value = '';
-  syncPidUI();
-  toast(`আইডি ফিরিয়ে আনা হয়েছে: ${pid}`);
-};
 async function initGoogleAuth() {
   try {
     const r = await fetch('/api/auth/config');
@@ -1053,80 +1041,45 @@ initGoogleAuth();
 if ($('bgsignout')) $('bgsignout').onclick = () => {
   googleUser = null;
   store.del('dhaoa.google');
-  myPid = store.get('dhaoa.pid') || genPid();
+  myPid = normalizePid(store.get('dhaoa.pid')) || genPid();
   store.set('dhaoa.pid', myPid);
   syncPidUI();
+  friendsUI.ident(G.ws && G.ws.readyState === 1 ? G.ws : friendsUI.ws);
   toast('সাইন আউট হয়েছে');
 };
 const copyPid = async () => { try { await navigator.clipboard.writeText(myPid); toast('আইডি কপি হয়েছে ✓'); } catch { toast(myPid); } };
 if ($('bpidcopy')) $('bpidcopy').onclick = copyPid;
 if ($('bpidcopy2')) $('bpidcopy2').onclick = copyPid;
 
-let friends = (() => { try { return JSON.parse(store.get('dhaoa.friends') || '[]'); } catch { return []; } })();
-let friendReqs = [];
-const saveFriends = () => store.set('dhaoa.friends', JSON.stringify(friends));
-const isFriend = pid => !!pid && friends.some(f => f.pid === pid);
-function addSavedFriend(pid, name) {
-  if (!pid || pid === myPid) return;
-  const ex = friends.find(f => f.pid === pid);
-  if (ex) { if (name && name !== pid) ex.name = name; }
-  else friends.push({ pid, name: name || pid });
-  saveFriends();
-  renderFriends();
-}
-function sendFriendReq(pid, name) {
-  if (!pid || pid === myPid) return;
-  if (isFriend(pid)) { toast('ইতিমধ্যে বন্ধু'); return; }
-  addSavedFriend(pid, name);
-  send({ t: 'friend-req', toPid: pid });
-}
-function onFriendReq(m) {
-  if (!m.fromPid || isFriend(m.fromPid)) return;
-  if (!friendReqs.some(r => r.pid === m.fromPid)) friendReqs.push({ pid: m.fromPid, name: m.fromName || m.fromPid });
-  toast(`${m.fromName || m.fromPid} বন্ধু হতে চায়`);
-  renderFriends();
-}
-const friendBtnHtml = (pid, name) => (!pid || pid === myPid) ? ''
-  : isFriend(pid) ? '<span class="rchip win">বন্ধু ✓</span>'
-  : `<button class="ghost fbtn" type="button" data-fpid="${esc(pid)}" data-fname="${esc(name)}">+ বন্ধু</button>`;
-
-function renderFriends() {
-  if ($('bfriends')) $('bfriends').textContent = `👥 বন্ধু (${bn(friends.length)})${friendReqs.length ? ' •' : ''}`;
-  const rw = $('freqwrap'), rl = $('freqlist'), fl = $('flist');
-  if (rw && rl) {
-    rw.hidden = friendReqs.length === 0;
-    rl.innerHTML = friendReqs.map(r => `<li><span>${esc(r.name)} <small>(${esc(r.pid)})</small></span><span class="fbtns"><button class="cta fbtn" type="button" data-facc="${esc(r.pid)}" data-fname="${esc(r.name)}">গ্রহণ</button><button class="ghost fbtn" type="button" data-fdec="${esc(r.pid)}">বাতিল</button></span></li>`).join('');
-  }
-  if (fl) {
-    fl.innerHTML = friends.length ? friends.map(f => `<li><span>${esc(f.name)} <small>(${esc(f.pid)})</small></span><span class="fbtns">${G.code ? `<button class="ghost fbtn" type="button" data-finv="${esc(f.pid)}">আমন্ত্রণ</button>` : ''}<button class="ghost fbtn" type="button" data-fdel="${esc(f.pid)}">মুছুন</button></span></li>`).join('')
-      : '<li class="empty"><span>কোনো বন্ধু নেই — আইডি দিয়ে বা প্লেয়ার তালিকা থেকে যোগ করুন</span></li>';
-  }
-}
-renderFriends();
-if ($('bfriends')) $('bfriends').onclick = () => { renderFriends(); $('friendsmodal').hidden = false; };
-if ($('bfriendsclose')) $('bfriendsclose').onclick = () => { $('friendsmodal').hidden = true; };
-if ($('friendsmodal')) $('friendsmodal').addEventListener('click', e => { if (e.target === $('friendsmodal')) $('friendsmodal').hidden = true; });
-if ($('bfadd')) $('bfadd').onclick = () => {
-  const pid = ($('faddid')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
-  if (pid.length < 4 || pid === myPid) { toast('সঠিক বন্ধু আইডি দিন'); return; }
-  $('faddid').value = '';
-  sendFriendReq(pid, pid);
-};
+const friendsUI = new FriendsUI({
+  getPid: () => myPid,
+  getName: myName,
+  getRoomCode: () => G.code,
+  getRoomWs: () => G.ws,
+  onJoinRoom: code => {
+    if (G.inRoom && G.code === code) return;
+    if (G.inRoom) leaveRoom();
+    if ($('code')) { $('code').value = code; syncJoinBtn(); }
+    doJoin({ code });
+  },
+  onRestorePid: pid => {
+    myPid = normalizePid(pid);
+    store.set('dhaoa.pid', myPid);
+    syncPidUI();
+    toast(`আইডি ফিরিয়ে আনা হয়েছে: ${myPid}`);
+  },
+  onToast: toast,
+});
+friendsUI.init();
+const friendBtnHtml = (pid, name) => friendsUI.friendBtnHtml(pid, name);
 document.addEventListener('click', e => {
-  const b = e.target.closest('button[data-fpid], button[data-facc], button[data-fdec], button[data-finv], button[data-fdel]');
+  const b = e.target.closest('button[data-fpid]');
   if (!b) return;
-  if (b.dataset.fpid) {
-    sendFriendReq(b.dataset.fpid, b.dataset.fname);
+  if (friendsUI.sendRequest(b.dataset.fpid)) {
     const chip = document.createElement('span');
-    chip.className = 'rchip win'; chip.textContent = 'বন্ধু ✓';
+    chip.className = 'rchip'; chip.textContent = 'অপেক্ষমাণ';
     b.replaceWith(chip);
-    renderLobby();
-    if (!$('scoreboard').hidden) renderScoreboard();
   }
-  else if (b.dataset.facc) { addSavedFriend(b.dataset.facc, b.dataset.fname); friendReqs = friendReqs.filter(r => r.pid !== b.dataset.facc); send({ t: 'friend-acc', toPid: b.dataset.facc }); renderFriends(); }
-  else if (b.dataset.fdec) { friendReqs = friendReqs.filter(r => r.pid !== b.dataset.fdec); renderFriends(); }
-  else if (b.dataset.finv) { send({ t: 'friend-inv', toPid: b.dataset.finv, code: G.code }); }
-  else if (b.dataset.fdel) { friends = friends.filter(f => f.pid !== b.dataset.fdel); saveFriends(); renderFriends(); }
 });
 
 $('bback').onclick = () => {

@@ -44,7 +44,12 @@
       <h1>ধাওয়া</h1>
       <p class="tag">একজন শিকারি দিয়ে শুরু। যাকে ছোঁবে, সে-ও শিকারি। জোন ছোট হয়, বুক ধুকধুক করে।</p>
       <div id="onlinebadge" class="online-badge" hidden><span class="dot"></span><span id="onlinecount">0</span> জন অনলাইন</div>
-      <div class="idbar"><span>আইডি: <b id="mypid"></b></span><button id="bpidcopy" class="ghost sm" type="button">কপি</button><button id="bfriends" class="ghost sm" type="button">👥 বন্ধু (০)</button><span id="gbtn" class="gbtn"><button id="bgsignin" class="ghost sm" type="button">G Google সাইন ইন</button></span><button id="bgsignout" class="ghost sm" type="button" hidden>সাইন আউট</button></div>
+      <div class="idbar">
+        <button id="bpidcopy" class="ghost idpill" type="button" aria-label="আপনার আইডি কপি করুন">আমার আইডি: <b id="mypid"></b> ⧉</button>
+        <button id="bfriends" class="ghost idpill" type="button">👥 বন্ধু (০)</button>
+        <span id="gbtn" class="gbtn"><button id="bgsignin" class="ghost idpill" type="button">G Google সাইন ইন</button></span>
+        <button id="bgsignout" class="ghost idpill" type="button" hidden>সাইন আউট</button>
+      </div>
     </header>
 
     <div id="join" class="panel-g">
@@ -117,15 +122,54 @@
     <span>ঢাকা শহর লোড হচ্ছে…</span>
     <div class="cbar"><i id="citybar"></i></div>
   </div>
-  <div id="friendsmodal" class="smodal" hidden>
-    <div class="panel-g scard">
-      <div class="shead"><h3>বন্ধু ও আইডি</h3><button id="bfriendsclose" class="ghost sm" type="button" aria-label="বন্ধ করুন">✕</button></div>
-      <div class="fadd-id"><span>আপনার আইডি: <b id="mypid2"></b></span><button id="bpidcopy2" class="ghost sm" type="button">কপি</button></div>
-      <div class="fadd-row"><input id="frestoreid" maxlength="12" placeholder="পুরোনো আইডি ফিরিয়ে আনুন (DH-...)" aria-label="পুরোনো আইডি"><button id="bfrestore" class="ghost sm" type="button">ফিরান</button></div>
-      <div class="fadd-row"><input id="faddid" maxlength="12" placeholder="বন্ধুর আইডি (যেমন DH-A1B2C3)" aria-label="বন্ধুর আইডি"><button id="bfadd" class="cta sm" type="button">যোগ করুন</button></div>
-      <div id="freqwrap" hidden><span class="lbl">বন্ধু অনুরোধ</span><ul id="freqlist" class="flist"></ul></div>
-      <span class="lbl">বন্ধু তালিকা</span>
-      <ul id="flist" class="flist"></ul>
+  <div id="friendsmodal" class="smodal" hidden role="dialog" aria-modal="true" aria-labelledby="fmodaltitle">
+    <div class="panel-g fmodal-card">
+      <div class="fhead">
+        <h3 id="fmodaltitle">বন্ধু</h3>
+        <button id="bfriendsclose" class="ghost fclose" type="button" aria-label="বন্ধ করুন">✕</button>
+      </div>
+      <div class="ftabs" role="tablist">
+        <button id="ftab-friends" class="ftab active" type="button" role="tab" aria-selected="true">বন্ধু (০)</button>
+        <button id="ftab-requests" class="ftab" type="button" role="tab" aria-selected="false">অনুরোধ (০)</button>
+        <button id="ftab-add" class="ftab" type="button" role="tab" aria-selected="false">যোগ করুন</button>
+      </div>
+      <div id="fsearchwrap" class="fsearchwrap" hidden>
+        <input id="fsearch" type="search" placeholder="নাম বা আইডি দিয়ে খুঁজুন…" aria-label="বন্ধু খুঁজুন">
+      </div>
+      <div id="fbody" class="fbody" aria-live="polite"></div>
+      <div id="faddpanel" class="fbody" hidden>
+        <div class="fmycard">
+          <span class="lbl" style="margin:0">আপনার বন্ধু আইডি</span>
+          <div class="fmycode-row">
+            <b id="mypid2"></b>
+            <div class="fbtns">
+              <button id="bpidcopy2" class="ghost sm" type="button">কপি</button>
+              <button id="bshareid" class="ghost sm" type="button">শেয়ার</button>
+            </div>
+          </div>
+        </div>
+        <label for="faddid" style="margin-top:12px">নতুন বন্ধু যোগ করুন</label>
+        <div class="fadd-row">
+          <input id="faddid" maxlength="12" placeholder="বন্ধুর আইডি (যেমন DH-ABC123)" aria-label="বন্ধুর আইডি">
+          <button id="bfadd" class="cta" type="button">অনুরোধ পাঠান</button>
+        </div>
+        <p id="fadderr" class="err" role="alert"></p>
+        <label class="finv-toggle"><input id="finvisible" type="checkbox"> <span>অদৃশ্য থাকুন (বন্ধুরা অফলাইন দেখবে)</span></label>
+        <details class="fadv">
+          <summary>উন্নত</summary>
+          <div class="fadd-row" style="margin-top:8px">
+            <input id="frestoreid" maxlength="12" placeholder="পুরোনো আইডি (DH-...)" aria-label="পুরোনো আইডি">
+            <button id="bfrestore" class="ghost sm" type="button">ফিরান</button>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+  <div id="invtoast" class="invtoast" hidden role="status" aria-live="polite">
+    <span id="invtxt"></span>
+    <div class="fbtns">
+      <button id="binvacc" class="cta sm" type="button">যোগ দিন</button>
+      <button id="binvdec" class="ghost sm" type="button">পরে</button>
     </div>
   </div>
   <div id="settingsmodal" class="smodal" hidden>

@@ -7,6 +7,10 @@ import compression from 'compression';
 import { WebSocketServer } from 'ws';
 import { Room } from './room.js';
 import { RateLimiter, ANTICHEAT } from './anticheat.js';
+import { FriendStore } from './friends.js';
+
+const friendStore = new FriendStore();
+setInterval(() => friendStore.sweepStalePresence(), 15000);
 
 const PORT = Number(process.env.PORT || 3000);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -37,9 +41,13 @@ app.post('/api/auth/google', express.json({ limit: '16kb' }), async (req, res) =
     const info = await r.json();
     const clientId = process.env.GOOGLE_CLIENT_ID || '';
     if (clientId && info.aud !== clientId) return res.status(401).json({ ok: false, error: 'Audience mismatch' });
-    const pid = 'G-' + crypto.createHash('sha256').update(String(info.sub)).digest('hex').slice(0, 6).toUpperCase();
+    const hex = crypto.createHash('sha256').update(String(info.sub)).digest('hex').slice(0, 6).toUpperCase();
+    const pid = 'DH-' + hex;
+    const oldAlias = 'G-' + hex;
     const name = String(info.name || info.given_name || 'Player').trim().slice(0, 16);
-    res.json({ ok: true, pid, name, email: info.email || '', picture: info.picture || '' });
+    friendStore.registerAlias(oldAlias, pid);
+    friendStore.upsertUser(pid, name);
+    res.json({ ok: true, pid, name, picture: info.picture || '' });
   } catch (e) {
     res.status(500).json({ ok: false, error: 'Google auth verification failed' });
   }
@@ -75,46 +83,94 @@ function newCode() {
 function createRoom(isPublic) {
   const code = newCode();
   const room = new Room(code, isPublic, r => { rooms.delete(r.code); log(`room ${r.code} closed`); }, log);
+  room.onPresence = p => {
+    if (!p?.pid) return;
+    if (p.removed || !p.connected) {
+      friendStore.setPresence(p.pid, { state: 'online', roomCode: null, joinable: false });
+    } else {
+      friendStore.setPresence(p.pid, {
+        state: room.state === 'playing' ? 'playing' : 'lobby',
+        roomCode: room.code,
+        joinable: room.canJoin(),
+      });
+    }
+  };
   rooms.set(code, room);
   log(`room ${code} created (${isPublic ? 'public' : 'private'})`);
   return room;
 }
 
-const onlineByPid = new Map(); // pid -> { ws, name, getCode }
+const sendJson = (ws, obj) => { if (ws.readyState === 1) try { ws.send(JSON.stringify(obj)); } catch {} };
 
 wss.on('connection', ws => {
   let room = null, player = null, myPid = null, myName = 'Player';
-  // anti-cheat: one limiter per socket. '*' counts every message, even
-  // garbage that never parses; 'join' caps room-join attempts.
   const limiter = new RateLimiter();
   ws.missedPongs = 0;
-  ws.on('pong', () => { ws.missedPongs = 0; });
+  ws.on('pong', () => { ws.missedPongs = 0; if (myPid) friendStore.heartbeat(myPid); });
   ws.on('message', raw => {
     const t = Date.now();
     if (!limiter.allow('*', t)) { try { ws.terminate(); } catch {} return; }
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m.t !== 'string') return;
+
     if (m.t === 'ident') {
-      const pid = String(m.pid || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
-      const nm = String(m.name || '').trim().slice(0, 16) || 'Player';
-      if (pid) { myPid = pid; myName = nm; onlineByPid.set(pid, { ws, name: nm, getCode: () => room?.code || null }); }
-      return;
-    }
-    if (m.t === 'friend-req' || m.t === 'friend-acc' || m.t === 'friend-inv') {
-      const toPid = String(m.toPid || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
-      if (!myPid || !toPid || toPid === myPid) return;
-      const target = onlineByPid.get(toPid);
-      if (target && target.ws.readyState === 1) {
-        const fromName = player?.name || myName;
-        const payload = { t: m.t, fromPid: myPid, fromName, code: m.t === 'friend-inv' ? (room?.code || String(m.code || '').slice(0, 4)) : undefined };
-        try { target.ws.send(JSON.stringify(payload)); } catch {}
-        try { ws.send(JSON.stringify({ t: 'friend-ack', kind: m.t, toPid, toName: target.name, online: true })); } catch {}
-      } else {
-        try { ws.send(JSON.stringify({ t: 'friend-ack', kind: m.t, toPid, online: false })); } catch {}
+      const pid = friendStore.attachSocket(m.pid, ws, m.name);
+      if (pid) {
+        myPid = pid;
+        myName = String(m.name || '').trim().slice(0, 16) || 'Player';
+        if (Array.isArray(m.legacy)) friendStore.migrateLegacy(pid, m.legacy);
+        sendJson(ws, { t: 'friend:list', myId: pid, ...friendStore.getList(pid) });
       }
       return;
     }
+    if (m.t === 'friend:ping') {
+      if (myPid) friendStore.heartbeat(myPid);
+      return;
+    }
+    if (m.t.startsWith('friend:') || m.t === 'invite:respond') {
+      if (!myPid) return;
+      if (m.t === 'friend:list') {
+        sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) });
+      } else if (m.t === 'friend:request') {
+        const res = friendStore.request(myPid, m.code);
+        sendJson(ws, { t: 'friend:res', action: 'request', ...res });
+        sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) });
+      } else if (m.t === 'friend:accept') {
+        const res = friendStore.accept(myPid, m.id);
+        sendJson(ws, { t: 'friend:res', action: 'accept', ...res });
+        sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) });
+      } else if (m.t === 'friend:decline') {
+        friendStore.decline(myPid, m.id);
+        sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) });
+      } else if (m.t === 'friend:cancel') {
+        friendStore.cancel(myPid, m.id);
+        sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) });
+      } else if (m.t === 'friend:remove') {
+        friendStore.remove(myPid, m.id);
+        sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) });
+      } else if (m.t === 'friend:block') {
+        friendStore.block(myPid, m.id);
+        sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) });
+      } else if (m.t === 'friend:unblock') {
+        friendStore.unblock(myPid, m.id);
+        sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) });
+      } else if (m.t === 'friend:report') {
+        friendStore.report(myPid, m.id, m.reason);
+        sendJson(ws, { t: 'friend:res', action: 'report', ok: true });
+      } else if (m.t === 'friend:invisible') {
+        const res = friendStore.setInvisible(myPid, m.v);
+        sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid), ...res });
+      } else if (m.t === 'friend:invite') {
+        const res = friendStore.invite(myPid, m.id, m.roomCode || room?.code);
+        sendJson(ws, { t: 'friend:res', action: 'invite', ...res });
+      } else if (m.t === 'invite:respond') {
+        const res = friendStore.respondInvite(myPid, m.from, !!m.accept);
+        sendJson(ws, { t: 'friend:res', action: 'invite_respond', ...res });
+      }
+      return;
+    }
+
     if (m.t === 'join') {
       if (player) return;
       if (!limiter.allow('join', t)) {
@@ -123,12 +179,15 @@ wss.on('connection', ws => {
         return;
       }
       const name = String(m.name || '').trim().slice(0, 16) || 'Player';
-      const pid = String(m.pid || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12) || null;
-      if (pid) { myPid = pid; myName = name; onlineByPid.set(pid, { ws, name, getCode: () => room?.code || null }); }
+      const pid = friendStore.attachSocket(m.pid, ws, name);
+      if (pid) {
+        myPid = pid; myName = name;
+        if (Array.isArray(m.legacy)) friendStore.migrateLegacy(pid, m.legacy);
+      }
       const code = String(m.code || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
       if (m.token && code && rooms.has(code)) {
         const r = rooms.get(code), p = r.reconnect(ws, String(m.token));
-        if (p) { room = r; player = p; return; }
+        if (p) { room = r; player = p; room.onPresence?.(p); sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) }); return; }
       }
       if (m.create) room = createRoom(false);
       else if (m.quick) room = [...rooms.values()].find(r => r.isPublic && r.canJoin()) || createRoom(true);
@@ -136,18 +195,25 @@ wss.on('connection', ws => {
         room = rooms.get(code);
         if (!room) { ws.send(JSON.stringify({ t: 'error', msg: `Room ${code} was not found.` })); room = null; return; }
         if (!room.canJoin()) {
-          if (room.state === 'playing' && room.activeCount() < 24) { player = room.addPlayer(ws, name, m.char, m.look, pid); return; }
+          if (room.state === 'playing' && room.activeCount() < 24) {
+            player = room.addPlayer(ws, name, m.char, m.look, pid);
+            room.onPresence?.(player);
+            if (myPid) sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) });
+            return;
+          }
           ws.send(JSON.stringify({ t: 'error', msg: 'That room is full.' })); room = null; return;
         }
       } else return;
       player = room.addPlayer(ws, name, m.char, m.look, pid);
+      room.onPresence?.(player);
+      if (myPid) sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) });
       log(`room ${room.code}: ${player.name} joined`);
       return;
     }
     if (room && player) room.onMessage(player, m);
   });
   ws.on('close', () => {
-    if (myPid && onlineByPid.get(myPid)?.ws === ws) onlineByPid.delete(myPid);
+    if (myPid) friendStore.detachSocket(myPid, ws);
     if (room && player && player.ws === ws) room.disconnect(player);
   });
   ws.on('error', () => {});

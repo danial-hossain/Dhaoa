@@ -1,0 +1,375 @@
+// Real-time Friend System & Modal Controller for Dhaoa.
+// Reuses the active room WebSocket when in a room, or maintains a lightweight
+// lobby WebSocket for live presence, friend requests, and 60s room invites.
+
+const bnFmt = new Intl.NumberFormat('bn-BD');
+const bn = n => bnFmt.format(Number(n) || 0);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function relTimeBn(ts) {
+  if (!ts) return 'অফলাইন';
+  const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (sec < 60) return 'শেষ দেখা: এইমাত্র';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `শেষ দেখা: ${bn(min)} মিনিট আগে`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `শেষ দেখা: ${bn(hr)} ঘণ্টা আগে`;
+  return `শেষ দেখা: ${bn(Math.floor(hr / 24))} দিন আগে`;
+}
+
+export class FriendsUI {
+  constructor({ getPid, getName, getRoomCode, getRoomWs, onJoinRoom, onRestorePid, onToast }) {
+    this.getPid = getPid;
+    this.getName = getName;
+    this.getRoomCode = getRoomCode;
+    this.getRoomWs = getRoomWs;
+    this.onJoinRoom = onJoinRoom;
+    this.onRestorePid = onRestorePid;
+    this.toast = onToast;
+
+    this.state = { friends: [], incoming: [], outgoing: [], blocked: [], invisible: false };
+    this.tab = 'friends';
+    this.filter = '';
+    this.ws = null;
+    this.hbTimer = null;
+    this.invTimer = null;
+    this.activeInvite = null;
+    this.openMenuId = null;
+    this._snapshot = null;
+    this.$ = id => document.getElementById(id);
+  }
+
+  init() {
+    this._bindModal();
+    this.connectLobbyWs();
+    this.hbTimer = setInterval(() => this.send({ t: 'friend:ping' }), 20000);
+  }
+
+  send(msg) {
+    const rws = this.getRoomWs?.();
+    const sock = (rws && rws.readyState === 1) ? rws : this.ws;
+    if (sock && sock.readyState === 1) {
+      try { sock.send(JSON.stringify(msg)); return true; } catch {}
+    }
+    return false;
+  }
+
+  ident(sock) {
+    const pid = this.getPid();
+    let legacy = [];
+    try { legacy = JSON.parse(localStorage.getItem('dhaoa.friends') || '[]'); } catch {}
+    try {
+      sock.send(JSON.stringify({ t: 'ident', pid, name: this.getName(), legacy }));
+      if (legacy.length) localStorage.removeItem('dhaoa.friends');
+    } catch {}
+  }
+
+  connectLobbyWs() {
+    if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) return;
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(`${proto}://${location.host}/ws`);
+    this.ws = ws;
+    ws.onopen = () => this.ident(ws);
+    ws.onmessage = e => {
+      try { this.onMessage(JSON.parse(e.data)); } catch {}
+    };
+    ws.onclose = () => {
+      if (this.ws === ws) this.ws = null;
+      setTimeout(() => this.connectLobbyWs(), 3500);
+    };
+    ws.onerror = () => {};
+  }
+
+  onMessage(m) {
+    switch (m.t) {
+      case 'friend:list':
+        this.state = {
+          friends: m.friends || [],
+          incoming: m.incoming || [],
+          outgoing: m.outgoing || [],
+          blocked: m.blocked || [],
+          invisible: !!m.invisible,
+        };
+        this.render();
+        break;
+      case 'friend:incoming':
+        if (!this.state.incoming.some(r => r.id === m.id)) {
+          this.state.incoming.unshift({ id: m.id, name: m.name, createdAt: m.createdAt });
+        }
+        this.toast(`${m.name} আপনাকে বন্ধুর অনুরোধ পাঠিয়েছে`);
+        this.render();
+        break;
+      case 'friend:accepted':
+        this.toast(`${m.name} আপনার অনুরোধ গ্রহণ করেছেন!`);
+        this.send({ t: 'friend:list' });
+        break;
+      case 'friend:presence': {
+        const f = this.state.friends.find(x => x.id === m.id);
+        if (f) {
+          f.state = m.state; f.roomCode = m.roomCode; f.joinable = m.joinable; f.lastSeen = m.lastSeen;
+          if (m.name) f.name = m.name;
+          this.render();
+        }
+        break;
+      }
+      case 'friend:invite_received':
+        this._showInviteToast(m);
+        break;
+      case 'friend:invite_declined':
+        this.toast(`${m.name} এখন ব্যস্ত আছেন`);
+        break;
+      case 'friend:res':
+        if (!m.ok && m.msg) {
+          if (this._snapshot) { this.state = this._snapshot; this._snapshot = null; this.render(); }
+          const errEl = this.$('fadderr');
+          if (m.action === 'request' && errEl) errEl.textContent = m.msg;
+          else this.toast(m.msg);
+        } else {
+          this._snapshot = null;
+          if (m.action === 'request') {
+            if (this.$('fadderr')) this.$('fadderr').textContent = '';
+            this.toast(m.autoAccepted ? `${m.name} ইতিমধ্যে অনুরোধ পাঠিয়েছিলেন — বন্ধু হয়েছেন ✓` : 'বন্ধুর অনুরোধ পাঠানো হয়েছে ✓');
+          } else if (m.action === 'invite') {
+            this.toast(`${m.name}-কে রুমে আমন্ত্রণ পাঠানো হয়েছে`);
+          } else if (m.action === 'report') {
+            this.toast('রিপোর্ট জমা হয়েছে');
+          }
+        }
+        break;
+    }
+  }
+
+  _showInviteToast(inv) {
+    this.activeInvite = inv;
+    clearInterval(this.invTimer);
+    const box = this.$('invtoast'), txt = this.$('invtxt');
+    if (!box || !txt) return;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((inv.expiresAt - Date.now()) / 1000));
+      if (left <= 0) { box.hidden = true; clearInterval(this.invTimer); return; }
+      txt.textContent = `${inv.name} আপনাকে রুমে ডাকছে (${bn(left)} সে.)`;
+    };
+    box.hidden = false;
+    tick();
+    this.invTimer = setInterval(tick, 1000);
+  }
+
+  sendRequest(rawCode, inlineEl = null) {
+    const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    if (!/^(DH|G)-[A-Z0-9]{4,8}$/.test(code)) {
+      const msg = 'সঠিক আইডি দিন (যেমন DH-ABC123)';
+      if (inlineEl) inlineEl.textContent = msg; else this.toast(msg);
+      return false;
+    }
+    if (inlineEl) inlineEl.textContent = '';
+    this._snapshot = structuredClone(this.state);
+    this.send({ t: 'friend:request', code });
+    return true;
+  }
+
+  friendBtnHtml(pid, name) {
+    const me = this.getPid();
+    if (!pid || pid === me) return '';
+    if (this.state.friends.some(f => f.id === pid)) return '<span class="rchip win">বন্ধু ✓</span>';
+    if (this.state.outgoing.some(f => f.id === pid)) return '<span class="rchip">অপেক্ষমাণ</span>';
+    return `<button class="ghost fbtn" type="button" data-fpid="${esc(pid)}" data-fname="${esc(name)}">+ বন্ধু</button>`;
+  }
+
+  open(tab = null) {
+    if (tab) this.tab = tab;
+    const m = this.$('friendsmodal'); if (!m) return;
+    this._prevFocus = document.activeElement;
+    m.hidden = false;
+    this.send({ t: 'friend:list' });
+    this.render();
+    setTimeout(() => this.$('bfriendsclose')?.focus(), 20);
+  }
+
+  close() {
+    const m = this.$('friendsmodal'); if (!m || m.hidden) return;
+    m.hidden = true;
+    this.openMenuId = null;
+    this._prevFocus?.focus?.();
+  }
+
+  _bindModal() {
+    const m = this.$('friendsmodal');
+    this.$('bfriends')?.addEventListener('click', () => this.open());
+    this.$('bfriendsclose')?.addEventListener('click', () => this.close());
+    m?.addEventListener('click', e => {
+      if (e.target === m) this.close();
+      if (!e.target.closest('.fmore-wrap')) { this.openMenuId = null; this.renderBody(); }
+    });
+    document.addEventListener('keydown', e => {
+      if (!m || m.hidden) return;
+      if (e.key === 'Escape') { e.preventDefault(); this.close(); return; }
+      if (e.key === 'Tab') {
+        const focusables = [...m.querySelectorAll('button:not([disabled]):not([hidden]), input:not([disabled]), summary')].filter(el => el.offsetParent !== null);
+        if (!focusables.length) return;
+        const first = focusables[0], last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+
+    for (const t of ['friends', 'requests', 'add']) {
+      this.$(`ftab-${t}`)?.addEventListener('click', () => { this.tab = t; this.openMenuId = null; this.render(); });
+    }
+    this.$('fsearch')?.addEventListener('input', e => { this.filter = e.target.value.trim().toLowerCase(); this.renderBody(); });
+    this.$('bfadd')?.addEventListener('click', () => {
+      const inp = this.$('faddid');
+      if (this.sendRequest(inp?.value, this.$('fadderr'))) inp.value = '';
+    });
+    this.$('faddid')?.addEventListener('input', e => {
+      e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      if (this.$('fadderr')) this.$('fadderr').textContent = '';
+    });
+    this.$('bshareid')?.addEventListener('click', async () => {
+      const pid = this.getPid(), text = `ধাওয়া গেমে আমার বন্ধু আইডি: ${pid} — ${location.origin}`;
+      if (navigator.share) { try { await navigator.share({ title: 'ধাওয়া', text }); return; } catch {} }
+      try { await navigator.clipboard.writeText(pid); this.toast('আইডি কপি হয়েছে ✓'); } catch { this.toast(pid); }
+    });
+    this.$('finvisible')?.addEventListener('change', e => {
+      this.state.invisible = e.target.checked;
+      this.send({ t: 'friend:invisible', v: e.target.checked });
+    });
+    this.$('bfrestore')?.addEventListener('click', () => {
+      const pid = (this.$('frestoreid')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      if (!/^(DH|G)-[A-Z0-9]{4,8}$/.test(pid)) { this.toast('সঠিক আইডি দিন'); return; }
+      this.$('frestoreid').value = '';
+      this.onRestorePid?.(pid);
+      this.ident(this.getRoomWs?.() || this.ws);
+      this.send({ t: 'friend:list' });
+    });
+    this.$('binvacc')?.addEventListener('click', () => {
+      const inv = this.activeInvite; if (!inv) return;
+      this.$('invtoast').hidden = true; clearInterval(this.invTimer);
+      this.send({ t: 'invite:respond', from: inv.from, accept: true });
+      this.onJoinRoom?.(inv.code);
+    });
+    this.$('binvdec')?.addEventListener('click', () => {
+      const inv = this.activeInvite;
+      this.$('invtoast').hidden = true; clearInterval(this.invTimer);
+      if (inv) this.send({ t: 'invite:respond', from: inv.from, accept: false });
+    });
+  }
+
+  render() {
+    const fc = this.state.friends.length, rc = this.state.incoming.length;
+    const badge = this.$('bfriends');
+    if (badge) {
+      badge.innerHTML = `👥 বন্ধু (${bn(fc)})${rc > 0 ? '<span class="fdot-badge" aria-label="নতুন অনুরোধ"></span>' : ''}`;
+    }
+    if (this.$('ftab-friends')) this.$('ftab-friends').textContent = `বন্ধু (${bn(fc)})`;
+    if (this.$('ftab-requests')) this.$('ftab-requests').textContent = `অনুরোধ (${bn(rc)})`;
+    for (const t of ['friends', 'requests', 'add']) {
+      this.$(`ftab-${t}`)?.classList.toggle('active', this.tab === t);
+      this.$(`ftab-${t}`)?.setAttribute('aria-selected', String(this.tab === t));
+    }
+    if (this.$('fsearchwrap')) this.$('fsearchwrap').hidden = !(this.tab === 'friends' && fc > 8);
+    if (this.$('finvisible')) this.$('finvisible').checked = !!this.state.invisible;
+    if (this.$('mypid2')) this.$('mypid2').textContent = this.getPid();
+    this.renderBody();
+  }
+
+  renderBody() {
+    const body = this.$('fbody'); if (!body) return;
+    const myRoom = this.getRoomCode?.();
+
+    if (this.tab === 'friends') {
+      const list = this.state.friends.filter(f => !this.filter || f.name.toLowerCase().includes(this.filter) || f.id.toLowerCase().includes(this.filter));
+      if (!list.length) {
+        body.innerHTML = `<div class="fempty"><p>${this.filter ? 'কোনো বন্ধু মেলেনি।' : 'আপনার বন্ধু তালিকা এখনো খালি।'}</p><button class="cta sm" type="button" id="fgoAdd">বন্ধু যোগ করুন</button></div>`;
+        this.$('fgoAdd')?.addEventListener('click', () => { this.tab = 'add'; this.render(); });
+        return;
+      }
+      body.innerHTML = `<ul class="flist">${list.map(f => {
+        const dotCls = f.state === 'playing' ? 'play' : (f.state === 'online' || f.state === 'lobby') ? 'on' : 'off';
+        const stTxt = f.state === 'playing' ? 'ম্যাচে খেলছে' : f.state === 'lobby' ? 'লবিতে' : f.state === 'online' ? 'অনলাইন' : `অফলাইন · ${relTimeBn(f.lastSeen)}`;
+        let actionBtn = '';
+        if (myRoom && (f.state === 'online' || f.state === 'lobby')) {
+          actionBtn = `<button class="cta fact" type="button" data-finv="${esc(f.id)}">আমন্ত্রণ</button>`;
+        } else if (f.joinable && f.roomCode && f.roomCode !== myRoom) {
+          actionBtn = `<button class="ghost fact" type="button" data-fjoin="${esc(f.roomCode)}">রুমে আসুন</button>`;
+        }
+        const menuOpen = this.openMenuId === f.id;
+        return `<li class="frow">
+          <div class="fav" aria-hidden="true">${esc((f.name || '?')[0].toUpperCase())}<i class="sdot ${dotCls}"></i></div>
+          <div class="fmeta"><b class="fname">${esc(f.name)}</b><span class="fsub">${esc(f.id)} · ${esc(stTxt)}</span></div>
+          <div class="factions">
+            ${actionBtn}
+            <div class="fmore-wrap">
+              <button class="ghost fmore" type="button" aria-label="আরও অপশন" data-fmenu="${esc(f.id)}">⋯</button>
+              ${menuOpen ? `<div class="fmenu" role="menu">
+                <button type="button" data-fcopy="${esc(f.id)}">কোড কপি</button>
+                <button type="button" data-frem="${esc(f.id)}" data-fname="${esc(f.name)}">বন্ধুত্ব শেষ</button>
+                <button type="button" data-fblk="${esc(f.id)}" data-fname="${esc(f.name)}">ব্লক করুন</button>
+                <button type="button" data-frep="${esc(f.id)}">রিপোর্ট</button>
+              </div>` : ''}
+            </div>
+          </div>
+        </li>`;
+      }).join('')}</ul>`;
+    } else if (this.tab === 'requests') {
+      const inc = this.state.incoming, out = this.state.outgoing;
+      body.innerHTML = `
+        <span class="lbl">পাওয়া অনুরোধ (${bn(inc.length)})</span>
+        ${inc.length ? `<ul class="flist">${inc.map(r => `<li class="frow">
+          <div class="fav">${esc((r.name || '?')[0].toUpperCase())}</div>
+          <div class="fmeta"><b class="fname">${esc(r.name)}</b><span class="fsub">${esc(r.id)}</span></div>
+          <div class="factions">
+            <button class="cta freqbtn ok" type="button" aria-label="গ্রহণ করুন" data-facc="${esc(r.id)}" data-fname="${esc(r.name)}">✓</button>
+            <button class="ghost freqbtn" type="button" aria-label="বাতিল করুন" data-fdec="${esc(r.id)}">✕</button>
+          </div>
+        </li>`).join('')}</ul>` : '<p class="muted fempty-sm">নতুন কোনো অনুরোধ নেই।</p>'}
+        <span class="lbl" style="margin-top:16px">পাঠানো অনুরোধ (${bn(out.length)})</span>
+        ${out.length ? `<ul class="flist">${out.map(r => `<li class="frow">
+          <div class="fav">${esc((r.name || '?')[0].toUpperCase())}</div>
+          <div class="fmeta"><b class="fname">${esc(r.name)}</b><span class="fsub">${esc(r.id)} · অপেক্ষমাণ</span></div>
+          <div class="factions"><button class="ghost sm" type="button" data-fcan="${esc(r.id)}">বাতিল</button></div>
+        </li>`).join('')}</ul>` : '<p class="muted fempty-sm">কোনো পাঠানো অনুরোধ অপেক্ষমাণ নেই।</p>'}
+      `;
+    }
+
+    if (this.$('faddpanel')) this.$('faddpanel').hidden = this.tab !== 'add';
+    body.hidden = this.tab === 'add';
+
+    // Bind dynamic row buttons
+    body.querySelectorAll('[data-finv]').forEach(b => b.onclick = () => this.send({ t: 'friend:invite', id: b.dataset.finv, roomCode: myRoom }));
+    body.querySelectorAll('[data-fjoin]').forEach(b => b.onclick = () => { this.close(); this.onJoinRoom?.(b.dataset.fjoin); });
+    body.querySelectorAll('[data-fmenu]').forEach(b => b.onclick = e => { e.stopPropagation(); this.openMenuId = this.openMenuId === b.dataset.fmenu ? null : b.dataset.fmenu; this.renderBody(); });
+    body.querySelectorAll('[data-fcopy]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.fcopy); this.toast('কোড কপি হয়েছে ✓'); } catch {} this.openMenuId = null; this.renderBody(); });
+    body.querySelectorAll('[data-frem]').forEach(b => b.onclick = () => {
+      if (!confirm(`${b.dataset.fname}-কে বন্ধু তালিকা থেকে সরাতে চান?`)) return;
+      this.state.friends = this.state.friends.filter(x => x.id !== b.dataset.frem);
+      this.send({ t: 'friend:remove', id: b.dataset.frem });
+      this.openMenuId = null; this.render();
+    });
+    body.querySelectorAll('[data-fblk]').forEach(b => b.onclick = () => {
+      if (!confirm(`${b.dataset.fname}-কে ব্লক করতে চান?`)) return;
+      this.state.friends = this.state.friends.filter(x => x.id !== b.dataset.fblk);
+      this.send({ t: 'friend:block', id: b.dataset.fblk });
+      this.openMenuId = null; this.render();
+    });
+    body.querySelectorAll('[data-frep]').forEach(b => b.onclick = () => {
+      const reason = prompt('রিপোর্টের কারণ লিখুন (যেমন: স্প্যাম / অসদাচরণ):') || 'spam';
+      this.send({ t: 'friend:report', id: b.dataset.frep, reason });
+      this.openMenuId = null; this.renderBody();
+    });
+    body.querySelectorAll('[data-facc]').forEach(b => b.onclick = () => {
+      this.state.incoming = this.state.incoming.filter(x => x.id !== b.dataset.facc);
+      this.send({ t: 'friend:accept', id: b.dataset.facc });
+      this.render();
+    });
+    body.querySelectorAll('[data-fdec]').forEach(b => b.onclick = () => {
+      this.state.incoming = this.state.incoming.filter(x => x.id !== b.dataset.fdec);
+      this.send({ t: 'friend:decline', id: b.dataset.fdec });
+      this.render();
+    });
+    body.querySelectorAll('[data-fcan]').forEach(b => b.onclick = () => {
+      this.state.outgoing = this.state.outgoing.filter(x => x.id !== b.dataset.fcan);
+      this.send({ t: 'friend:cancel', id: b.dataset.fcan });
+      this.render();
+    });
+  }
+}
