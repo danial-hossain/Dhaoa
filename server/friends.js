@@ -11,7 +11,8 @@ const CODE_RE = /^(DH|G)-[A-Z0-9]{4,8}$/;
 const MAX_FRIENDS = 100;
 const REQ_PER_HOUR = 20;
 const INVITE_TTL_MS = 60000;
-const PRESENCE_TIMEOUT_MS = 45000;
+const PRESENCE_TIMEOUT_MS = 60000; // 60s grace for background tabs
+const SAVE_THROTTLE_MS = 60000;  // persist online lastSeen at most every 60s
 
 export function normCode(raw) {
   const s = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
@@ -32,7 +33,15 @@ export class FriendStore {
     this.presence = new Map();    // pid -> { state, roomCode, joinable, hbAt }
     this.reqLog = new Map();      // pid -> [timestamps]
     this.invites = new Map();     // `${from}|${to}` -> { from, to, code, expiresAt }
+    this._lastSaveAt = 0;
     this._load();
+  }
+
+  _saveThrottled() {
+    if (Date.now() - this._lastSaveAt >= SAVE_THROTTLE_MS) {
+      this._lastSaveAt = Date.now();
+      this._save();
+    }
   }
 
   _load() {
@@ -147,38 +156,47 @@ export class FriendStore {
     }
   }
 
-  heartbeat(pid) {
+  touchActivity(pid) {
     const id = this.resolveId(pid);
     if (!id) return;
-    const p = this.presence.get(id);
-    if (p) p.hbAt = Date.now();
+    const now = Date.now();
     const u = this.users.get(id);
-    if (u) u.lastSeen = Date.now();
+    if (u) u.lastSeen = now;
+    const p = this.presence.get(id);
+    if (p) p.hbAt = now;
+    this._saveThrottled();
   }
 
-  sweepStalePresence() {
-    const now = Date.now();
+  heartbeat(pid) {
+    this.touchActivity(pid);
+  }
+
+  sweepStalePresence(now = Date.now()) {
+    let changed = false;
     for (const [id, p] of [...this.presence.entries()]) {
       if (now - p.hbAt > PRESENCE_TIMEOUT_MS) {
         this.presence.delete(id);
         const u = this.users.get(id);
         if (u) u.lastSeen = p.hbAt;
+        changed = true;
         this.pushPresenceToFriends(id);
       }
     }
+    if (changed) this._save();
     for (const [k, inv] of [...this.invites.entries()]) {
       if (now > inv.expiresAt) this.invites.delete(k);
     }
   }
 
-  getPresenceForFriend(friendId) {
+  getPresenceForFriend(friendId, now = Date.now()) {
     const u = this.users.get(friendId);
     const p = this.presence.get(friendId);
-    if (!u) return { state: 'offline', roomCode: null, joinable: false, lastSeen: Date.now() };
-    if (u.invisible || !p || Date.now() - p.hbAt > PRESENCE_TIMEOUT_MS) {
-      return { state: 'offline', roomCode: null, joinable: false, lastSeen: u.lastSeen || Date.now() };
+    const iso = ts => new Date(ts || now).toISOString();
+    if (!u) return { state: 'offline', roomCode: null, joinable: false, lastSeen: iso(now) };
+    if (u.invisible || !p || now - p.hbAt > PRESENCE_TIMEOUT_MS) {
+      return { state: 'offline', roomCode: null, joinable: false, lastSeen: iso(u.lastSeen || now) };
     }
-    return { state: p.state, roomCode: p.roomCode || null, joinable: !!p.joinable, lastSeen: u.lastSeen };
+    return { state: p.state, roomCode: p.roomCode || null, joinable: !!p.joinable, lastSeen: iso(u.lastSeen || now) };
   }
 
   sendTo(pid, msg) {
@@ -200,7 +218,7 @@ export class FriendStore {
     for (const f of this.friendships.values()) {
       if (f.status !== 'accepted') continue;
       const other = f.userA === id ? f.userB : f.userB === id ? f.userA : null;
-      if (other) this.sendTo(other, { t: 'friend:presence', id, name: u?.displayName || id, ...pres });
+      if (other) this.sendTo(other, { t: 'friend:presence', id, name: u?.displayName || id, serverNow: new Date().toISOString(), ...pres });
     }
   }
 
@@ -214,7 +232,8 @@ export class FriendStore {
 
   getList(pid) {
     const id = this.resolveId(pid);
-    if (!id) return { friends: [], incoming: [], outgoing: [], blocked: [], invisible: false };
+    const serverNow = new Date().toISOString();
+    if (!id) return { serverNow, friends: [], incoming: [], outgoing: [], blocked: [], invisible: false };
     const me = this.users.get(id);
     const friends = [], incoming = [], outgoing = [], blocked = [];
     for (const f of this.friendships.values()) {
@@ -233,8 +252,8 @@ export class FriendStore {
       }
     }
     const rank = s => s === 'online' ? 0 : s === 'lobby' ? 1 : s === 'playing' ? 2 : 3;
-    friends.sort((a, b) => (rank(a.state) - rank(b.state)) || ((b.lastSeen || 0) - (a.lastSeen || 0)));
-    return { friends, incoming, outgoing, blocked, invisible: !!me?.invisible };
+    friends.sort((a, b) => (rank(a.state) - rank(b.state)) || (Date.parse(b.lastSeen || 0) - Date.parse(a.lastSeen || 0)));
+    return { serverNow, friends, incoming, outgoing, blocked, invisible: !!me?.invisible };
   }
 
   migrateLegacy(pid, legacyList) {
@@ -259,6 +278,7 @@ export class FriendStore {
   }
 
   request(fromPid, rawTo) {
+    this.touchActivity(fromPid);
     const from = this.resolveId(fromPid);
     const to = this.resolveId(rawTo);
     if (!from) return { ok: false, code: 'no_auth', msg: 'প্রথমে লগইন বা নাম সেট করুন।' };
@@ -386,6 +406,7 @@ export class FriendStore {
   }
 
   invite(fromPid, rawTo, roomCode) {
+    this.touchActivity(fromPid);
     const from = this.resolveId(fromPid), to = this.resolveId(rawTo);
     const code = String(roomCode || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
     if (!from || !to || !code) return { ok: false, msg: 'অবৈধ আমন্ত্রণ।' };

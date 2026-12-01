@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FriendStore } from '../server/friends.js';
+import { relTimeBn } from '../client/src/friends.js';
 
 const tmp = fs.mkdtempSync(path.join(process.cwd(), '.tmp-fr-'));
 try {
@@ -45,6 +46,26 @@ try {
   // Persistence check
   const fs2 = new FriendStore(fp);
   assert.equal(fs2.getList('DH-AAA111').friends[0].id, 'DH-BBB222');
+
+  // Relative time formatter tests
+  const base = Date.UTC(2026, 11, 1, 12, 0, 0);
+  assert.equal(relTimeBn(new Date(base - 15000).toISOString(), base), 'এইমাত্র');
+  assert.equal(relTimeBn(new Date(base - 65000).toISOString(), base), '১ মিনিট আগে');
+  assert.equal(relTimeBn(new Date(base - 5 * 60000).toISOString(), base), '৫ মিনিট আগে');
+  assert.equal(relTimeBn(new Date(base - 2 * 3600000).toISOString(), base), '২ ঘণ্টা আগে');
+  assert.equal(relTimeBn(new Date(base - 25 * 3600000).toISOString(), base), 'গতকাল');
+  assert.equal(relTimeBn(new Date(base - 3 * 86400000).toISOString(), base), '৩ দিন আগে');
+
+  // Presence timeout (60s grace) & per-friend independent lastSeen ISO timestamps
+  const listBefore = fs1.getList('DH-AAA111');
+  assert.ok(/^\d{4}-\d{2}-\d{2}T/.test(listBefore.serverNow), 'serverNow must be ISO UTC');
+  assert.ok(/^\d{4}-\d{2}-\d{2}T/.test(listBefore.friends[0].lastSeen), 'lastSeen must be ISO UTC');
+  fs1.setPresence('DH-BBB222', { state: 'online', roomCode: null, joinable: false });
+  const hbTime = fs1.presence.get('DH-BBB222').hbAt;
+  fs1.sweepStalePresence(hbTime + 55000);
+  assert.equal(fs1.getPresenceForFriend('DH-BBB222', hbTime + 55000).state, 'online', 'Still online inside 60s grace');
+  fs1.sweepStalePresence(hbTime + 65000);
+  assert.equal(fs1.getPresenceForFriend('DH-BBB222', hbTime + 65000).state, 'offline', 'Offline after 60s without heartbeat');
   console.log('friends.test.mjs PASSED');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

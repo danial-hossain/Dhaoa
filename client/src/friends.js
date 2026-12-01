@@ -6,15 +6,19 @@ const bnFmt = new Intl.NumberFormat('bn-BD');
 const bn = n => bnFmt.format(Number(n) || 0);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function relTimeBn(ts) {
+export function relTimeBn(ts, nowMs = Date.now()) {
   if (!ts) return 'অফলাইন';
-  const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (sec < 60) return 'শেষ দেখা: এইমাত্র';
+  const ms = typeof ts === 'number' ? ts : Date.parse(ts);
+  if (!Number.isFinite(ms)) return 'অফলাইন';
+  const sec = Math.max(0, Math.floor((nowMs - ms) / 1000));
+  if (sec < 60) return 'এইমাত্র';
   const min = Math.floor(sec / 60);
-  if (min < 60) return `শেষ দেখা: ${bn(min)} মিনিট আগে`;
+  if (min < 60) return `${bn(min)} মিনিট আগে`;
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `শেষ দেখা: ${bn(hr)} ঘণ্টা আগে`;
-  return `শেষ দেখা: ${bn(Math.floor(hr / 24))} দিন আগে`;
+  if (hr < 24) return `${bn(hr)} ঘণ্টা আগে`;
+  const days = Math.floor(hr / 24);
+  if (days === 1) return 'গতকাল';
+  return `${bn(days)} দিন আগে`;
 }
 
 export class FriendsUI {
@@ -36,6 +40,8 @@ export class FriendsUI {
     this.activeInvite = null;
     this.openMenuId = null;
     this._snapshot = null;
+    this.serverOffsetMs = 0;
+    this._refreshTimer = null;
     this.$ = id => document.getElementById(id);
   }
 
@@ -43,6 +49,12 @@ export class FriendsUI {
     this._bindModal();
     this.connectLobbyWs();
     this.hbTimer = setInterval(() => this.send({ t: 'friend:ping' }), 20000);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) this.send({ t: 'friend:ping' }); });
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => { this.send({ t: 'friend:ping' }); this.send({ t: 'friend:list' }); });
+    }
   }
 
   send(msg) {
@@ -83,6 +95,10 @@ export class FriendsUI {
   onMessage(m) {
     switch (m.t) {
       case 'friend:list':
+        if (m.serverNow) {
+          const sn = Date.parse(m.serverNow);
+          if (Number.isFinite(sn)) this.serverOffsetMs = sn - Date.now();
+        }
         this.state = {
           friends: m.friends || [],
           incoming: m.incoming || [],
@@ -104,6 +120,10 @@ export class FriendsUI {
         this.send({ t: 'friend:list' });
         break;
       case 'friend:presence': {
+        if (m.serverNow) {
+          const sn = Date.parse(m.serverNow);
+          if (Number.isFinite(sn)) this.serverOffsetMs = sn - Date.now();
+        }
         const f = this.state.friends.find(x => x.id === m.id);
         if (f) {
           f.state = m.state; f.roomCode = m.roomCode; f.joinable = m.joinable; f.lastSeen = m.lastSeen;
@@ -182,12 +202,15 @@ export class FriendsUI {
     m.hidden = false;
     this.send({ t: 'friend:list' });
     this.render();
+    clearInterval(this._refreshTimer);
+    this._refreshTimer = setInterval(() => { if (!m.hidden) this.renderBody(); }, 30000);
     setTimeout(() => this.$('bfriendsclose')?.focus(), 20);
   }
 
   close() {
     const m = this.$('friendsmodal'); if (!m || m.hidden) return;
     m.hidden = true;
+    clearInterval(this._refreshTimer);
     this.openMenuId = null;
     this._prevFocus?.focus?.();
   }
@@ -285,7 +308,8 @@ export class FriendsUI {
       }
       body.innerHTML = `<ul class="flist">${list.map(f => {
         const dotCls = f.state === 'playing' ? 'play' : (f.state === 'online' || f.state === 'lobby') ? 'on' : 'off';
-        const stTxt = f.state === 'playing' ? 'ম্যাচে খেলছে' : f.state === 'lobby' ? 'লবিতে' : f.state === 'online' ? 'অনলাইন' : `অফলাইন · ${relTimeBn(f.lastSeen)}`;
+        const srvNow = Date.now() + this.serverOffsetMs;
+        const stTxt = f.state === 'playing' ? 'ম্যাচে খেলছে' : f.state === 'lobby' ? 'লবিতে' : f.state === 'online' ? 'অনলাইন' : `অফলাইন · শেষ দেখা: ${relTimeBn(f.lastSeen, srvNow)}`;
         let actionBtn = '';
         if (myRoom && (f.state === 'online' || f.state === 'lobby')) {
           actionBtn = `<button class="cta fact" type="button" data-finv="${esc(f.id)}">আমন্ত্রণ</button>`;
