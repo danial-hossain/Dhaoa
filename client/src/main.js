@@ -866,7 +866,11 @@ function onMessage(m) {
     case 'start': startMatch(m, false); break;
     case 'spectate': startMatch(m, true); break;
     case 's': onSnap(m); break;
-    case 'corr': ctl.applyCorrection(m.x, m.z); break;
+    case 'corr':
+      G.corrCount = (G.corrCount || 0) + 1;
+      if (dbgOpen) console.warn('[corr]', m.x, m.z, 'from', ctl.x.toFixed(2), ctl.z.toFixed(2));
+      ctl.applyCorrection(m.x, m.z);
+      break;
     case 'ev': onEvent(m); break;
     case 'pings':
       if (G.role === 'hunter' && Array.isArray(m.pings)) {
@@ -2300,7 +2304,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     const pingMs = Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))));
     if (dbgOpen) {
       $('dbg').hidden = false;
-      setTxt($('dbg'), `FPS:${st.fps} FT:${st.ms}/${st.ftP95}/${st.ftMax}ms DC:${st.draws} TRI:${st.tris} TEX:${st.texs}${st.heapMb ? ` MEM:${st.heapMb}MB` : ''} LT:${st.longTasks} GPU:${st.gpu} PING:${pingMs}ms JIT:${Math.round(G.jitterMs || 0)}ms SRV:${s?.tm ?? '-'}ms Q:${st.q} LOCK:${locked} SP:${ctl.speed.toFixed(1)}${_firstErr ? ' ERR:' + _firstErr : ''}`);
+      setTxt($('dbg'), `FPS:${st.fps} FT:${st.ms}/${st.ftP95}/${st.ftMax}ms DC:${st.draws} TRI:${st.tris} CORR:${G.corrCount || 0} PING:${pingMs}ms JIT:${Math.round(G.jitterMs || 0)}ms SRV:${s?.tm ?? '-'}ms Q:${st.q} LOCK:${locked} POS:(${ctl.x.toFixed(1)},${ctl.z.toFixed(1)}) SP:${ctl.speed.toFixed(1)}${_firstErr ? ' ERR:' + _firstErr : ''}`);
     }
     const nowSec = Math.floor(performance.now() / 1000);
     if (nowSec !== lastDbgSec) {

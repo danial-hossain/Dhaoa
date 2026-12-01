@@ -100,8 +100,10 @@ export class Controller {
     }
     const acc = Math.min(1, dt * (moving ? 9 : 12));
     this.vx += (wx - this.vx) * acc; this.vz += (wz - this.vz) * acc;
+    const prevX = this.x, prevZ = this.z;
     this.#move(this.vx * dt, this.vz * dt);
-    speed = Math.hypot(this.vx, this.vz);
+    const actualSpeed = dt > 0.001 ? Math.hypot(this.x - prevX, this.z - prevZ) / dt : 0;
+    speed = Math.min(Math.hypot(this.vx, this.vz), actualSpeed);
     if (!moving && speed < 0.05) { this.vx = 0; this.vz = 0; speed = 0; }
     this.speed = speed;
     // jump
@@ -119,7 +121,7 @@ export class Controller {
   // samples (worst-case corner reach ~0.35 m, still outside the body).
   #clearAt(x, z) {
     const W = this.world;
-    if (!W.isLoaded(x, z)) return false;
+    if (!W.isLoaded(x, z)) { W.focus(x, z, 1); return false; }
     if (W.blocked(x, z)) return false;
     for (const r of [0.25, 0.45]) {
       for (let i = 0; i < 16; i++) {
@@ -185,6 +187,7 @@ export class Controller {
     if (cd < 2.5) {
       this.x += (x - this.x) * 0.45;
       this.z += (z - this.z) * 0.45;
+      this.vx *= 0.5; this.vz *= 0.5;
     } else {
       this.x = x; this.z = z; this.vx = 0; this.vz = 0; this.camSnap = true;
     }
