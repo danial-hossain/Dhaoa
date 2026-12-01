@@ -902,15 +902,66 @@ $('rcode').onclick = async () => {
   try { await navigator.clipboard.writeText(G.code); toast('রুম কোড কপি হয়েছে ✓'); } catch { toast(G.code); }
 };
 $('rcode').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('rcode').click(); } });
-// ---- Player ID & Friend System ----
+// ---- Player ID, Google Sign-In & Friend System ----
 const genPid = () => 'DH-' + Math.random().toString(36).slice(2, 8).toUpperCase();
-const myPid = (() => {
+let googleUser = (() => { try { return JSON.parse(store.get('dhaoa.google') || 'null'); } catch { return null; } })();
+let myPid = (() => {
+  if (googleUser?.pid) return googleUser.pid;
   let id = store.get('dhaoa.pid');
-  if (!id || !/^DH-[A-Z0-9]{4,8}$/.test(id)) { id = genPid(); store.set('dhaoa.pid', id); }
+  if (!id || !/^(DH|G)-[A-Z0-9]{4,8}$/.test(id)) { id = genPid(); store.set('dhaoa.pid', id); }
   return id;
 })();
-if ($('mypid')) $('mypid').textContent = myPid;
-if ($('mypid2')) $('mypid2').textContent = myPid;
+function syncPidUI() {
+  if ($('mypid')) $('mypid').textContent = myPid;
+  if ($('mypid2')) $('mypid2').textContent = myPid;
+  if ($('bgsignout')) $('bgsignout').hidden = !googleUser;
+  if ($('gbtn')) $('gbtn').hidden = !!googleUser;
+}
+syncPidUI();
+async function initGoogleAuth() {
+  try {
+    const r = await fetch('/api/auth/config');
+    if (!r.ok) return;
+    const { googleClientId } = await r.json();
+    if (!googleClientId) return;
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.onload = () => {
+      if (!window.google?.accounts?.id) return;
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: async resp => {
+          try {
+            const vr = await fetch('/api/auth/google', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ credential: resp.credential }),
+            });
+            const d = await vr.json();
+            if (!d.ok) { toast('Google সাইন-ইন ব্যর্থ হয়েছে'); return; }
+            googleUser = d;
+            store.set('dhaoa.google', JSON.stringify(d));
+            myPid = d.pid;
+            if (!$('name').value.trim() && d.name) { $('name').value = d.name; store.set('dhaoa.name', d.name); }
+            syncPidUI();
+            toast(`স্বাগতম, ${d.name} (${d.pid})`);
+          } catch { toast('Google সাইন-ইন ব্যর্থ হয়েছে'); }
+        },
+      });
+      if ($('gbtn')) window.google.accounts.id.renderButton($('gbtn'), { theme: 'filled_black', size: 'medium', shape: 'pill', text: 'signin_with' });
+    };
+    document.head.appendChild(s);
+  } catch {}
+}
+initGoogleAuth();
+if ($('bgsignout')) $('bgsignout').onclick = () => {
+  googleUser = null;
+  store.del('dhaoa.google');
+  myPid = store.get('dhaoa.pid') || genPid();
+  store.set('dhaoa.pid', myPid);
+  syncPidUI();
+  toast('সাইন আউট হয়েছে');
+};
 const copyPid = async () => { try { await navigator.clipboard.writeText(myPid); toast('আইডি কপি হয়েছে ✓'); } catch { toast(myPid); } };
 if ($('bpidcopy')) $('bpidcopy').onclick = copyPid;
 if ($('bpidcopy2')) $('bpidcopy2').onclick = copyPid;
@@ -968,7 +1019,14 @@ if ($('bfadd')) $('bfadd').onclick = () => {
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-fpid], button[data-facc], button[data-fdec], button[data-finv], button[data-fdel]');
   if (!b) return;
-  if (b.dataset.fpid) { sendFriendReq(b.dataset.fpid, b.dataset.fname); renderLobby(); if (!$('scoreboard').hidden) renderScoreboard(); }
+  if (b.dataset.fpid) {
+    sendFriendReq(b.dataset.fpid, b.dataset.fname);
+    const chip = document.createElement('span');
+    chip.className = 'rchip win'; chip.textContent = 'বন্ধু ✓';
+    b.replaceWith(chip);
+    renderLobby();
+    if (!$('scoreboard').hidden) renderScoreboard();
+  }
   else if (b.dataset.facc) { addSavedFriend(b.dataset.facc, b.dataset.fname); friendReqs = friendReqs.filter(r => r.pid !== b.dataset.facc); send({ t: 'friend-acc', toPid: b.dataset.facc }); renderFriends(); }
   else if (b.dataset.fdec) { friendReqs = friendReqs.filter(r => r.pid !== b.dataset.fdec); renderFriends(); }
   else if (b.dataset.finv) { send({ t: 'friend-inv', toPid: b.dataset.finv, code: G.code }); }

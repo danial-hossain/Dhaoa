@@ -1,6 +1,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import express from 'express';
 import compression from 'compression';
 import { WebSocketServer } from 'ws';
@@ -19,6 +20,23 @@ const app = express();
 app.get('/health', (_req, res) => res.json({ ok: true, uptime: Math.round(process.uptime()) }));
 app.get('/healthz', (_req, res) => res.json({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.activeCount(), 0) }));
 app.get('/api/rooms', (_req, res) => res.json([...rooms.values()].filter(r => r.isPublic).map(r => ({ code: r.code, players: r.activeCount(), state: r.state, mode: r.mode }))));
+app.get('/api/auth/config', (_req, res) => res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || '' }));
+app.post('/api/auth/google', express.json({ limit: '16kb' }), async (req, res) => {
+  const token = String(req.body?.credential || '').trim();
+  if (!token) return res.status(400).json({ ok: false, error: 'Missing credential' });
+  try {
+    const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token));
+    if (!r.ok) return res.status(401).json({ ok: false, error: 'Invalid Google token' });
+    const info = await r.json();
+    const clientId = process.env.GOOGLE_CLIENT_ID || '';
+    if (clientId && info.aud !== clientId) return res.status(401).json({ ok: false, error: 'Audience mismatch' });
+    const pid = 'G-' + crypto.createHash('sha256').update(String(info.sub)).digest('hex').slice(0, 6).toUpperCase();
+    const name = String(info.name || info.given_name || 'Player').trim().slice(0, 16);
+    res.json({ ok: true, pid, name, email: info.email || '', picture: info.picture || '' });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: 'Google auth verification failed' });
+  }
+});
 app.use(compression({ filter: (req, res) => !/\.(glb|vrm|bin)$/i.test(req.path) && compression.filter(req, res) }));
 app.get('/favicon.ico', (_req, res) => res.redirect(301, '/icons/icon.svg'));
 if (fs.existsSync(DIST)) {

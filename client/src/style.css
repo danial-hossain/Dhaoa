@@ -339,8 +339,9 @@ body.locked #c { cursor: none; }
 #rtable td { padding: 8px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #rtable td.num, #rtable th.num { text-align: right; font-variant-numeric: tabular-nums; }
 #rtable tr.me { font-weight: 700; color: var(--gold); background: rgba(250, 204, 21, .08); }
-.res-pname { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
-.res-pname > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.res-pname { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.res-pname > span:first-child { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.res-pname .fbtn { margin-left: auto; }
 .rchip {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
   font-size: 12px; font-weight: 700; line-height: 1.4; flex-shrink: 0;
