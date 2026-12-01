@@ -339,7 +339,9 @@ const G = {
   role: null, alive: false, outsideCueAt: 0, reconnecting: 0,
 };
 
-// ---------------------------------------------------------------- overview image (minimap + big map)
+if (world.isSoftwareGpu) {
+  setTimeout(() => toast('গ্রাফিক্স অ্যাক্সিলারেশন বন্ধ আছে, Chrome সেটিংসে চালু করুন', 5000), 1500);
+}
 const off = document.createElement('canvas');
 (function drawOverview() {
   const w = Math.ceil(OV.w / MS), h = Math.ceil(MH / MS); off.width = w; off.height = h;
@@ -2298,7 +2300,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     const pingMs = Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))));
     if (dbgOpen) {
       $('dbg').hidden = false;
-      setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) FR:${world.frameCount} PING:${pingMs}ms JIT:${Math.round(G.jitterMs || 0)}ms SRV:${s?.tm ?? '-'}ms RATE:${Math.round(G.snapRate || 0)}Hz INT:${G.interpDelay || 120}ms LOSS:${(G.lossPct || 0).toFixed(1)}% Q:${st.q} LOCK:${locked} POS:(${ctl.x.toFixed(1)},${ctl.z.toFixed(1)}) SP:${ctl.speed.toFixed(1)} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')}${_firstErr ? ' ERR:' + _firstErr : ''}`);
+      setTxt($('dbg'), `FPS:${st.fps} FT:${st.ms}/${st.ftP95}/${st.ftMax}ms DC:${st.draws} TRI:${st.tris} TEX:${st.texs}${st.heapMb ? ` MEM:${st.heapMb}MB` : ''} LT:${st.longTasks} GPU:${st.gpu} PING:${pingMs}ms JIT:${Math.round(G.jitterMs || 0)}ms SRV:${s?.tm ?? '-'}ms Q:${st.q} LOCK:${locked} SP:${ctl.speed.toFixed(1)}${_firstErr ? ' ERR:' + _firstErr : ''}`);
     }
     const nowSec = Math.floor(performance.now() / 1000);
     if (nowSec !== lastDbgSec) {

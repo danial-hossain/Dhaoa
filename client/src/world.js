@@ -219,15 +219,37 @@ export class World {
     this.frameCount = 0;
     this.lastFrameAt = performance.now();
     this._loopErrAt = 0;
+    this.frameTimes = [];
+    this.longTasks = 0;
+    this.gpuRenderer = '';
+    this.isSoftwareGpu = false;
+    try {
+      const gl = this.engine._gl;
+      const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      if (ext) {
+        this.gpuRenderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
+        this.isSoftwareGpu = /SwiftShader|llvmpipe|Software|Microsoft Basic Render/i.test(this.gpuRenderer);
+        if (this.isSoftwareGpu) console.warn('[gpu] Software rendering detected:', this.gpuRenderer);
+      }
+    } catch {}
+    if (typeof PerformanceObserver !== 'undefined') {
+      try {
+        const po = new PerformanceObserver(list => { this.longTasks += list.getEntries().length; });
+        po.observe({ entryTypes: ['longtask'] });
+      } catch {}
+    }
     let lastDraw = 0;
     const loop = () => {
       try {
         const now = performance.now();
         if (this.maxFps > 0 && now - lastDraw < (1000 / this.maxFps) - 2) return;
+        const dtMs = lastDraw ? (now - lastDraw) : 16.7;
         lastDraw = now;
         scene.render();
         this.frameCount++;
         this.lastFrameAt = now;
+        this.frameTimes.push(dtMs);
+        if (this.frameTimes.length > 120) this.frameTimes.shift();
         this.#watchFps();
       } catch (e) {
         const now = performance.now();
@@ -258,13 +280,28 @@ export class World {
     let tris = 0;
     for (let i = 0; i < am.length; i++) tris += ((am.data[i].getTotalIndices() / 3) | 0);
     const fps = Math.round(this.engine.getFps());
+    const ft = this.frameTimes;
+    let ftAvg = fps > 0 ? +(1000 / fps).toFixed(1) : 0, ftP95 = ftAvg, ftMax = ftAvg;
+    if (ft.length >= 5) {
+      const sorted = ft.slice().sort((a, b) => a - b);
+      ftAvg = +(sorted.reduce((a, b) => a + b, 0) / sorted.length).toFixed(1);
+      ftP95 = +sorted[Math.floor(sorted.length * 0.95)].toFixed(1);
+      ftMax = +sorted[sorted.length - 1].toFixed(1);
+    }
+    const heapMb = typeof performance !== 'undefined' && performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null;
     return {
       fps,
-      ms: fps > 0 ? +(1000 / fps).toFixed(1) : 0,
+      ms: ftAvg,
+      ftP95,
+      ftMax,
       draws: am.length,
       tris,
       geos: s.geometries.length,
       texs: s.textures.length,
+      heapMb,
+      longTasks: this.longTasks,
+      gpu: this.gpuRenderer ? this.gpuRenderer.slice(0, 28) : 'webgl',
+      swGpu: this.isSoftwareGpu,
       pr: +(1 / this.engine.getHardwareScalingLevel()).toFixed(2),
       q: this.quality || 'auto',
     };
@@ -274,8 +311,8 @@ export class World {
     this.autoQ = q === 'auto';
     if (this.autoQ) { this.fpsEarlyDone = false; this.fps = []; }
     const mobile = matchMedia('(hover:none)').matches || matchMedia('(pointer: coarse)').matches;
-    const weak = (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
-    const level = q === 'auto' ? (weak ? 'ultralow' : mobile ? 'low' : 'high') : q;
+    const weak = this.isSoftwareGpu || (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
+    const level = q === 'auto' ? (weak ? 'ultralow' : mobile ? 'low' : 'medium') : q;
     this.#apply(level);
   }
 
@@ -293,7 +330,7 @@ export class World {
     this.fogBase = level === 'high' ? [200, 760] : [170, 640];
     this.setFog(...this.fogBase);
     const dp = new DefaultRenderingPipeline('dp', true, scene, [cam]);
-    dp.samples = level === 'high' ? 4 : 1;
+    dp.samples = 1; // no MSAA by default for consistent >= 55fps on integrated GPUs
     dp.fxaaEnabled = true;
     dp.imageProcessingEnabled = true;
     const ip = dp.imageProcessing;
@@ -301,8 +338,8 @@ export class World {
     ip.exposure = 1.05; ip.contrast = 1.22;
     ip.colorCurvesEnabled = true; ip.colorCurves.globalSaturation = 18;
     ip.vignetteEnabled = true; ip.vignetteWeight = 1.4; ip.vignetteStretch = 0.4; ip.vignetteColor = new Color4(0.05, 0.05, 0.08, 0);
-    dp.sharpenEnabled = true; dp.sharpen.edgeAmount = level === 'high' ? 0.25 : 0.15;
-    if (level === 'high') { dp.bloomEnabled = true; dp.bloomThreshold = 0.88; dp.bloomWeight = 0.14; dp.bloomKernel = 48; dp.bloomScale = 0.5; }
+    dp.sharpenEnabled = level === 'high'; if (dp.sharpenEnabled) dp.sharpen.edgeAmount = 0.18;
+    dp.bloomEnabled = false;
     this.pipes.push(dp);
   }
 
@@ -315,15 +352,15 @@ export class World {
       this.fpsEarlyDone = true;
       const avg = this.fps.reduce((a, b) => a + b, 0) / this.fps.length;
       this.fps = [];
-      if (avg < 18 && this.quality !== 'ultralow') this.#apply('ultralow');
+      if (avg < 20 && this.quality !== 'ultralow') this.#apply('ultralow');
       return;
     }
-    if (this.fps.length < 240) return;
+    if (this.fps.length < 180) return;
     const avg = this.fps.reduce((a, b) => a + b, 0) / this.fps.length;
     this.fps = [];
-    if (avg < 34 && this.quality === 'high') this.#apply('medium');
-    else if (avg < 26 && this.quality === 'medium') this.#apply('low');
-    else if (avg < 20 && this.quality === 'low') this.#apply('ultralow');
+    if (avg < 45 && this.quality === 'high') this.#apply('medium');
+    else if (avg < 35 && this.quality === 'medium') this.#apply('low');
+    else if (avg < 25 && this.quality === 'low') this.#apply('ultralow');
   }
 
   #makeTree() {
