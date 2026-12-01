@@ -19,18 +19,14 @@ const PORT = Number(process.env.PORT || 3000);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DIST = path.join(ROOT, 'dist');
 const log = (...a) => console.log(new Date().toISOString(), ...a);
-
-createDb(log).then(async pool => {
-  if (!pool) return;
-  await friendStore.attachDb(pool);
-  await chatStore.attachDb(pool);
-}).catch(e => log('DB init error:', e.message));
+let storageMode = 'json';
+let dbReady = false;
 
 const app = express();
 // /health: the cheapest possible ping target for uptime pingers (cron-job.org
 // etc.) — no room iteration, no I/O, just proof the process is up. /healthz
 // below is the fuller status endpoint (room/player counts).
-app.get('/health', (_req, res) => res.json({ ok: true, uptime: Math.round(process.uptime()) }));
+app.get('/health', (_req, res) => res.json({ ok: true, storage: storageMode, db: dbReady, uptime: Math.round(process.uptime()) }));
 app.get('/healthz', (_req, res) => res.json({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.activeCount(), 0) }));
 app.get('/api/rooms', (_req, res) => res.json([...rooms.values()].filter(r => r.isPublic).map(r => ({ code: r.code, players: r.activeCount(), state: r.state, mode: r.mode }))));
 app.get('/api/auth/config', (_req, res) => res.json({
@@ -279,4 +275,24 @@ setInterval(() => {
   }
 }, 20000);
 
-server.listen(PORT, () => log(`Dhaoa server on :${PORT}`));
+async function start() {
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+  try {
+    const pool = await createDb(log);
+    if (pool) {
+      await friendStore.attachDb(pool);
+      await chatStore.attachDb(pool);
+      storageMode = 'postgres';
+      dbReady = true;
+    } else if (isProd) {
+      throw new Error('Database pool unavailable in production.');
+    }
+  } catch (e) {
+    console.error('FATAL:', e.message || e);
+    if (isProd) process.exit(1);
+  }
+  log(`storage: ${storageMode} | users=${friendStore.users.size} friendships=${friendStore.friendships.size} messages=${chatStore.messages.length}`);
+  server.listen(PORT, () => log(`Dhaoa server on :${PORT}`));
+}
+
+start();

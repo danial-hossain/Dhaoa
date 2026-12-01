@@ -26,9 +26,13 @@ export function loadLocalEnv() {
 }
 
 export async function createDb(log = console.log) {
-  loadLocalEnv();
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+  if (!isProd) loadLocalEnv();
   const url = process.env.DATABASE_URL;
   if (!url) {
+    if (isProd) {
+      throw new Error('DATABASE_URL is missing in production (NODE_ENV=production or RENDER).');
+    }
     log('DB: DATABASE_URL not set, using local JSON fallback');
     return null;
   }
@@ -36,6 +40,9 @@ export async function createDb(log = console.log) {
   try {
     pg = await import('pg');
   } catch (e) {
+    if (isProd) {
+      throw new Error(`pg package could not be loaded in production: ${e.message}`);
+    }
     log('DB: pg package not installed, using local JSON fallback');
     return null;
   }
@@ -46,7 +53,8 @@ export async function createDb(log = console.log) {
     max: 5,
   });
 
-  await pool.query(`
+  try {
+    await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       display_name TEXT NOT NULL,
@@ -82,7 +90,14 @@ export async function createDb(log = console.log) {
     CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages (from_id, to_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages (to_id, read_at) WHERE NOT deleted;
   `);
+  } catch (e) {
+    await pool.end().catch(() => {});
+    if (isProd) {
+      throw new Error(`PostgreSQL connection/schema initialization failed: ${e.message}`);
+    }
+    log(`DB: PostgreSQL connection failed (${e.message}), using local JSON fallback`);
+    return null;
+  }
 
-  log('DB: connected to Neon PostgreSQL');
   return pool;
 }
