@@ -432,27 +432,50 @@ function drawDetail(g, toS, scale, x0, z0, x1, z1) {
   }
 }
 const mc = $('mc'), mctx = mc.getContext('2d');
-let miniSpan = 300; // metres diameter (150–500 m), player-centered & heading-up
-const setMiniSpan = v => { miniSpan = Math.max(150, Math.min(500, v)); };
-if ($('mzin')) $('mzin').onclick = e => { e.stopPropagation(); setMiniSpan(miniSpan - 50); drawMini(); };
-if ($('mzout')) $('mzout').onclick = e => { e.stopPropagation(); setMiniSpan(miniSpan + 50); drawMini(); };
-if ($('mini')) $('mini').addEventListener('wheel', e => { e.preventDefault(); setMiniSpan(miniSpan + (e.deltaY > 0 ? 40 : -40)); drawMini(); }, { passive: false });
+let miniSpan = 300; // metres diameter (150–1200 m)
+let miniPanX = 0, miniPanZ = 0, miniDrag = null;
+const setMiniSpan = v => { miniSpan = Math.max(150, Math.min(1200, v)); };
+if ($('mzin')) $('mzin').onclick = e => { e.stopPropagation(); setMiniSpan(miniSpan - (miniSpan > 500 ? 150 : 60)); drawMini(); };
+if ($('mzout')) $('mzout').onclick = e => { e.stopPropagation(); setMiniSpan(miniSpan + (miniSpan >= 500 ? 150 : 60)); drawMini(); };
+if ($('mini')) {
+  $('mini').addEventListener('wheel', e => { e.preventDefault(); setMiniSpan(miniSpan + (e.deltaY > 0 ? 80 : -80)); drawMini(); }, { passive: false });
+  $('mini').addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    e.stopPropagation();
+    miniDrag = { x: e.clientX, y: e.clientY, px: miniPanX, pz: miniPanZ };
+    $('mini').setPointerCapture && $('mini').setPointerCapture(e.pointerId);
+  });
+  $('mini').addEventListener('pointermove', e => {
+    if (!miniDrag) return;
+    const dx = e.clientX - miniDrag.x, dy = e.clientY - miniDrag.y;
+    const mPerPx = miniSpan / (mc.clientWidth || 160);
+    const cy = Math.cos(ctl.yaw), sy = Math.sin(ctl.yaw);
+    miniPanX = Math.max(-800, Math.min(800, miniDrag.px - (dx * cy + dy * sy) * mPerPx));
+    miniPanZ = Math.max(-800, Math.min(800, miniDrag.pz - (-dx * sy + dy * cy) * mPerPx));
+    drawMini();
+  });
+  const endMiniDrag = () => { miniDrag = null; };
+  $('mini').addEventListener('pointerup', endMiniDrag);
+  $('mini').addEventListener('pointercancel', endMiniDrag);
+  $('mini').addEventListener('dblclick', () => { miniPanX = 0; miniPanZ = 0; drawMini(); });
+}
 
 function drawMini() {
   const W = mc.width, H = mc.height, cx = W / 2, cy = H / 2;
+  const ox = ctl.x + miniPanX, oz = ctl.z + miniPanZ;
   const pxPerM = W / miniSpan;
   const sc = pxPerM * MS;
   const vw = W / sc, vh = H / sc;
-  const px = ctl.x / MS, py = (MH - ctl.z) / MS;
+  const px = ox / MS, py = (MH - oz) / MS;
   mctx.fillStyle = '#ebe7de'; mctx.fillRect(0, 0, W, H);
   mctx.save();
   mctx.translate(cx, cy);
   mctx.rotate(-ctl.yaw);
   mctx.drawImage(off, px - vw * 0.75, py - vh * 0.75, vw * 1.5, vh * 1.5, -W * 0.75, -H * 0.75, W * 1.5, H * 1.5);
-  const toS = (x, z) => [(x - ctl.x) * pxPerM, (ctl.z - z) * pxPerM];
+  const toS = (x, z) => [(x - ox) * pxPerM, (oz - z) * pxPerM];
   const hw = miniSpan * 0.75 + 100;
-  detailEnsure(ctl.x - hw, ctl.z - hw, ctl.x + hw, ctl.z + hw);
-  drawDetail(mctx, toS, sc, ctl.x - hw, ctl.z - hw, ctl.x + hw, ctl.z + hw);
+  detailEnsure(ox - hw, oz - hw, ox + hw, oz + hw);
+  drawDetail(mctx, toS, sc, ox - hw, oz - hw, ox + hw, oz + hw);
   // Shade outside safe zone + draw blue zone arc
   if (G.snap?.zone) {
     const z = G.snap.zone, zp = toS(z.x, z.z), zr = z.r * pxPerM;
@@ -500,8 +523,11 @@ function drawMini() {
     }
   }
   mctx.restore();
-  // Player arrow always points up (heading-up)
-  arrow(mctx, cx, cy, 0, 14, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
+  // Player arrow (centered unless minimap was dragged/panned; double-tap to recenter)
+  const rad = -ctl.yaw;
+  const apx = (ctl.x - ox) * pxPerM, apy = (oz - ctl.z) * pxPerM;
+  const rx = apx * Math.cos(rad) - apy * Math.sin(rad), ry = apx * Math.sin(rad) + apy * Math.cos(rad);
+  arrow(mctx, cx + rx, cy + ry, 0, 14, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
 }
 const bc = $('bc'), bctx = bc.getContext('2d');
 function drawBig() {
