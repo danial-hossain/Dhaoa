@@ -918,6 +918,16 @@ function syncPidUI() {
   if ($('gbtn')) $('gbtn').hidden = !!googleUser;
 }
 syncPidUI();
+if ($('bgsignin')) $('bgsignin').onclick = () => toast('Google সাইন-ইন চালু করতে Render-এ GOOGLE_CLIENT_ID সেট করুন (অথবা বন্ধু মেনু থেকে আইডি সংরক্ষণ করুন)', 4500);
+if ($('bfrestore')) $('bfrestore').onclick = () => {
+  const pid = ($('frestoreid')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (!/^(DH|G)-[A-Z0-9]{4,8}$/.test(pid)) { toast('সঠিক আইডি দিন (যেমন DH-A1B2C3)'); return; }
+  myPid = pid;
+  store.set('dhaoa.pid', pid);
+  $('frestoreid').value = '';
+  syncPidUI();
+  toast(`আইডি ফিরিয়ে আনা হয়েছে: ${pid}`);
+};
 async function initGoogleAuth() {
   try {
     const r = await fetch('/api/auth/config');
@@ -948,7 +958,7 @@ async function initGoogleAuth() {
           } catch { toast('Google সাইন-ইন ব্যর্থ হয়েছে'); }
         },
       });
-      if ($('gbtn')) window.google.accounts.id.renderButton($('gbtn'), { theme: 'filled_black', size: 'medium', shape: 'pill', text: 'signin_with' });
+      if ($('gbtn')) { $('gbtn').innerHTML = ''; window.google.accounts.id.renderButton($('gbtn'), { theme: 'filled_black', size: 'medium', shape: 'pill', text: 'signin_with' }); }
     };
     document.head.appendChild(s);
   } catch {}
