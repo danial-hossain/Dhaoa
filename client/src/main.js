@@ -12,6 +12,7 @@ import { ZoneSampler } from './ambience.js';
 import { PlacesManager } from './places.js';
 import { FriendsUI } from './friends.js';
 import { ChatUI } from './chat.js';
+import { computeZoneHudState } from './zoneHud.js';
 
 const places = new PlacesManager();
 
@@ -866,6 +867,17 @@ function onMessage(m) {
     case 'start': startMatch(m, false); break;
     case 'spectate': startMatch(m, true); break;
     case 's': onSnap(m); break;
+    case 'zone_sync': {
+      if (!G.match) break;
+      const prev = G.snap || { pl: [], ml: G.match.total };
+      G.snap = { ...prev, pi: m.pi, pleft: m.pleft, zone: m.zone, next: m.next, st: m.st ?? prev.st };
+      G.snapAt = Date.now();
+      G._zoneResyncAt = 0;
+      updateZonePill(G.snap);
+      drawMini();
+      if (bigOpen) drawBig();
+      break;
+    }
     case 'pong': {
       if (typeof m.ts === 'number') {
         const rtt = Math.max(1, performance.now() - m.ts);
@@ -1521,6 +1533,10 @@ const PHASE = (k, n, final) => k === 'hide' ? 'লুকানোর সময�
 
 function startMatch(m, spectate) {
   G.match = m;
+  if (m.zone && m.pi != null) {
+    G.snap = { pi: m.pi, pleft: m.pleft || 0, zone: m.zone, next: m.next ?? null, pl: [], ml: m.total, hc: 0, hd: 0 };
+    G.snapAt = Date.now();
+  }
   ctl.cfg = { ...DEFAULT_CFG, ...m.cfg };
   G.roster = new Map(m.roster.map(r => [r.id, r.name]));
   G.rosterPid = new Map(m.roster.map(r => [r.id, r.pid || null]));
@@ -2103,19 +2119,27 @@ function mmssBn(sec) {
 function updateZonePill(s) {
   const pill = $('zonepill'); if (!pill || !G.match) return;
   const phases = G.match.phases || [];
-  const ph = phases[s.pi];
-  if (!ph) { pill.hidden = true; return; }
-  const pl = Math.max(0, s.pleft - (Date.now() - G.snapAt) / 1000);
-  let t = null, mode = 'countdown';
-  if (s.next && s.next.sh) { t = pl; mode = 'shrinking'; }
-  else if (ph.key === 'shrink') { t = pl; mode = 'shrinking'; }
-  else if (ph.key === 'hunt') { t = ph.n <= 3 ? pl : null; mode = ph.n <= 3 ? 'countdown' : 'final'; }
-  else if (ph.key === 'hide') { t = pl + (phases[1] ? phases[1].dur : 0); mode = 'countdown'; }
+  const hud = computeZoneHudState(s, phases, Date.now(), G.snapAt);
+  if (!hud) { pill.hidden = true; return; }
+  const { ph, pl, t, mode, ztimeText, invariantViolation } = hud;
+  if (invariantViolation) {
+    const nowMs = Date.now();
+    if (nowMs - (G._zoneBugLogAt || 0) >= 1000) {
+      G._zoneBugLogAt = nowMs;
+      console.error('[zone-invariant] nextZone is null while shrink countdown is displayed', {
+        pi: s.pi, ph, pleft: s.pleft, zone: s.zone, next: s.next, mode, t, ztimeText,
+      });
+    }
+    if (nowMs - (G._zoneResyncAt || 0) >= 500) {
+      G._zoneResyncAt = nowMs;
+      send({ t: 'zone_resync' });
+    }
+  }
   const tgt = s.next || s.zone;
   const d = Math.max(0, Math.hypot(ctl.x - tgt.x, ctl.z - tgt.z) - tgt.r);
   const out = Math.hypot(ctl.x - s.zone.x, ctl.z - s.zone.z) > s.zone.r;
   const outDist = Math.max(0, Math.hypot(ctl.x - s.zone.x, ctl.z - s.zone.z) - s.zone.r);
-  setTxt($('ztime'), t == null ? 'শেষ জোন' : (mode === 'shrinking' ? `জোন ছোট হচ্ছে ${mmssBn(t)}` : `জোন ছোট হবে ${mmssBn(t)}`));
+  setTxt($('ztime'), ztimeText);
   if (out) {
     setTxt($('zdist'), `সেফ জোনে যেতে ${bn(Math.round(outDist || d))} মি ${bnDir(s.zone.x - ctl.x, s.zone.z - ctl.z)}`);
   } else {

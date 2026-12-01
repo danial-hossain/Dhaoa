@@ -274,6 +274,22 @@ export class Room {
         this.send(p, { t: 'pong', c: c === null ? null : c, s: now() });
         break;
       }
+      case 'zone_resync': {
+        if (this.state !== 'playing' || !this.match) break;
+        const cur = this.phaseAt(this.match.elapsed);
+        const zone = this.currentZone();
+        const nz = this.nextZone();
+        this.send(p, {
+          t: 'zone_sync',
+          st: now(),
+          el: +this.match.elapsed.toFixed(2),
+          pi: cur.i,
+          pleft: +cur.left.toFixed(2),
+          zone: { x: +zone.x.toFixed(1), z: +zone.z.toFixed(1), r: +zone.r.toFixed(1) },
+          next: nz ? { x: +nz.x.toFixed(1), z: +nz.z.toFixed(1), r: nz.r, sh: !!nz.shrinking } : null,
+        });
+        break;
+      }
       default:
         // Unknown message types are dropped (and rate-limited above). There
         // is deliberately no client-reported capture: capture is decided by
@@ -367,16 +383,7 @@ export class Room {
     // up to the rim — so the next circle is never where players expect it.
     const zones = [{ x: c.x + (TEST.zoneOffset || 0), z: c.z, r: zoneRadius[0] }];
     for (let i = 1; i < zoneRadius.length; i++) {
-      const prev = zones[i - 1], r = zoneRadius[i];
-      const reach = (0.7 + rnd() * 0.3) * (prev.r - r); // 0.7..1.0 of the max offset
-      let best = null;
-      for (let tries = 0; tries < 30; tries++) {
-        const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * reach;
-        const cand = { x: prev.x + Math.cos(a) * d, z: prev.z + Math.sin(a) * d, r };
-        if (!world.blocked(cand.x, cand.z)) { best = cand; break; }
-        best = cand;
-      }
-      zones.push(best);
+      zones.push(this.#computeZoneFrom(zones[i - 1], zoneRadius[i], world, rnd));
     }
 
     // Spawn points on streets inside the first zone.
@@ -437,7 +444,7 @@ export class Room {
     }
     this.match = {
       mode: this.mode, def, startedAt: t, elapsed: 0, lastTick: t, phaseIdx: -1,
-      area, zones, zoneRadius, world, startPlayers: N, cap, initialHunter: hunter.id, captured: 0, ended: false,
+      area, zones, zoneRadius, world, rnd, startPlayers: N, cap, initialHunter: hunter.id, captured: 0, ended: false,
       graph: new RoadGraph(world, c.x, c.z, zones[0].r + 60),
     };
     const adaptiveRate = this.humanHistory.length
@@ -455,15 +462,33 @@ export class Room {
 
   matchInfo(p) {
     const m = this.match;
+    const cur = this.phaseAt(m.elapsed);
+    const nz = this.nextZone();
     return {
       mode: m.mode, modeName: m.def.name, total: m.def.total,
       phases: m.def.phases.map(ph => ({ key: ph.key, n: ph.n || 0, dur: ph.dur, final: !!ph.final })),
-      area: { name: m.area.name, bn: m.area.bn }, zone: this.currentZone(), cap: m.cap, startPlayers: m.startPlayers,
+      area: { name: m.area.name, bn: m.area.bn },
+      pi: cur.i, pleft: +cur.left.toFixed(2),
+      zone: this.currentZone(),
+      next: nz ? { x: +nz.x.toFixed(1), z: +nz.z.toFixed(1), r: nz.r, sh: !!nz.shrinking } : null,
+      cap: m.cap, startPlayers: m.startPlayers,
       you: { id: p.id, char: p.mchar || resolveChar(p.char), look: p.look || null, role: p.inMatch ? p.role : 'spectator', x: p.x ?? m.zones[0].x, z: p.z ?? m.zones[0].z, yaw: p.yaw || 0, alive: !!p.alive },
       roster: [...this.players.values()].filter(q => q.inMatch).map(q => ({ id: q.id, pid: q.pid || null, name: q.name, char: q.mchar || resolveChar(q.char), look: q.look || null, bot: !!q.isBot })),
       cfg: { speed: CFG.speed, stamina: CFG.stamina, proximity: CFG.proximity, heartbeatRange: CFG.heartbeatRange, sprintPenaltyScale: CFG.sprintPenaltyScale, maxHp: CFG.maxHp },
       elapsed: m.elapsed, map: { origin: OVERVIEW.origin },
     };
+  }
+
+  #computeZoneFrom(prev, r, world, rnd = Math.random) {
+    const reach = (0.7 + rnd() * 0.3) * Math.max(0, prev.r - r);
+    let best = null;
+    for (let tries = 0; tries < 30; tries++) {
+      const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * reach;
+      const cand = { x: prev.x + Math.cos(a) * d, z: prev.z + Math.sin(a) * d, r };
+      if (!world || !world.blocked(cand.x, cand.z)) { best = cand; break; }
+      best = cand;
+    }
+    return best;
   }
 
   // ---------- timeline ----------
@@ -491,12 +516,34 @@ export class Room {
 
   nextZone() {
     const m = this.match;
+    if (!m) return null;
     const { ph, left } = this.phaseAt(m.elapsed);
-    if (!ph) return null;
-    if (ph.key === 'shrink') return { ...m.zones[ph.to], shrinking: true };
-    if (ph.key === 'hide') return { ...m.zones[1], inS: left + (m.def.phases[1]?.dur || 0) };
-    if (ph.key === 'hunt' && ph.n <= 3) return { ...m.zones[ph.n], inS: left };
-    return null;
+    // Only the FINAL zone phase (hunt 4 / final) may have nextZone == null.
+    if (!ph || (ph.key === 'hunt' && (ph.final || ph.n > 3))) return null;
+    let idx = 1;
+    if (ph.key === 'shrink') idx = ph.to;
+    else if (ph.key === 'hide') idx = 1;
+    else if (ph.key === 'hunt' && ph.n <= 3) idx = ph.n;
+    let z = m.zones[idx];
+    if (!z) {
+      const prev = m.zones[idx - 1] || m.zones[m.zones.length - 1] || { x: 0, z: 0, r: CFG.zoneRadius[0] };
+      const r = (m.zoneRadius && m.zoneRadius[idx]) ?? CFG.zoneRadius[idx] ?? Math.max(30, prev.r * 0.5);
+      const errState = {
+        code: this.code,
+        elapsed: +m.elapsed.toFixed(2),
+        phase: ph,
+        idx,
+        zonesLen: m.zones.length,
+        currentZone: this.currentZone(),
+      };
+      console.error('[zone-invariant] nextZone was null during non-final phase; computing immediately', errState);
+      this.log(`ERROR [zone-invariant] nextZone null at phase=${ph.key}${ph.n || ''} idx=${idx} elapsed=${m.elapsed.toFixed(1)}`);
+      z = this.#computeZoneFrom(prev, r, m.world, m.rnd || Math.random);
+      m.zones[idx] = z;
+    }
+    if (ph.key === 'shrink') return { ...z, shrinking: true };
+    if (ph.key === 'hide') return { ...z, inS: left + (m.def.phases[1]?.dur || 0) };
+    return { ...z, inS: left };
   }
 
   zoneDps() {
