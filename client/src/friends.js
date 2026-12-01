@@ -143,12 +143,12 @@ export class FriendsUI {
         break;
       case 'invite:ack':
         if (m.action === 'respond') {
+          const accBtn = this.$('binvacc');
+          if (accBtn) { accBtn.disabled = false; accBtn.textContent = 'যোগ দিন'; }
+          this.$('invtoast') && (this.$('invtoast').hidden = true);
+          clearInterval(this.invTimer);
           if (!m.ok && m.msg) this.toast(m.msg);
-          else if (m.ok && m.accept && m.roomCode) {
-            const cur = this.getRoomCode?.();
-            if (cur && cur !== m.roomCode && !confirm(`আপনি এখন রুম ${cur}-এ আছেন। ছেড়ে রুম ${m.roomCode}-এ যোগ দেবেন?`)) return;
-            this.onJoinRoom?.(m.roomCode);
-          }
+          else if (m.ok && m.accept && m.roomCode) this.onJoinRoom?.(m.roomCode);
           break;
         }
         if (m.ok) {
@@ -304,8 +304,12 @@ export class FriendsUI {
     });
     this.$('binvacc')?.addEventListener('click', () => {
       const inv = this.activeInvite; if (!inv) return;
-      this.$('invtoast').hidden = true; clearInterval(this.invTimer);
-      this.send({ t: 'invite:respond', inviteId: inv.inviteId || inv.from, from: inv.from, accept: true });
+      const btn = this.$('binvacc');
+      if (btn) { btn.disabled = true; btn.textContent = 'যোগ দিচ্ছে…'; }
+      if (!this.send({ t: 'invite:respond', inviteId: inv.inviteId || inv.from, from: inv.from, accept: true })) {
+        if (btn) { btn.disabled = false; btn.textContent = 'যোগ দিন'; }
+        this.toast('সংযোগ সমস্যা, আবার চেষ্টা করুন');
+      }
     });
     this.$('binvdec')?.addEventListener('click', () => {
       const inv = this.activeInvite;

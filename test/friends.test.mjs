@@ -28,16 +28,19 @@ try {
   assert.equal(fs1.getList('DH-AAA111').friends[0].state, 'offline');
   fs1.setInvisible('DH-BBB222', false);
 
-  // Invite + respond + mid-match block + room validation
-  const mockRoom = { code: 'ZHGE', state: 'lobby', canJoin: () => true };
+  // Invite + respond + double-click idempotency + mid-match + full + closed + sender-left
+  const mockRoom = { code: 'ZHGE', state: 'lobby', canJoin: () => true, players: new Map([[1, { pid: 'DH-AAA111', removed: false }]]) };
   const invRes = fs1.invite('DH-AAA111', 'DH-BBB222', 'ZHGE', mockRoom);
   assert.equal(invRes.ok, true);
   assert.equal(fs1.invite('DH-AAA111', 'DH-BBB222', 'ZHGE', mockRoom).code, 'already_invited');
   const roomsMap = new Map([['ZHGE', mockRoom]]);
   assert.equal(fs1.respondInvite('DH-BBB222', invRes.inviteId, true, roomsMap).roomCode, 'ZHGE');
+  assert.equal(fs1.respondInvite('DH-BBB222', invRes.inviteId, true, roomsMap).roomCode, 'ZHGE', 'Double-click idempotent');
+  const inv2 = fs1.invite('DH-AAA111', 'DH-BBB222', 'ZHGE', mockRoom);
+  assert.equal(fs1.respondInvite('DH-BBB222', inv2.inviteId, true, new Map()).code, 'room_closed');
   fs1.setPresence('DH-BBB222', { state: 'playing', roomCode: 'ZHGE', joinable: false });
   assert.equal(fs1.invite('DH-AAA111', 'DH-BBB222', 'ZHGE', mockRoom).code, 'in_match');
-  const fullRoom = { code: 'FULL', state: 'lobby', canJoin: () => false };
+  const fullRoom = { code: 'FULL', state: 'lobby', canJoin: () => false, players: new Map([[1, { pid: 'DH-AAA111', removed: false }]]) };
   assert.equal(fs1.invite('DH-AAA111', 'DH-BBB222', 'FULL', fullRoom).code, 'room_full');
 
   // Legacy idempotent migration

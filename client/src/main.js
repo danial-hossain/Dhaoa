@@ -754,8 +754,11 @@ const extractRoomCode = raw => {
   const m = /[?&]room=([A-Za-z0-9]{1,6})/i.exec(s);
   return (m ? m[1] : s).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 };
-const urlRoom = new URLSearchParams(location.search).get('room');
-if (urlRoom) $('code').value = extractRoomCode(urlRoom);
+const urlRoom = new URLSearchParams(location.search).get('room') || store.get('dhaoa.pendingRoom', sessionStorage);
+if (urlRoom) {
+  const rc = extractRoomCode(urlRoom);
+  if (rc) { $('code').value = rc; store.set('dhaoa.pendingRoom', rc, sessionStorage); }
+}
 const syncJoinBtn = () => {
   const c = extractRoomCode($('code').value);
   if ($('code').value !== c) $('code').value = c;
@@ -846,9 +849,12 @@ async function wakeServer() {
         if (txt) txt.textContent = 'সংযুক্ত ✓';
         if (retry) retry.hidden = true;
         setPlayEnabled(true);
-        if (urlRoom && !G.inRoom && $('name').value.trim()) {
-          const rc = extractRoomCode(urlRoom);
-          if (rc.length === 4) doJoin({ code: rc });
+        const pend = pendingJoinRoom || store.get('dhaoa.pendingRoom', sessionStorage);
+        if (pend && !G.inRoom) {
+          const rc = extractRoomCode(pend);
+          pendingJoinRoom = null;
+          store.del('dhaoa.pendingRoom', sessionStorage);
+          if (rc.length === 4) joinRoom(rc);
         }
         return;
       }
@@ -896,6 +902,34 @@ setInterval(pollOnline, 30000);
       }
     }, 250);
   }
+}
+
+let pendingJoinRoom = null;
+async function joinRoom(rawCode) {
+  const code = extractRoomCode(rawCode);
+  if (code.length < 4) { toast('সঠিক রুম কোড দিন'); return; }
+  if (G.inRoom && G.code === code) { showRoom(); $('lobby').hidden = false; return; }
+  if (G.inRoom) {
+    if (G.match && !confirm('আপনি এখন ম্যাচে আছেন। ছেড়ে নতুন রুমে যোগ দেবেন?')) return;
+    // Leave old room synchronously (never use setTimeout(leaveToStart, 200) which would kill the new socket!)
+    send({ t: 'leave' });
+    store.del('dhaoa.session', sessionStorage);
+    G.inRoom = false; G.code = null; G.lobby = null;
+    try { G.ws && G.ws.close(); } catch {}
+    voice.stop();
+    endMatchView();
+  }
+  if (!serverReady) {
+    pendingJoinRoom = code;
+    toast('সার্ভারের সাথে সংযোগ হচ্ছে… যুক্ত হলেই রুমে ঢোকানো হবে');
+    return;
+  }
+  if (!$('name').value.trim()) {
+    const fallbackName = googleUser?.name || store.get('dhaoa.name') || 'Player';
+    $('name').value = fallbackName;
+  }
+  if ($('code')) { $('code').value = code; syncJoinBtn(); }
+  await doJoin({ code });
 }
 
 async function doJoin(join) {
@@ -954,7 +988,7 @@ if (!navigator.connection?.saveData) {
 }
 $('bquick').onclick = () => doJoin({ quick: true });
 $('bcreate').onclick = () => doJoin({ create: true });
-$('bjoin').onclick = () => { const c = $('code').value.trim().toUpperCase(); if (c.length < 4) { $('jerr').textContent = 'রুম কোড দিন।'; return; } doJoin({ code: c }); };
+$('bjoin').onclick = () => joinRoom($('code').value);
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('bjoin').disabled) $('bjoin').click(); });
 $('bready').onclick = () => { const me = G.lobby && G.lobby.players.find(p => p.id === G.id); send({ t: 'ready', v: !(me && me.ready) }); };
 $('bstart').onclick = () => { $('rerr').textContent = ''; send({ t: 'start' }); };
@@ -1078,12 +1112,7 @@ const chatUI = new ChatUI({
   getRoomCode: () => G.code,
   send: msg => friendsUI.send(msg),
   isInMatch: () => !!G.match,
-  onJoinRoom: code => {
-    if (G.inRoom && G.code === code) return;
-    if (G.inRoom) leaveRoom();
-    if ($('code')) { $('code').value = code; syncJoinBtn(); }
-    doJoin({ code });
-  },
+  onJoinRoom: code => joinRoom(code),
   onToast: toast,
   onUnreadChange: (counts, total) => friendsUI.setUnreads(counts, total),
 });
@@ -1092,12 +1121,7 @@ const friendsUI = new FriendsUI({
   getName: myName,
   getRoomCode: () => G.code,
   getRoomWs: () => G.ws,
-  onJoinRoom: code => {
-    if (G.inRoom && G.code === code) return;
-    if (G.inRoom) leaveRoom();
-    if ($('code')) { $('code').value = code; syncJoinBtn(); }
-    doJoin({ code });
-  },
+  onJoinRoom: code => joinRoom(code),
   onRestorePid: pid => {
     myPid = normalizePid(pid);
     store.set('dhaoa.pid', myPid);

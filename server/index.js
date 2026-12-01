@@ -205,6 +205,11 @@ wss.on('connection', ws => {
         sendJson(ws, { t: 'invite:ack', friendId: targetId, ...res });
       } else if (m.t === 'invite:respond') {
         const res = friendStore.respondInvite(myPid, m.inviteId || m.from, !!m.accept, rooms);
+        log(`[invite] respond pid=${myPid} accept=${!!m.accept} ok=${res.ok} code=${res.code || res.roomCode || ''}`);
+        if (res.ok && res.accept && room && player && room.code !== res.roomCode) {
+          room.removePlayer(player, 'leave');
+          room = null; player = null;
+        }
         sendJson(ws, { t: 'invite:ack', action: 'respond', ...res });
       }
       return;
