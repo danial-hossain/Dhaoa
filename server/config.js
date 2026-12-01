@@ -15,8 +15,8 @@ const timeline = (hide, h1, s1, h2, s2, h3, s3, h4) => [
 ];
 
 export const MODES = {
-  quick:    { name: 'Quick Match',    total: 240, announce: 15, phases: timeline(12, 54, 15, 48, 15, 38, 15, 43) },
-  classic:  { name: 'Classic Match',  total: 420, announce: 22, phases: timeline(15, 95, 22, 83, 22, 75, 23, 85) },
+  quick:    { name: 'Quick Match',    total: 180, announce: 12, phases: timeline(10, 40, 12, 34, 12, 28, 12, 32) },
+  classic:  { name: 'Classic Match',  total: 360, announce: 20, phases: timeline(15, 80, 20, 70, 20, 65, 20, 70) },
   extended: { name: 'Extended Match', total: 600, announce: 30, phases: timeline(15, 135, 30, 120, 30, 120, 30, 120) },
 };
 export const DEFAULT_MODE = 'classic';

@@ -1496,7 +1496,7 @@ function renderLobby() {
   if (L.public) {
     const fill = Math.max(0, (L.publicFill || 6) - humans);
     const pct = L.autoIn != null ? Math.max(0, Math.min(100, (1 - L.autoIn / 15) * 100)) : 0;
-    const mMin = bn(((L.modes && L.modes[L.mode]?.total) || 240) / 60);
+    const mMin = bn(((L.modes && L.modes[L.mode]?.total) || 180) / 60);
     const mName = esc(MODE_BN[L.mode] || 'দ্রুত ম্যাচ');
     $('pubinfo').innerHTML = L.state === 'playing' ? '<b>ম্যাচ চলছে</b>পরের ম্যাচে আপনি খেলবেন।'
       : !allReady ? `<b>প্রস্তুত হোন</b>সবাই "প্রস্তুত" চাপলে ${bn(15)} সেকেন্ডে ম্যাচ শুরু হবে (${bn(humans)} জন অনলাইন${fill ? ` + ${bn(fill)} বট` : ''})`
