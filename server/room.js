@@ -211,7 +211,7 @@ export class Room {
         }
         if (p.id !== this.hostId) return this.send(p, { t: 'error', msg: 'শুধু হোস্ট ম্যাচ শুরু করতে পারে।' });
         if (this.connectedCount() + this.botCount < CFG.minPlayers) return this.send(p, { t: 'error', msg: 'কমপক্ষে ২ জন লাগবে। একটা বট যোগ করুন বা বন্ধুকে ডাকুন।' });
-        if (humans.filter(q => q.id !== this.hostId).some(q => !q.ready)) return this.send(p, { t: 'error', msg: 'সবাই প্রস্তুত না হওয়া পর্যন্ত ম্যাচ শুরু করা যাবে না।' });
+        if (humans.some(q => !q.ready)) return this.send(p, { t: 'error', msg: 'সবাই প্রস্তুত না হওয়া পর্যন্ত ম্যাচ শুরু করা যাবে না।' });
         this.startMatch();
         break;
       }

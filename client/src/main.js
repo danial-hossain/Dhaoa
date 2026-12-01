@@ -1141,7 +1141,7 @@ function renderLobby() {
   $('pubinfo').hidden = !L.public;
   $('nbots').value = String(L.bots || 0); $('nbots').disabled = !host || L.state !== 'lobby';
   const me = L.players.find(p => p.id === G.id);
-  const allReady = L.players.filter(p => p.connected && (L.public || p.id !== L.host)).every(p => p.ready);
+  const allReady = L.players.filter(p => p.connected).every(p => p.ready);
   if (L.public) {
     const fill = Math.max(0, (L.publicFill || 6) - humans);
     const pct = L.autoIn != null ? Math.max(0, Math.min(100, (1 - L.autoIn / 15) * 100)) : 0;
