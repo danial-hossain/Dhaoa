@@ -1398,18 +1398,17 @@ function renderScoreboard() {
 function toggleScoreboard(v) {
   if (!$('scoreboard')) return;
   $('scoreboard').hidden = !v;
-  if (v) renderScoreboard();
+  if (v) { document.exitPointerLock && document.exitPointerLock(); renderScoreboard(); }
 }
 if ($('btab')) $('btab').onclick = () => toggleScoreboard($('scoreboard').hidden);
 if ($('bsbclose')) $('bsbclose').onclick = () => toggleScoreboard(false);
 addEventListener('keydown', e => {
-  if (e.code === 'Tab' && G.match && !(e.target && e.target.tagName === 'INPUT')) {
+  if (e.code === 'Tab' && G.match && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) {
     e.preventDefault();
-    if ($('scoreboard').hidden) toggleScoreboard(true);
+    toggleScoreboard($('scoreboard').hidden);
+  } else if (e.code === 'Escape' && G.match && !$('scoreboard').hidden) {
+    toggleScoreboard(false);
   }
-});
-addEventListener('keyup', e => {
-  if (e.code === 'Tab' && G.match && !$('scoreboard').hidden) toggleScoreboard(false);
 });
 
 const bnFmt = new Intl.NumberFormat('bn-BD');
