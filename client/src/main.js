@@ -2203,7 +2203,8 @@ world.scene.onBeforeRenderObservable.add(() => {
     }
   } else G.stepAcc = 0;
   if (G.me) {
-    G.me.setVisible(G.alive);
+    const camClose = (ctl.camActualDist ?? 3) < 0.8;
+    G.me.setVisible(G.alive && !camClose);
     if (G.alive) G.me.pose(ctl.x, ctl.y, ctl.z, ctl.face, ctl.crouch, ctl.speed, dt, true);
   }
   // send my state at 20 Hz
@@ -2350,7 +2351,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     if (dbgOpen) {
       $('dbg').hidden = false;
       const rttStr = G.rttMed != null ? `${Math.round(G.rttMed)}/${Math.round(G.rttP95)}` : `${pingMs}`;
-      setTxt($('dbg'), `FPS:${st.fps} FT:${st.ms}/${st.ftP95}/${st.ftMax}ms DC:${st.draws} CORR:${G.corrCount || 0} RTT:${rttStr}ms JIT:${Math.round(G.jitterMs || 0)}ms LOSS:${(G.lossPct || 0).toFixed(1)}% SRV:${s?.tm ?? '-'}ms EL:${G.srvElLag ?? '-'}ms Q:${st.q} LOCK:${locked} SP:${ctl.speed.toFixed(1)}${_firstErr ? ' ERR:' + _firstErr : ''}`);
+      setTxt($('dbg'), `FPS:${st.fps} FT:${st.ms}/${st.ftP95}/${st.ftMax}ms DC:${st.draws} CORR:${G.corrCount || 0} RTT:${rttStr}ms JIT:${Math.round(G.jitterMs || 0)}ms CAM:${ctl.camDbg ? `${ctl.camDbg.d}m(hit:${ctl.camDbg.hitAt ?? '-'},s:${ctl.camDbg.side})` : '-'} Q:${st.q} LOCK:${locked} SP:${ctl.speed.toFixed(1)}${_firstErr ? ' ERR:' + _firstErr : ''}`);
     }
     const nowSec = Math.floor(performance.now() / 1000);
     if (nowSec !== lastDbgSec) {

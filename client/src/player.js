@@ -3,7 +3,8 @@ export class Controller {
   constructor(canvas, world, cfg) {
     this.canvas = canvas; this.world = world; this.cfg = cfg;
     this.x = 0; this.y = 0; this.z = 0; this.vy = 0;
-    this.yaw = 0; this.pitch = 0.18; this.camDist = 3.5;
+    this.yaw = 0; this.pitch = 0.18; this.camDist = 3.2;
+    this.camCurDist = 3.2; this.camSideSign = 1; this.camActualDist = 3.2;
     this.vx = 0; this.vz = 0; this.camSnap = true;
     this.face = 0; // body facing (turns toward the direction of movement); yaw is the camera
     this.keys = {}; this.crouch = false; this.walk = false;
@@ -34,7 +35,7 @@ export class Controller {
         this.pitch = Math.max(-1.047, Math.min(1.047, this.pitch + e.movementY * this.sens));
       } catch (err) { console.error('[input mousemove]', err); }
     });
-    canvas.addEventListener('wheel', e => { this.camDist = Math.max(2.0, Math.min(6.0, this.camDist + e.deltaY * 0.004)); }, { passive: true });
+    canvas.addEventListener('wheel', e => { this.camDist = Math.max(1.2, Math.min(4.0, this.camDist + e.deltaY * 0.004)); }, { passive: true });
   }
 
   lock() {
@@ -212,7 +213,7 @@ export class Controller {
   }
 
   #camBlocked(x, z) {
-    const W = this.world, r = 0.35;
+    const W = this.world, r = 0.30;
     if (W.blocked(x, z)) return true;
     for (let i = 0; i < 8; i++) {
       const a = i / 8 * 6.283185307;
@@ -223,36 +224,45 @@ export class Controller {
 
   #camera(dt) {
     const cam = this.world.camera;
-    const tx = this.x, ty = this.y + (this.crouch ? 1.25 : 1.75), tz = this.z;
+    const baseDist = Math.max(1.2, Math.min(4.0, this.camDist));
+    const tx = this.x, ty = this.y + (this.crouch ? 1.1 : 1.72), tz = this.z;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const bx = -Math.sin(this.yaw) * cp, bz = -Math.cos(this.yaw) * cp;
-    const sideX = Math.cos(this.yaw) * 0.42, sideZ = -Math.sin(this.yaw) * 0.42;
-    let d = this.camDist, blockedAt = null;
-    // Raycast along the actual camera path (including shoulder offset & 0.35m wall margin)
-    // and allow pulling as close as 0.35m in narrow alleys so camera never clips inside buildings.
-    for (let t = 0.35; t <= this.camDist; t += 0.2) {
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    // Flip shoulder offset smoothly if a wall is close on the right side
+    const rightBlocked = this.#camBlocked(tx + rx * 0.55, tz + rz * 0.55);
+    const leftBlocked = this.#camBlocked(tx - rx * 0.55, tz - rz * 0.55);
+    const wantSide = rightBlocked && !leftBlocked ? -1 : 1;
+    this.camSideSign += (wantSide - this.camSideSign) * Math.min(1, dt * 10);
+    const sideX = rx * 0.42 * this.camSideSign, sideZ = rz * 0.42 * this.camSideSign;
+
+    let targetDist = baseDist, hitAt = null;
+    for (let t = 0.25; t <= baseDist; t += 0.15) {
       const s = Math.min(1, t / 3);
       if (this.#camBlocked(tx + bx * t + sideX * s, tz + bz * t + sideZ * s)) {
-        blockedAt = t; d = Math.max(0.35, t - 0.25); break;
+        hitAt = t;
+        targetDist = Math.max(0.25, t - 0.30);
+        break;
       }
     }
-    const lift = blockedAt !== null && blockedAt < 1.8 ? (1.8 - blockedAt) * 0.55 : 0;
+    // Smoothly pull in / ease out (faster pull-in to avoid wall clip, smooth ease-out)
+    const rate = targetDist < this.camCurDist ? 22 : 10;
+    this.camCurDist = this.camSnap ? targetDist : this.camCurDist + (targetDist - this.camCurDist) * Math.min(1, dt * rate);
+    const d = this.camCurDist;
     const s = Math.min(1, d / 3);
     let px = tx + bx * d + sideX * s, pz = tz + bz * d + sideZ * s;
     if (this.#camBlocked(px, pz)) { px = tx + bx * d; pz = tz + bz * d; }
     if (this.#camBlocked(px, pz)) { px = tx; pz = tz; }
-    const py = Math.max(0.45, ty + sp * d + 0.1 + lift);
-    // follow smoothly, but never lag behind a wall (d shrank) or after a teleport
-    const k = this.camSnap || d < this.camDist - 0.01 ? 1 : 1 - Math.exp(-dt * 18);
+    const py = Math.max(0.35, ty + sp * d + 0.08);
+    this.camActualDist = Math.hypot(px - tx, py - ty, pz - tz);
+    this.camDbg = { tx, ty, tz, px, py, pz, hitAt, d: +d.toFixed(2), side: +(this.camSideSign.toFixed(2)) };
+
+    const k = this.camSnap || hitAt !== null ? 1 : 1 - Math.exp(-dt * 18);
     this.camSnap = false;
     if (cam.rotationQuaternion) cam.rotationQuaternion = null;
     cam.upVector.set(0, 1, 0);
     cam.position.set(cam.position.x + (px - cam.position.x) * k, cam.position.y + (py - cam.position.y) * k, cam.position.z + (pz - cam.position.z) * k);
     cam.rotation.set(this.pitch, this.yaw, 0);
-    // panic shake: small fast jitter on top of the smoothed camera. The
-    // offset is added after the lerp, so it never accumulates or drifts.
-    // The catch shake (one-shot, only for the Hunter and the caught Hider)
-    // rides the same channel — whichever is stronger wins.
     const sh = Math.max(this.shake, this.catchShake);
     if (sh > 0.01) {
       const t = performance.now() / 1000, a = sh * 0.09;
