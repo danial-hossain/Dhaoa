@@ -54,7 +54,7 @@ export const CFG = {
   // anti-cheat movement validation
   moveTolerance: 1.35,        // allowed speed multiplier over the rule speed (lag, jitter)
   moveSlack: 1.0,             // metres of burst allowance (network jitter)
-  reconnectGrace: 20,         // seconds a disconnected player is kept
+  reconnectGrace: 30,         // seconds a disconnected player is kept
   hunterMinSpawnDistance: 120,
   publicCountdown: 15,        // seconds before a quick-play room starts (bots fill empty slots)
 };

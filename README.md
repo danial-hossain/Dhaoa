@@ -210,7 +210,8 @@ For development, run `npm run dev`. It starts the server, and Vite on :5173 with
 | | |
 |---|---|
 | Live game | https://dhaoa.onrender.com/ |
-| Health check | https://dhaoa.onrender.com/health (lightweight ping target) · /healthz (status with room/player counts) |
+| Health check | https://dhaoa.onrender.com/health (lightweight ping target, includes `region`) · /healthz (status with room/player counts) |
+| Region | Deploy in **Singapore** (`region: singapore` in `render.yaml`, `REGION=singapore` env var) for lowest RTT to Bangladesh (~35–60 ms vs ~200 ms US) |
 | Voice TURN (optional) | Set `TURN_URLS` (comma-separated `turn:...` URLs), `TURN_USER`, `TURN_CRED` in Render env vars for strict NATs |
 | Public rooms (JSON) | https://dhaoa.onrender.com/api/rooms |
 | Hosting | Render web service (free plan, Singapore), one service for the game page, the map files and the WebSocket server |

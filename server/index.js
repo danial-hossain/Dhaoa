@@ -29,7 +29,7 @@ const app = express();
 // /health: the cheapest possible ping target for uptime pingers (cron-job.org
 // etc.) — no room iteration, no I/O, just proof the process is up. /healthz
 // below is the fuller status endpoint (room/player counts).
-app.get('/health', (_req, res) => res.json({ ok: true, storage: storageMode, db: dbReady, uptime: Math.round(process.uptime()) }));
+app.get('/health', (_req, res) => res.json({ ok: true, storage: storageMode, db: dbReady, region: process.env.REGION || 'singapore', uptime: Math.round(process.uptime()) }));
 app.get('/healthz', (_req, res) => res.json({
   ok: true,
   rooms: rooms.size,
@@ -141,6 +141,10 @@ wss.on('connection', ws => {
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m.t !== 'string') return;
 
+    if (m.t === 'ping') {
+      sendJson(ws, { t: 'pong', ts: m.ts, el: +(elMonitor.percentile(99) / 1e6).toFixed(1) });
+      return;
+    }
     if (m.t === 'ident') {
       const pid = friendStore.attachSocket(m.pid, ws, m.name);
       if (pid) {
@@ -289,14 +293,14 @@ wss.on('connection', ws => {
 
 setInterval(() => broadcastOnlineCount(wss), 10000);
 
-// drop dead sockets (2 missed pongs = 40 s)
+// drop dead sockets (2 missed pongs = 30 s, 15s heartbeat keeps Render WS alive)
 setInterval(() => {
   for (const ws of wss.clients) {
     if (ws.missedPongs >= 2) { ws.terminate(); continue; }
     ws.missedPongs = (ws.missedPongs || 0) + 1;
     try { ws.ping(); } catch {}
   }
-}, 20000);
+}, 15000);
 
 async function start() {
   const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);

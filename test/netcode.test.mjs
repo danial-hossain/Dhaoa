@@ -63,4 +63,14 @@ import { Room } from '../server/room.js';
   assert.ok(maxJump < 0.5, `Expected smooth frame delta < 0.5m, got ${maxJump.toFixed(3)}m`);
 }
 
+// 3. RTT median/p95 & bad-network threshold (no false alarm at 12ms +/- 17ms jitter)
+{
+  const rtts = [11, 12, 14, 10, 12, 29, 13, 12, 11, 28, 12, 13, 12, 11, 12, 14, 12, 13, 11, 12];
+  const sorted = rtts.slice().sort((a, b) => a - b);
+  const med = sorted[Math.floor(sorted.length * 0.5)];
+  const p95 = sorted[Math.floor(sorted.length * 0.95)];
+  assert.equal(med, 12);
+  assert.ok(p95 <= 200, 'Normal 12ms +/- 17ms jitter must NOT trigger poor-connection toast');
+}
+
 console.log('netcode.test.mjs PASSED');

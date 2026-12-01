@@ -866,6 +866,19 @@ function onMessage(m) {
     case 'start': startMatch(m, false); break;
     case 'spectate': startMatch(m, true); break;
     case 's': onSnap(m); break;
+    case 'pong': {
+      if (typeof m.ts === 'number') {
+        const rtt = Math.max(1, performance.now() - m.ts);
+        G.rttSamples = G.rttSamples || [];
+        G.rttSamples.push(rtt);
+        if (G.rttSamples.length > 20) G.rttSamples.shift();
+        const sorted = G.rttSamples.slice().sort((a, b) => a - b);
+        G.rttMed = sorted[Math.floor(sorted.length * 0.5)];
+        G.rttP95 = sorted[Math.floor(sorted.length * 0.95)];
+        if (typeof m.el === 'number') G.srvElLag = m.el;
+      }
+      break;
+    }
     case 'corr':
       G.corrCount = (G.corrCount || 0) + 1;
       if (dbgOpen) console.warn('[corr]', m.x, m.z, 'from', ctl.x.toFixed(2), ctl.z.toFixed(2));
@@ -1499,7 +1512,11 @@ function leaveToStart() {
 // auto-starts 15 s after the previous one ends.
 function leaveRoom() { send({ t: 'leave' }); setTimeout(leaveToStart, 200); }
 
-// ---------------------------------------------------------------- match
+setInterval(() => {
+  if (G.ws && G.ws.readyState === 1 && G.inRoom) {
+    try { G.ws.send(JSON.stringify({ t: 'ping', ts: performance.now() })); } catch {}
+  }
+}, 2000);
 const PHASE = (k, n, final) => k === 'hide' ? 'লুকানোর সময়' : k === 'shrink' ? (final ? 'শেষ জোন ছোট হচ্ছে' : `জোন ছোট হচ্ছে (${n})`) : final ? 'শেষ শিকার' : `শিকার ${n}`;
 
 function startMatch(m, spectate) {
@@ -1661,9 +1678,15 @@ function onSnap(s) {
     const tot = G._recvPkts + (G._lostPkts || 0);
     G.lossPct = tot > 0 ? ((G._lostPkts || 0) / tot) * 100 : 0;
   }
-  if ((G.jitterMs > 60 || G.lossPct > 5) && pNow - (G._badNetAt || 0) > 15000) {
-    G._badNetAt = pNow;
-    toast('সংযোগ দুর্বল — নেটওয়ার্ক স্থিতিশীল নয়');
+  const badNet = (G.rttP95 > 200) || ((G.lossPct || 0) > 3);
+  if (badNet) {
+    if (!G._badNetSince) G._badNetSince = pNow;
+    if (pNow - G._badNetSince >= 5000 && pNow - (G._badNetAt || 0) > 15000) {
+      G._badNetAt = pNow;
+      toast('সংযোগ দুর্বল — নেটওয়ার্ক স্থিতিশীল নয়');
+    }
+  } else {
+    G._badNetSince = 0;
   }
   const off = s.st - t;
   G.offset = G.offset == null ? off : (off > G.offset ? G.offset * 0.98 + off * 0.02 : off);
@@ -2172,8 +2195,8 @@ world.scene.onBeforeRenderObservable.add(() => {
     $('loading').hidden = !pending;
     if (ctl.mode === 'spectate') world.setFog(300, 1400); else world.setFog(...world.fogBase);
   }
-  // remote players: adaptive interpolation delay (100-220 ms) + max 200 ms extrapolation
-  const interpDelay = Math.max(100, Math.min(220, Math.round(110 + (G.jitterMs || 0) * 1.5)));
+  // remote players: adaptive interpolation delay (100-200 ms) + max 200 ms extrapolation
+  const interpDelay = Math.max(100, Math.min(200, Math.round(105 + (G.jitterMs || 0) * 1.5)));
   G.interpDelay = interpDelay;
   const renderT = Date.now() + (G.offset || 0) - interpDelay;
   const myTeam = G.role === 'hunter' ? 1 : 0;
@@ -2222,7 +2245,8 @@ world.scene.onBeforeRenderObservable.add(() => {
     else { setTxt(zi, `ব্যাস ${Math.round(s.zone.r * 2)} মি`); setCls(zi, ''); }
     updateZonePill(s);
     setTxt($('nh'), s.hc); setTxt($('cap'), `/ ${s.cap}`); setTxt($('nd'), s.hd);
-    if ($('ping')) setTxt($('ping'), `${Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))))}ms${(G.jitterMs || 0) > 15 ? ` ±${Math.round(G.jitterMs)}` : ''}`);
+    const shownPing = G.rttMed != null ? Math.round(G.rttMed) : Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))));
+    if ($('ping')) setTxt($('ping'), `${shownPing}ms${(G.jitterMs || 0) > 20 ? ` ±${Math.round(G.jitterMs)}` : ''}`);
     $('blind').hidden = !hunterWaiting;
     if (hunterWaiting) setTxt($('blindt'), mmss(pl));
     const me = s.me;
@@ -2304,7 +2328,8 @@ world.scene.onBeforeRenderObservable.add(() => {
     const pingMs = Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))));
     if (dbgOpen) {
       $('dbg').hidden = false;
-      setTxt($('dbg'), `FPS:${st.fps} FT:${st.ms}/${st.ftP95}/${st.ftMax}ms DC:${st.draws} TRI:${st.tris} CORR:${G.corrCount || 0} PING:${pingMs}ms JIT:${Math.round(G.jitterMs || 0)}ms SRV:${s?.tm ?? '-'}ms Q:${st.q} LOCK:${locked} POS:(${ctl.x.toFixed(1)},${ctl.z.toFixed(1)}) SP:${ctl.speed.toFixed(1)}${_firstErr ? ' ERR:' + _firstErr : ''}`);
+      const rttStr = G.rttMed != null ? `${Math.round(G.rttMed)}/${Math.round(G.rttP95)}` : `${pingMs}`;
+      setTxt($('dbg'), `FPS:${st.fps} FT:${st.ms}/${st.ftP95}/${st.ftMax}ms DC:${st.draws} CORR:${G.corrCount || 0} RTT:${rttStr}ms JIT:${Math.round(G.jitterMs || 0)}ms LOSS:${(G.lossPct || 0).toFixed(1)}% SRV:${s?.tm ?? '-'}ms EL:${G.srvElLag ?? '-'}ms Q:${st.q} LOCK:${locked} SP:${ctl.speed.toFixed(1)}${_firstErr ? ' ERR:' + _firstErr : ''}`);
     }
     const nowSec = Math.floor(performance.now() / 1000);
     if (nowSec !== lastDbgSec) {
