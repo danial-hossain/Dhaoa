@@ -23,7 +23,7 @@ const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d
 const store = { get: (k, s = localStorage) => { try { return s.getItem(k); } catch { return null; } }, set: (k, v, s = localStorage) => { try { s.setItem(k, v); } catch { } }, del: (k, s = localStorage) => { try { s.removeItem(k); } catch { } } };
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2600); }
 
-const DEFAULT_CFG = { speed: { walk: 3.5, run: 6, sprint: 8.5, crouch: 2 }, stamina: { max: 100, drain: 20, regen: 15, regenDelay: 1 }, sprintPenaltyScale: 0.5, maxHp: 100 };
+const DEFAULT_CFG = { speed: { walk: 4.0, run: 7.2, sprint: 10.0, crouch: 2.4 }, stamina: { max: 100, drain: 20, regen: 15, regenDelay: 1 }, sprintPenaltyScale: 0.5, maxHp: 100 };
 
 function showRuntimeBanner(showReload = false) {
   const b = $('errbanner'); if (!b) return;

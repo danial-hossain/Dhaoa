@@ -146,7 +146,7 @@ void main(){vec3 base=vC.rgb;vec3 n=normalize(vN);float k=vK.x;
    if(cls>8.5){float rail=step(abs(abs(acr)-0.72),0.05);float tie=step(fract(u/0.65),0.35)*step(abs(acr),1.25);
     base=mix(base,vec3(0.34,0.27,0.2),tie*0.9);base=mix(base,vec3(0.78,0.78,0.8),rail);}}
   base*=0.9+0.1*vnoise(vW.xz*3.0)+0.04*vnoise(vW.xz*0.2);}
- else{base*=0.9+0.08*vnoise(vW.xz*0.9)+0.06*vnoise(vW.xz*0.07);
+ else{base*=0.84+0.16*vnoise(vW.xz*1.4)+0.08*vnoise(vW.xz*0.12);
   if(vW.y>1.0){ // rooftop: stained concrete + expansion-joint grid
    base*=0.92+0.10*vnoise(vW.xz*0.35);
    float jx=step(0.965,fract(vW.x/4.0));float jz=step(0.965,fract(vW.z/4.0));

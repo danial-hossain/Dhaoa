@@ -39,7 +39,7 @@ export const CFG = {
   zoneDps: [2, 4, 6, 10],
   maxHp: 100,
   // movement (metres / second), identical for both teams
-  speed: { walk: 3.5, run: 6.0, sprint: 8.5, crouch: 2.0 },
+  speed: { walk: 4.0, run: 7.2, sprint: 10.0, crouch: 2.4 },
   stamina: { max: 100, drain: 20, regen: 15, regenDelay: 1.0 },
   // heartbeat proximity: [distance upper bound, hider speed factor]
   proximity: [[5, 0.65], [10, 0.75], [20, 0.85], [30, 0.93]],
