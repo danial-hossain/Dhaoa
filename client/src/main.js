@@ -733,7 +733,7 @@ function onMessage(m) {
       if (G.match) feed(`${m.name}: ${m.body}`, 'yel');
       break;
     default:
-      if (m.t && (m.t.startsWith('friend:') || m.t.startsWith('invite:'))) friendsUI.onMessage(m);
+      if (m.t && (m.t.startsWith('friend:') || m.t.startsWith('invite:') || m.t === 'online:count')) friendsUI.onMessage(m);
       else if (m.t && (m.t.startsWith('dm:') || m.t === 'rchat')) chatUI.onMessage(m);
       break;
   }
@@ -841,9 +841,9 @@ async function wakeServer() {
       if (r.ok) {
         const d = await r.json();
         clearInterval(wakeTimer);
-        if (typeof d.players === 'number' && $('onlinebadge')) {
-          $('onlinecount').textContent = bn(d.players);
-          $('onlinebadge').hidden = false;
+        const onlineVal = typeof d.online === 'number' ? d.online : d.players;
+        if (typeof onlineVal === 'number' && $('onlinebadge')?.classList.contains('is-loading')) {
+          updateOnlineBadge(onlineVal);
         }
         if (st) st.className = 'srvstatus ok';
         if (txt) txt.textContent = 'সংযুক্ত ✓';
@@ -870,16 +870,25 @@ async function wakeServer() {
 }
 if ($('bretry')) $('bretry').onclick = () => wakeServer();
 
+function updateOnlineBadge(count) {
+  const badge = $('onlinebadge'), el = $('onlinecount');
+  if (!badge || !el || typeof count !== 'number') return;
+  const connected = (friendsUI?.ws?.readyState === 1) || (G.ws?.readyState === 1);
+  const shown = connected ? Math.max(1, count) : count;
+  if (connected && shown <= 0) return;
+  badge.classList.remove('is-loading');
+  badge.hidden = false;
+  el.textContent = `${bn(shown)} জন অনলাইন (আপনি সহ)`;
+}
+
 async function pollOnline() {
   if ($('lobby').hidden || !serverReady) return;
   try {
     const r = await fetch('/healthz', { cache: 'no-store' });
     if (r.ok) {
       const d = await r.json();
-      if (typeof d.players === 'number' && $('onlinebadge')) {
-        $('onlinecount').textContent = bn(d.players);
-        $('onlinebadge').hidden = false;
-      }
+      const onlineVal = typeof d.online === 'number' ? d.online : d.players;
+      if (typeof onlineVal === 'number') updateOnlineBadge(onlineVal);
     }
   } catch { }
 }
@@ -1070,7 +1079,8 @@ async function verifyGoogleToken(credential) {
     googleUser = d;
     store.set('dhaoa.google', JSON.stringify(d));
     myPid = d.pid;
-    if (!$('name').value.trim() && d.name) { $('name').value = d.name; store.set('dhaoa.name', d.name); }
+    const curName = $('name').value.trim();
+    if ((!curName || curName === 'Player') && d.name) { $('name').value = d.name; store.set('dhaoa.name', d.name); }
     syncPidUI();
     friendsUI.ident(G.ws && G.ws.readyState === 1 ? G.ws : friendsUI.ws);
     toast(`স্বাগতম, ${d.name} (${d.pid})`);
@@ -1130,6 +1140,7 @@ const friendsUI = new FriendsUI({
   },
   onOpenChat: f => chatUI.open(f),
   onChatMessage: m => chatUI.onMessage(m),
+  onOnlineCount: updateOnlineBadge,
   onToast: toast,
 });
 friendsUI.init();

@@ -22,7 +22,7 @@ export function relTimeBn(ts, nowMs = Date.now()) {
 }
 
 export class FriendsUI {
-  constructor({ getPid, getName, getRoomCode, getRoomWs, onJoinRoom, onRestorePid, onOpenChat, onChatMessage, onToast }) {
+  constructor({ getPid, getName, getRoomCode, getRoomWs, onJoinRoom, onRestorePid, onOpenChat, onChatMessage, onOnlineCount, onToast }) {
     this.getPid = getPid;
     this.getName = getName;
     this.getRoomCode = getRoomCode;
@@ -31,6 +31,7 @@ export class FriendsUI {
     this.onRestorePid = onRestorePid;
     this.onOpenChat = onOpenChat;
     this.onChatMessage = onChatMessage;
+    this.onOnlineCount = onOnlineCount;
     this.toast = onToast;
     this.unreads = {};
     this.totalUnread = 0;
@@ -102,6 +103,9 @@ export class FriendsUI {
 
   onMessage(m) {
     switch (m.t) {
+      case 'online:count':
+        this.onOnlineCount?.(m.count);
+        break;
       case 'friend:list':
         this._loaded = true;
         if (m.serverNow) {

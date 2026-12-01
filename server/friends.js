@@ -46,7 +46,7 @@ export class FriendStore {
   async attachDb(pool) {
     this.db = pool;
     const [uRes, aRes, fRes] = await Promise.all([
-      pool.query('SELECT id, display_name, invisible, last_seen, reports FROM users'),
+      pool.query('SELECT id, display_name, invisible, last_seen, reports, google_sub FROM users'),
       pool.query('SELECT old_id, new_id FROM aliases'),
       pool.query('SELECT user_a, user_b, status, requested_by, created_at, accepted_at FROM friendships'),
     ]);
@@ -62,6 +62,7 @@ export class FriendStore {
           invisible: !!r.invisible,
           lastSeen: Number(r.last_seen) || Date.now(),
           reports: Array.isArray(r.reports) ? r.reports : [],
+          googleSub: r.google_sub || null,
         });
       }
     }
@@ -104,14 +105,15 @@ export class FriendStore {
         await client.query('BEGIN');
         for (const u of users) {
           await client.query(
-            `INSERT INTO users (id, display_name, invisible, last_seen, reports)
-             VALUES ($1, $2, $3, $4, $5::jsonb)
+            `INSERT INTO users (id, display_name, invisible, last_seen, reports, google_sub)
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6)
              ON CONFLICT (id) DO UPDATE SET
                display_name = EXCLUDED.display_name,
                invisible = EXCLUDED.invisible,
                last_seen = GREATEST(users.last_seen, EXCLUDED.last_seen),
-               reports = EXCLUDED.reports`,
-            [u.id, u.displayName || u.id, !!u.invisible, Math.floor(u.lastSeen || Date.now()), JSON.stringify(u.reports || [])]
+               reports = EXCLUDED.reports,
+               google_sub = COALESCE(EXCLUDED.google_sub, users.google_sub)`,
+            [u.id, u.displayName || u.id, !!u.invisible, Math.floor(u.lastSeen || Date.now()), JSON.stringify(u.reports || []), u.googleSub || null]
           );
         }
         for (const [oldId, newId] of aliases) {
@@ -235,6 +237,27 @@ export class FriendStore {
       u.displayName = name;
     }
     u.lastSeen = Date.now();
+    this._save();
+    return u;
+  }
+
+  findOrCreateGoogleUser(sub, googleName, fallbackPid, oldAlias) {
+    const cleanSub = String(sub || '').trim();
+    const cleanName = String(googleName || 'Player').trim().slice(0, 16) || 'Player';
+    let u = cleanSub ? [...this.users.values()].find(x => x.googleSub === cleanSub) : null;
+    if (!u && fallbackPid) u = this.users.get(this.resolveId(fallbackPid));
+    if (!u) {
+      const id = normCode(fallbackPid) || fallbackPid;
+      u = { id, displayName: cleanName, invisible: false, lastSeen: Date.now(), reports: [], googleSub: cleanSub || null };
+      this.users.set(id, u);
+    } else {
+      if (cleanSub && !u.googleSub) u.googleSub = cleanSub;
+      if ((!u.displayName || u.displayName === 'Player') && cleanName !== 'Player') {
+        u.displayName = cleanName;
+      }
+      u.lastSeen = Date.now();
+    }
+    if (oldAlias && oldAlias !== u.id) this.registerAlias(oldAlias, u.id);
     this._save();
     return u;
   }

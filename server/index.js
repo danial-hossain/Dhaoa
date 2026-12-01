@@ -10,6 +10,7 @@ import { RateLimiter, ANTICHEAT } from './anticheat.js';
 import { FriendStore } from './friends.js';
 import { ChatStore } from './chat.js';
 import { createDb } from './db.js';
+import { getOnlineCount, broadcastOnlineCount } from './online.js';
 
 const friendStore = new FriendStore();
 const chatStore = new ChatStore(friendStore);
@@ -27,7 +28,12 @@ const app = express();
 // etc.) — no room iteration, no I/O, just proof the process is up. /healthz
 // below is the fuller status endpoint (room/player counts).
 app.get('/health', (_req, res) => res.json({ ok: true, storage: storageMode, db: dbReady, uptime: Math.round(process.uptime()) }));
-app.get('/healthz', (_req, res) => res.json({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.activeCount(), 0) }));
+app.get('/healthz', (_req, res) => res.json({
+  ok: true,
+  rooms: rooms.size,
+  players: [...rooms.values()].reduce((n, r) => n + r.activeCount(), 0),
+  online: getOnlineCount(wss),
+}));
 app.get('/api/rooms', (_req, res) => res.json([...rooms.values()].filter(r => r.isPublic).map(r => ({ code: r.code, players: r.activeCount(), state: r.state, mode: r.mode }))));
 app.get('/api/auth/config', (_req, res) => res.json({
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
@@ -50,9 +56,8 @@ app.post('/api/auth/google', express.json({ limit: '16kb' }), async (req, res) =
     const pid = 'DH-' + hex;
     const oldAlias = 'G-' + hex;
     const name = String(info.name || info.given_name || 'Player').trim().slice(0, 16);
-    friendStore.registerAlias(oldAlias, pid);
-    friendStore.upsertUser(pid, name);
-    res.json({ ok: true, pid, name, picture: info.picture || '' });
+    const user = friendStore.findOrCreateGoogleUser(String(info.sub), name, pid, oldAlias);
+    res.json({ ok: true, pid: user.id, name: user.displayName, picture: info.picture || '' });
   } catch (e) {
     res.status(500).json({ ok: false, error: 'Google auth verification failed' });
   }
@@ -116,6 +121,7 @@ wss.on('connection', ws => {
   let room = null, player = null, myPid = null, myName = 'Player';
   const limiter = new RateLimiter();
   ws.missedPongs = 0;
+  broadcastOnlineCount(wss);
   ws.on('pong', () => { ws.missedPongs = 0; if (myPid) friendStore.heartbeat(myPid); });
   ws.on('message', raw => {
     const t = Date.now();
@@ -128,11 +134,13 @@ wss.on('connection', ws => {
       const pid = friendStore.attachSocket(m.pid, ws, m.name);
       if (pid) {
         myPid = pid;
+        ws._pid = pid;
         myName = String(m.name || '').trim().slice(0, 16) || 'Player';
         if (Array.isArray(m.legacy)) friendStore.migrateLegacy(pid, m.legacy);
         chatStore.markDeliveredOnConnect(pid);
         sendJson(ws, { t: 'friend:list', myId: pid, ...friendStore.getList(pid) });
         sendJson(ws, { t: 'dm:unreads', ...chatStore.getUnreads(pid) });
+        broadcastOnlineCount(wss);
       }
       return;
     }
@@ -228,8 +236,9 @@ wss.on('connection', ws => {
       const name = String(m.name || '').trim().slice(0, 16) || 'Player';
       const pid = friendStore.attachSocket(m.pid, ws, name);
       if (pid) {
-        myPid = pid; myName = name;
+        myPid = pid; myName = name; ws._pid = pid;
         if (Array.isArray(m.legacy)) friendStore.migrateLegacy(pid, m.legacy);
+        broadcastOnlineCount(wss);
       }
       const code = String(m.code || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
       if (m.token && code && rooms.has(code)) {
@@ -262,9 +271,12 @@ wss.on('connection', ws => {
   ws.on('close', () => {
     if (myPid) friendStore.detachSocket(myPid, ws);
     if (room && player && player.ws === ws) room.disconnect(player);
+    broadcastOnlineCount(wss);
   });
   ws.on('error', () => {});
 });
+
+setInterval(() => broadcastOnlineCount(wss), 10000);
 
 // drop dead sockets (2 missed pongs = 40 s)
 setInterval(() => {

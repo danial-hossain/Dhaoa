@@ -60,8 +60,10 @@ export async function createDb(log = console.log) {
       display_name TEXT NOT NULL,
       invisible BOOLEAN NOT NULL DEFAULT FALSE,
       last_seen BIGINT NOT NULL,
-      reports JSONB NOT NULL DEFAULT '[]'::jsonb
+      reports JSONB NOT NULL DEFAULT '[]'::jsonb,
+      google_sub TEXT UNIQUE
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT UNIQUE;
     CREATE TABLE IF NOT EXISTS aliases (
       old_id TEXT PRIMARY KEY,
       new_id TEXT NOT NULL

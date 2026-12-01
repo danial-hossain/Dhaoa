@@ -60,6 +60,8 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 .brand .tag { margin: 0; color: #d9dde3; font-size: 15px; line-height: 1.5; max-width: 38ch; }
 .online-badge { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; padding: 4px 12px; border-radius: 999px; background: rgba(91,211,138,.12); border: 1px solid rgba(91,211,138,.35); font-size: 13px; font-weight: 600; color: #d7f7e4; width: fit-content; }
 .online-badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+.online-badge.is-loading #onlinecount { display: inline-block; width: 96px; height: 12px; border-radius: 999px; background: linear-gradient(90deg, rgba(255,255,255,.12), rgba(255,255,255,.28), rgba(255,255,255,.12)); background-size: 200% 100%; animation: onlSkel 1.2s infinite linear; color: transparent; user-select: none; }
+@keyframes onlSkel { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 .panel-g { background: var(--glass); border: 1px solid var(--line); border-radius: 12px; padding: 16px; backdrop-filter: blur(10px); box-shadow: 0 20px 50px rgba(0,0,0,.35); }
 .panel-g > label:first-child, .panel-g > .lbl:first-child { margin-top: 0; }
 .or { display: flex; align-items: center; gap: 12px; color: var(--dim); font-size: 14px; margin: 12px 0 8px; }
