@@ -362,7 +362,31 @@ body.locked #c { cursor: none; }
 .res-actions { display: flex; gap: 12px; flex-shrink: 0; margin: 0; }
 #bback, #bleave2 { flex: 1; min-height: 48px; font-size: 16px; font-weight: 700; padding: 10px 18px; }
 #bback:focus-visible, #bleave2:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.dmpanel { position: fixed; right: 16px; bottom: 16px; width: min(380px, 94vw); height: min(520px, 82dvh); z-index: 42; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px; pointer-events: auto; }
+.dmtitle { display: flex; align-items: center; gap: 8px; font-size: 16px; min-width: 0; }
+.dmtitle .sdot { position: static; flex-shrink: 0; }
+.dmlist { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; scrollbar-width: thin; }
+.dm-date { align-self: center; font-size: 12px; color: var(--dim); background: rgba(255,255,255,.06); padding: 2px 10px; border-radius: 999px; }
+.dmbub { max-width: 82%; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.5; word-break: break-word; white-space: pre-wrap; }
+.dmbub.mine { align-self: flex-end; background: rgba(229,57,47,.25); border: 1px solid rgba(255,138,122,.35); }
+.dmbub.theirs { align-self: flex-start; background: var(--glass2); border: 1px solid var(--line); }
+.dmmeta { font-size: 12px; color: rgba(255,255,255,.65); margin-top: 2px; display: flex; gap: 6px; align-items: center; }
+.dm-act { background: none; border: 0; color: var(--dim); font-size: 12px; padding: 0; text-decoration: underline; cursor: pointer; }
+.dm-join { margin-top: 6px; width: 100%; }
+.dmtyping { font-size: 12px; color: var(--gold); min-height: 16px; }
+.dminput-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.dminput-row textarea { min-width: 0; min-height: 44px; max-height: 100px; resize: none; padding: 10px 12px; font-size: 14px; line-height: 1.4; border-radius: 10px; background: rgba(255,255,255,.08); color: var(--ink); border: 1px solid var(--line); font-family: inherit; }
+#dmsend { min-height: 44px; padding: 0 16px; font-size: 14px; }
+.rchat { margin-top: 10px; background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.rchat summary { cursor: pointer; font-size: 14px; font-weight: 700; }
+.rchatlog { max-height: 120px; overflow-y: auto; margin: 8px 0; display: grid; gap: 4px; font-size: 13px; line-height: 1.4; }
+.rchat-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.rchat-row input { min-width: 0; min-height: 38px; font-size: 14px; }
+#bqchat { min-height: 32px; padding: 4px 10px; font-size: 13px; border-radius: 10px; background: rgba(13,16,22,.72); border: 1px solid var(--line); color: var(--ink); pointer-events: auto; }
+.qchatbar { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
 @media (max-width: 560px) {
+  .dmpanel { right: 0; left: 0; bottom: 0; width: 100%; height: 82dvh; border-radius: 16px 16px 0 0; }
+}
   .res { padding: 16px; gap: 12px; }
   .res-actions { flex-direction: column; }
 }
@@ -420,7 +444,31 @@ body.locked #c { cursor: none; }
 .fbtns { display: flex; gap: 6px; flex-shrink: 0; }
 .fbtn { min-height: 30px !important; padding: 2px 10px !important; font-size: 12px !important; border-radius: 8px !important; }
 .invtoast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: #141923; border: 1px solid rgba(255,197,61,.5); border-radius: 12px; padding: 10px 14px; font-size: 14px; box-shadow: 0 12px 36px rgba(0,0,0,.6); }
+.dmpanel { position: fixed; right: 16px; bottom: 16px; width: min(380px, 94vw); height: min(520px, 82dvh); z-index: 42; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px; pointer-events: auto; }
+.dmtitle { display: flex; align-items: center; gap: 8px; font-size: 16px; min-width: 0; }
+.dmtitle .sdot { position: static; flex-shrink: 0; }
+.dmlist { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; scrollbar-width: thin; }
+.dm-date { align-self: center; font-size: 12px; color: var(--dim); background: rgba(255,255,255,.06); padding: 2px 10px; border-radius: 999px; }
+.dmbub { max-width: 82%; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.5; word-break: break-word; white-space: pre-wrap; }
+.dmbub.mine { align-self: flex-end; background: rgba(229,57,47,.25); border: 1px solid rgba(255,138,122,.35); }
+.dmbub.theirs { align-self: flex-start; background: var(--glass2); border: 1px solid var(--line); }
+.dmmeta { font-size: 12px; color: rgba(255,255,255,.65); margin-top: 2px; display: flex; gap: 6px; align-items: center; }
+.dm-act { background: none; border: 0; color: var(--dim); font-size: 12px; padding: 0; text-decoration: underline; cursor: pointer; }
+.dm-join { margin-top: 6px; width: 100%; }
+.dmtyping { font-size: 12px; color: var(--gold); min-height: 16px; }
+.dminput-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.dminput-row textarea { min-width: 0; min-height: 44px; max-height: 100px; resize: none; padding: 10px 12px; font-size: 14px; line-height: 1.4; border-radius: 10px; background: rgba(255,255,255,.08); color: var(--ink); border: 1px solid var(--line); font-family: inherit; }
+#dmsend { min-height: 44px; padding: 0 16px; font-size: 14px; }
+.rchat { margin-top: 10px; background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.rchat summary { cursor: pointer; font-size: 14px; font-weight: 700; }
+.rchatlog { max-height: 120px; overflow-y: auto; margin: 8px 0; display: grid; gap: 4px; font-size: 13px; line-height: 1.4; }
+.rchat-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.rchat-row input { min-width: 0; min-height: 38px; font-size: 14px; }
+#bqchat { min-height: 32px; padding: 4px 10px; font-size: 13px; border-radius: 10px; background: rgba(13,16,22,.72); border: 1px solid var(--line); color: var(--ink); pointer-events: auto; }
+.qchatbar { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
 @media (max-width: 560px) {
+  .dmpanel { right: 0; left: 0; bottom: 0; width: 100%; height: 82dvh; border-radius: 16px 16px 0 0; }
+}
   #friendsmodal { align-items: flex-end; padding: 0; }
   .fmodal-card { width: 100%; max-height: 90dvh; border-radius: 16px 16px 0 0; padding: 16px; }
 }
@@ -604,7 +652,31 @@ body.locked #c { cursor: none; }
 .fbtns { display: flex; gap: 6px; flex-shrink: 0; }
 .fbtn { min-height: 30px !important; padding: 2px 10px !important; font-size: 12px !important; border-radius: 8px !important; }
 .invtoast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: #141923; border: 1px solid rgba(255,197,61,.5); border-radius: 12px; padding: 10px 14px; font-size: 14px; box-shadow: 0 12px 36px rgba(0,0,0,.6); }
+.dmpanel { position: fixed; right: 16px; bottom: 16px; width: min(380px, 94vw); height: min(520px, 82dvh); z-index: 42; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px; pointer-events: auto; }
+.dmtitle { display: flex; align-items: center; gap: 8px; font-size: 16px; min-width: 0; }
+.dmtitle .sdot { position: static; flex-shrink: 0; }
+.dmlist { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; scrollbar-width: thin; }
+.dm-date { align-self: center; font-size: 12px; color: var(--dim); background: rgba(255,255,255,.06); padding: 2px 10px; border-radius: 999px; }
+.dmbub { max-width: 82%; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.5; word-break: break-word; white-space: pre-wrap; }
+.dmbub.mine { align-self: flex-end; background: rgba(229,57,47,.25); border: 1px solid rgba(255,138,122,.35); }
+.dmbub.theirs { align-self: flex-start; background: var(--glass2); border: 1px solid var(--line); }
+.dmmeta { font-size: 12px; color: rgba(255,255,255,.65); margin-top: 2px; display: flex; gap: 6px; align-items: center; }
+.dm-act { background: none; border: 0; color: var(--dim); font-size: 12px; padding: 0; text-decoration: underline; cursor: pointer; }
+.dm-join { margin-top: 6px; width: 100%; }
+.dmtyping { font-size: 12px; color: var(--gold); min-height: 16px; }
+.dminput-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.dminput-row textarea { min-width: 0; min-height: 44px; max-height: 100px; resize: none; padding: 10px 12px; font-size: 14px; line-height: 1.4; border-radius: 10px; background: rgba(255,255,255,.08); color: var(--ink); border: 1px solid var(--line); font-family: inherit; }
+#dmsend { min-height: 44px; padding: 0 16px; font-size: 14px; }
+.rchat { margin-top: 10px; background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.rchat summary { cursor: pointer; font-size: 14px; font-weight: 700; }
+.rchatlog { max-height: 120px; overflow-y: auto; margin: 8px 0; display: grid; gap: 4px; font-size: 13px; line-height: 1.4; }
+.rchat-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.rchat-row input { min-width: 0; min-height: 38px; font-size: 14px; }
+#bqchat { min-height: 32px; padding: 4px 10px; font-size: 13px; border-radius: 10px; background: rgba(13,16,22,.72); border: 1px solid var(--line); color: var(--ink); pointer-events: auto; }
+.qchatbar { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
 @media (max-width: 560px) {
+  .dmpanel { right: 0; left: 0; bottom: 0; width: 100%; height: 82dvh; border-radius: 16px 16px 0 0; }
+}
   #friendsmodal { align-items: flex-end; padding: 0; }
   .fmodal-card { width: 100%; max-height: 90dvh; border-radius: 16px 16px 0 0; padding: 16px; }
 }

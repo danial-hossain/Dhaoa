@@ -22,14 +22,18 @@ export function relTimeBn(ts, nowMs = Date.now()) {
 }
 
 export class FriendsUI {
-  constructor({ getPid, getName, getRoomCode, getRoomWs, onJoinRoom, onRestorePid, onToast }) {
+  constructor({ getPid, getName, getRoomCode, getRoomWs, onJoinRoom, onRestorePid, onOpenChat, onChatMessage, onToast }) {
     this.getPid = getPid;
     this.getName = getName;
     this.getRoomCode = getRoomCode;
     this.getRoomWs = getRoomWs;
     this.onJoinRoom = onJoinRoom;
     this.onRestorePid = onRestorePid;
+    this.onOpenChat = onOpenChat;
+    this.onChatMessage = onChatMessage;
     this.toast = onToast;
+    this.unreads = {};
+    this.totalUnread = 0;
 
     this.state = { friends: [], incoming: [], outgoing: [], blocked: [], invisible: false };
     this.tab = 'friends';
@@ -167,6 +171,9 @@ export class FriendsUI {
       case 'invite:expired':
         if (m.id) this.invitedUntil.delete(m.id);
         this.renderBody(); this.renderRoomPicker();
+        break;
+      default:
+        if (m.t && (m.t.startsWith('dm:') || m.t === 'rchat')) this.onChatMessage?.(m);
         break;
       case 'friend:res':
         if (!m.ok && m.msg) {
@@ -307,11 +314,17 @@ export class FriendsUI {
     });
   }
 
+  setUnreads(counts, total) {
+    this.unreads = counts || {};
+    this.totalUnread = total || 0;
+    this.render();
+  }
+
   render() {
-    const fc = this.state.friends.length, rc = this.state.incoming.length;
+    const fc = this.state.friends.length, rc = this.state.incoming.length, uc = this.totalUnread || 0;
     const badge = this.$('bfriends');
     if (badge) {
-      badge.innerHTML = `👥 বন্ধু (${bn(fc)})${rc > 0 ? '<span class="fdot-badge" aria-label="নতুন অনুরোধ"></span>' : ''}`;
+      badge.innerHTML = `👥 বন্ধু (${bn(fc)})${(rc + uc) > 0 ? '<span class="fdot-badge" aria-label="নতুন বার্তা বা অনুরোধ"></span>' : ''}`;
     }
     if (this.$('ftab-friends')) this.$('ftab-friends').textContent = `বন্ধু (${bn(fc)})`;
     if (this.$('ftab-requests')) this.$('ftab-requests').textContent = `অনুরোধ (${bn(rc)})`;
@@ -384,11 +397,14 @@ export class FriendsUI {
         } else {
           actionBtn = `<button class="cta fact" type="button" data-finv="${esc(f.id)}">আমন্ত্রণ</button>`;
         }
+        const uCount = this.unreads[f.id] || 0;
+        const msgBtn = `<button class="ghost fact" type="button" data-fmsg="${esc(f.id)}">মেসেজ${uCount ? ` (${bn(uCount)})` : ''}</button>`;
         const menuOpen = this.openMenuId === f.id;
         return `<li class="frow">
           <div class="fav" aria-hidden="true">${esc((f.name || '?')[0].toUpperCase())}<i class="sdot ${dotCls}"></i></div>
           <div class="fmeta"><b class="fname">${esc(f.name)}</b><span class="fsub">${esc(f.id)} · ${esc(stTxt)}</span></div>
           <div class="factions">
+            ${msgBtn}
             ${actionBtn}
             <div class="fmore-wrap">
               <button class="ghost fmore" type="button" aria-label="আরও অপশন" data-fmenu="${esc(f.id)}">⋯</button>
@@ -427,6 +443,10 @@ export class FriendsUI {
     body.hidden = this.tab === 'add';
 
     // Bind dynamic row buttons
+    body.querySelectorAll('[data-fmsg]').forEach(b => b.onclick = () => {
+      const f = this.state.friends.find(x => x.id === b.dataset.fmsg);
+      if (f) { this.close(); this.onOpenChat?.(f); }
+    });
     body.querySelectorAll('[data-finv]').forEach(b => b.onclick = () => this.sendInvite(b.dataset.finv));
     body.querySelectorAll('[data-fjoin]').forEach(b => b.onclick = () => { this.close(); this.onJoinRoom?.(b.dataset.fjoin); });
     body.querySelectorAll('[data-fmenu]').forEach(b => b.onclick = e => { e.stopPropagation(); this.openMenuId = this.openMenuId === b.dataset.fmenu ? null : b.dataset.fmenu; this.renderBody(); });

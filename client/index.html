@@ -105,6 +105,11 @@
       </div>
       <p id="rerr" class="err" role="alert"></p>
       <p id="waitmsg" class="muted wait-hi"></p>
+      <details class="rchat">
+        <summary>💬 রুম চ্যাট</summary>
+        <div id="rchatlog" class="rchatlog" aria-live="polite"></div>
+        <div class="rchat-row"><input id="rchatinput" maxlength="200" placeholder="রুমে মেসেজ লিখুন…" aria-label="রুম চ্যাট"><button id="rchatsend" class="ghost sm" type="button">পাঠান</button></div>
+      </details>
     </div>
 
     <details class="panel-g how">
@@ -177,6 +182,22 @@
       <button id="binvdec" class="ghost sm" type="button">পরে</button>
     </div>
   </div>
+  <aside id="dmpanel" class="panel-g dmpanel" hidden role="dialog" aria-label="ব্যক্তিগত চ্যাট">
+    <div class="fhead">
+      <div class="dmtitle"><span id="dmdot" class="sdot off"></span><b id="dmname"></b></div>
+      <div class="fbtns">
+        <button id="dmmute" class="ghost fclose" type="button" aria-label="মিউট টগল">🔔</button>
+        <button id="dminvite" class="ghost sm" type="button">রুমে আমন্ত্রণ</button>
+        <button id="dmclose" class="ghost fclose" type="button" aria-label="চ্যাট বন্ধ করুন">✕</button>
+      </div>
+    </div>
+    <div id="dmlist" class="dmlist" aria-live="polite"></div>
+    <div id="dmtyping" class="dmtyping"></div>
+    <div class="dminput-row">
+      <textarea id="dminput" maxlength="500" rows="1" placeholder="মেসেজ লিখুন…" aria-label="মেসেজ লিখুন"></textarea>
+      <button id="dmsend" class="cta" type="button" aria-label="পাঠান">পাঠান</button>
+    </div>
+  </aside>
   <div id="settingsmodal" class="smodal" hidden>
     <div class="panel-g smodal-card">
       <div class="smodal-head">
@@ -223,6 +244,12 @@
     <div id="role" class="pill"></div>
     <button id="bexit" type="button" aria-label="ম্যাচ থেকে বের হন">✕ বের হন</button>
     <button id="btab" type="button" aria-label="খেলোয়াড় তালিকা">👥 তালিকা (Tab)</button>
+    <button id="bqchat" type="button" aria-label="দ্রুত বার্তা">💬</button>
+    <div id="qchatbar" class="qchatbar" hidden>
+      <button class="ghost sm" type="button" data-qi="0">এদিকে!</button>
+      <button class="ghost sm" type="button" data-qi="1">সাবধান!</button>
+      <button class="ghost sm" type="button" data-qi="2">সাহায্য করো!</button>
+    </div>
   </div>
 
   <div class="hud-tc">

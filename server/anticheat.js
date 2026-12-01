@@ -27,6 +27,8 @@ export const ANTICHEAT = {
     'v-answer': { rate: 2, burst: 8 },
     'v-ice': { rate: 8, burst: 30 },
     'v-pcm': { rate: 16, burst: 32 },
+    rchat: { rate: 4, burst: 8 },
+    qchat: { rate: 3, burst: 6 },
     unknown: { rate: 5, burst: 10 },
     '*': { rate: 80, burst: 160 },
   },

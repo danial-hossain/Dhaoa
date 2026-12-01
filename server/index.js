@@ -8,8 +8,10 @@ import { WebSocketServer } from 'ws';
 import { Room } from './room.js';
 import { RateLimiter, ANTICHEAT } from './anticheat.js';
 import { FriendStore } from './friends.js';
+import { ChatStore } from './chat.js';
 
 const friendStore = new FriendStore();
+const chatStore = new ChatStore(friendStore);
 setInterval(() => friendStore.sweepStalePresence(), 15000);
 
 const PORT = Number(process.env.PORT || 3000);
@@ -125,7 +127,38 @@ wss.on('connection', ws => {
         myPid = pid;
         myName = String(m.name || '').trim().slice(0, 16) || 'Player';
         if (Array.isArray(m.legacy)) friendStore.migrateLegacy(pid, m.legacy);
+        chatStore.markDeliveredOnConnect(pid);
         sendJson(ws, { t: 'friend:list', myId: pid, ...friendStore.getList(pid) });
+        sendJson(ws, { t: 'dm:unreads', ...chatStore.getUnreads(pid) });
+      }
+      return;
+    }
+    if (m.t.startsWith('dm:')) {
+      if (!myPid) return;
+      if (m.t === 'dm:send') {
+        const res = chatStore.sendDm(myPid, m.toId, m.body, {
+          kind: m.kind, roomCode: m.roomCode || room?.code, profanityFilter: m.filter !== false,
+        });
+        sendJson(ws, { t: 'dm:ack', clientTmpId: m.tmpId, ...res });
+      } else if (m.t === 'dm:history') {
+        const h = chatStore.getHistory(myPid, m.friendId, m.beforeId, m.limit);
+        sendJson(ws, { t: 'dm:history', friendId: friendStore.resolveId(m.friendId), ...h });
+      } else if (m.t === 'dm:read') {
+        chatStore.markRead(myPid, m.friendId);
+        sendJson(ws, { t: 'dm:unreads', ...chatStore.getUnreads(myPid) });
+      } else if (m.t === 'dm:unreads') {
+        sendJson(ws, { t: 'dm:unreads', ...chatStore.getUnreads(myPid) });
+      } else if (m.t === 'dm:typing') {
+        const toId = friendStore.resolveId(m.toId);
+        if (toId && chatStore._canDm(myPid, toId)) {
+          friendStore.sendTo(toId, { t: 'dm:typing', fromId: myPid, typing: !!m.typing });
+        }
+      } else if (m.t === 'dm:delete') {
+        const res = chatStore.deleteOwn(myPid, m.id);
+        sendJson(ws, { t: 'dm:ack', action: 'delete', ...res });
+      } else if (m.t === 'dm:report') {
+        const res = chatStore.reportMessage(myPid, m.id, m.reason);
+        sendJson(ws, { t: 'dm:ack', action: 'report', ...res });
       }
       return;
     }

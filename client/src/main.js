@@ -11,6 +11,7 @@ import { VoiceChat } from './voice.js';
 import { ZoneSampler } from './ambience.js';
 import { PlacesManager } from './places.js';
 import { FriendsUI } from './friends.js';
+import { ChatUI } from './chat.js';
 
 const places = new PlacesManager();
 
@@ -728,7 +729,13 @@ function onMessage(m) {
       break;
     case 'end': onEnd(m); break;
     case 'v-offer': case 'v-answer': case 'v-ice': case 'v-pcm': voice.handleSignal(m); break;
-    default: if (m.t && (m.t.startsWith('friend:') || m.t.startsWith('invite:'))) friendsUI.onMessage(m); break;
+    case 'qchat':
+      if (G.match) feed(`${m.name}: ${m.body}`, 'yel');
+      break;
+    default:
+      if (m.t && (m.t.startsWith('friend:') || m.t.startsWith('invite:'))) friendsUI.onMessage(m);
+      else if (m.t && (m.t.startsWith('dm:') || m.t === 'rchat')) chatUI.onMessage(m);
+      break;
   }
 }
 
@@ -1066,6 +1073,20 @@ const copyPid = async () => { try { await navigator.clipboard.writeText(myPid); 
 if ($('bpidcopy')) $('bpidcopy').onclick = copyPid;
 if ($('bpidcopy2')) $('bpidcopy2').onclick = copyPid;
 
+const chatUI = new ChatUI({
+  getPid: () => myPid,
+  getRoomCode: () => G.code,
+  send: msg => friendsUI.send(msg),
+  isInMatch: () => !!G.match,
+  onJoinRoom: code => {
+    if (G.inRoom && G.code === code) return;
+    if (G.inRoom) leaveRoom();
+    if ($('code')) { $('code').value = code; syncJoinBtn(); }
+    doJoin({ code });
+  },
+  onToast: toast,
+  onUnreadChange: (counts, total) => friendsUI.setUnreads(counts, total),
+});
 const friendsUI = new FriendsUI({
   getPid: () => myPid,
   getName: myName,
@@ -1083,9 +1104,12 @@ const friendsUI = new FriendsUI({
     syncPidUI();
     toast(`আইডি ফিরিয়ে আনা হয়েছে: ${myPid}`);
   },
+  onOpenChat: f => chatUI.open(f),
+  onChatMessage: m => chatUI.onMessage(m),
   onToast: toast,
 });
 friendsUI.init();
+chatUI.init();
 const friendBtnHtml = (pid, name) => friendsUI.friendBtnHtml(pid, name);
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-fpid]');

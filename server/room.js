@@ -244,6 +244,25 @@ export class Room {
       case 'v-offer': case 'v-answer': case 'v-ice': case 'v-pcm':
         this.relayVoice(p, m);
         break;
+      case 'rchat': {
+        if (this.state !== 'lobby' || p.removed) return;
+        const txt = String(m.body || '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 200);
+        if (!txt) return;
+        this.broadcast({ t: 'rchat', from: p.id, name: p.name, body: txt, at: now() });
+        break;
+      }
+      case 'qchat': {
+        if (this.state !== 'playing' || !p.inMatch || !p.alive) return;
+        const ALLOWED = ['এদিকে!', 'সাবধান!', 'সাহায্য করো!'];
+        const txt = ALLOWED[Number(m.idx)];
+        if (!txt) return;
+        for (const q of this.players.values()) {
+          if (!q.isBot && q.connected && q.inMatch && q.alive && q.role === p.role) {
+            this.send(q, { t: 'qchat', from: p.id, name: p.name, body: txt });
+          }
+        }
+        break;
+      }
       case 'ping': {
         // echo only a validated value; a client cannot make us bounce back a big payload
         const c = validatePing(m.c);

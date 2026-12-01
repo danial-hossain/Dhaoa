@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FriendStore } from '../server/friends.js';
+import { ChatStore } from '../server/chat.js';
 import { relTimeBn } from '../client/src/friends.js';
 
 const tmp = fs.mkdtempSync(path.join(process.cwd(), '.tmp-fr-'));
@@ -72,6 +73,17 @@ try {
   assert.equal(fs1.getPresenceForFriend('DH-BBB222', hbTime + 55000).state, 'online', 'Still online inside 60s grace');
   fs1.sweepStalePresence(hbTime + 65000);
   assert.equal(fs1.getPresenceForFriend('DH-BBB222', hbTime + 65000).state, 'offline', 'Offline after 60s without heartbeat');
+
+  // ChatStore DM tests (friends-only, blocked, unread, read receipts, delete)
+  const cs = new ChatStore(fs1, path.join(tmp, 'chat.json'));
+  const dm1 = cs.sendDm('DH-AAA111', 'DH-BBB222', 'হ্যালো! <script>alert(1)</script>');
+  assert.equal(dm1.ok, true);
+  assert.equal(cs.getUnreads('DH-BBB222').total, 1);
+  assert.equal(cs.getHistory('DH-BBB222', 'DH-AAA111').messages.length, 1);
+  cs.markRead('DH-BBB222', 'DH-AAA111');
+  assert.equal(cs.getUnreads('DH-BBB222').total, 0);
+  fs1.block('DH-AAA111', 'DH-BBB222');
+  assert.equal(cs.sendDm('DH-BBB222', 'DH-AAA111', 'hi').code, 'not_friend');
   console.log('friends.test.mjs PASSED');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
