@@ -113,35 +113,26 @@ export class Controller {
   // samples (worst-case corner reach ~0.35 m, still outside the body).
   #clearAt(x, z) {
     const W = this.world;
-    // A chunk that hasn't been built yet has no collision data at all
-    // (blocked() returns false for it), so treat it as solid: walking into
-    // an unloaded chunk is how the player ends up inside a building that
-    // only appears a moment later.
     if (!W.isLoaded(x, z)) return false;
     if (W.blocked(x, z)) return false;
-    const r = 0.45;
-    for (let i = 0; i < 16; i++) {
-      const a = i / 16 * 6.283185307;
-      if (W.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r)) return false;
+    for (const r of [0.25, 0.45]) {
+      for (let i = 0; i < 16; i++) {
+        const a = i / 16 * 6.283185307;
+        if (W.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r)) return false;
+      }
     }
     return true;
   }
 
-  // Move in small steps (max 0.15 m each) so one frame can never jump the
-  // body over a thin obstacle (a dustbin is 0.7 m across, a pole 0.3 m) —
-  // the old code only tested the destination, so a 0.85 m frame step at
-  // sprint could land on the far side of one. Per-axis inside each step,
-  // so the player still slides along walls instead of stopping dead.
-  // If the player is somehow already inside a wall (e.g. a chunk loaded
-  // late underneath them), collision would freeze them there forever — so
-  // then the steps are allowed in any direction until the centre is clear
-  // again and normal collision resumes.
   #move(dx, dz) {
     const W = this.world;
     const stuck = W.isLoaded(this.x, this.z) && W.blocked(this.x, this.z);
-    const ok = stuck ? () => true : (x, z) => this.#clearAt(x, z);
+    // If somehow inside an obstacle, only allow steps that move to a non-blocked point (or out of it), never deeper through buildings
+    const ok = stuck
+      ? (x, z) => W.isLoaded(x, z) && !W.blocked(x, z)
+      : (x, z) => this.#clearAt(x, z);
     let rx = dx, rz = dz;
-    const step = 0.15;
+    const step = 0.12;
     while (rx !== 0 || rz !== 0) {
       if (rx !== 0) {
         const sx = Math.max(-step, Math.min(step, rx));
@@ -152,6 +143,18 @@ export class Controller {
         const sz = Math.max(-step, Math.min(step, rz));
         if (ok(this.x, this.z + sz)) { this.z += sz; rz -= sz; }
         else { this.vz = 0; rz = 0; }
+      }
+    }
+    // Safety push-out if still overlapping a wall edge
+    if (W.isLoaded(this.x, this.z) && W.blocked(this.x, this.z)) {
+      for (let rad = 0.3; rad <= 2.4; rad += 0.3) {
+        let freed = false;
+        for (let i = 0; i < 12; i++) {
+          const a = i / 12 * 6.283185307;
+          const nx = this.x + Math.cos(a) * rad, nz = this.z + Math.sin(a) * rad;
+          if (this.#clearAt(nx, nz)) { this.x = nx; this.z = nz; freed = true; break; }
+        }
+        if (freed) break;
       }
     }
   }
@@ -166,10 +169,10 @@ export class Controller {
   // instead of assigning ctl.x / ctl.z directly.
   applyCorrection(x, z) {
     const W = this.world;
-    if (W.isLoaded(x, z) && W.blocked(x, z)) {
-      for (let t = 0.9; t > 0; t -= 0.1) {
+    if (W.isLoaded(x, z) && !this.#clearAt(x, z)) {
+      for (let t = 0.9; t >= 0; t -= 0.1) {
         const px = this.x + (x - this.x) * t, pz = this.z + (z - this.z) * t;
-        if (!W.blocked(px, pz)) { x = px; z = pz; break; }
+        if (this.#clearAt(px, pz)) { x = px; z = pz; break; }
       }
     }
     const cd = Math.hypot(x - this.x, z - this.z);
@@ -199,19 +202,37 @@ export class Controller {
     }
   }
 
+  #camBlocked(x, z) {
+    const W = this.world, r = 0.35;
+    if (W.blocked(x, z)) return true;
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * 6.283185307;
+      if (W.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r)) return true;
+    }
+    return false;
+  }
+
   #camera(dt) {
     const cam = this.world.camera;
     const tx = this.x, ty = this.y + (this.crouch ? 1.25 : 1.75), tz = this.z;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const bx = -Math.sin(this.yaw) * cp, bz = -Math.cos(this.yaw) * cp;
+    const sideX = Math.cos(this.yaw) * 0.42, sideZ = -Math.sin(this.yaw) * 0.42;
     let d = this.camDist, blockedAt = null;
-    // pull the camera in front of walls between it and the player, enforcing min 2.0 m distance
-    for (let t = 0.6; t <= this.camDist; t += 0.25) {
-      if (this.world.blocked(tx + bx * t, tz + bz * t)) { blockedAt = t; d = Math.max(2.0, t - 0.35); break; }
+    // Raycast along the actual camera path (including shoulder offset & 0.35m wall margin)
+    // and allow pulling as close as 0.35m in narrow alleys so camera never clips inside buildings.
+    for (let t = 0.35; t <= this.camDist; t += 0.2) {
+      const s = Math.min(1, t / 3);
+      if (this.#camBlocked(tx + bx * t + sideX * s, tz + bz * t + sideZ * s)) {
+        blockedAt = t; d = Math.max(0.35, t - 0.25); break;
+      }
     }
-    const lift = blockedAt !== null && blockedAt < 2.35 ? (2.35 - blockedAt) * 0.8 : 0;
-    const sideX = Math.cos(this.yaw) * 0.5, sideZ = -Math.sin(this.yaw) * 0.5;
-    const px = tx + bx * d + sideX * Math.min(1, d / 3), py = Math.max(0.4, ty + sp * d + 0.1 + lift), pz = tz + bz * d + sideZ * Math.min(1, d / 3);
+    const lift = blockedAt !== null && blockedAt < 1.8 ? (1.8 - blockedAt) * 0.55 : 0;
+    const s = Math.min(1, d / 3);
+    let px = tx + bx * d + sideX * s, pz = tz + bz * d + sideZ * s;
+    if (this.#camBlocked(px, pz)) { px = tx + bx * d; pz = tz + bz * d; }
+    if (this.#camBlocked(px, pz)) { px = tx; pz = tz; }
+    const py = Math.max(0.45, ty + sp * d + 0.1 + lift);
     // follow smoothly, but never lag behind a wall (d shrank) or after a teleport
     const k = this.camSnap || d < this.camDist - 0.01 ? 1 : 1 - Math.exp(-dt * 18);
     this.camSnap = false;
