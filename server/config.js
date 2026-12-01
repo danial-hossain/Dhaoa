@@ -47,9 +47,9 @@ export const CFG = {
   sprintPenaltyScale: 0.5,    // a sprinting hider only receives half the slowdown
   proximitySmoothing: 2.5,    // how fast the slowdown follows its target (per second)
   // capture
-  captureDistance: 1.3,       // metres between centres (two ~0.45 m bodies plus reach)
-  captureHeight: 1.6,
-  captureCooldown: 1.5,       // seconds, per hunter
+  captureDistance: 2.0,       // metres between centres (accounts for body + network latency)
+  captureHeight: 1.8,
+  captureCooldown: 1.0,       // seconds, per hunter
   convertGrace: 1.0,          // a freshly converted hunter cannot capture for this long
   // anti-cheat movement validation
   moveTolerance: 1.35,        // allowed speed multiplier over the rule speed (lag, jitter)

@@ -540,9 +540,10 @@ export class Room {
     }
     for (const k of hunters) { k.pf = 1; k.hb = 0; }
 
-    // stamina regeneration when not sprinting
+    // stamina regeneration when not sprinting (hunters recover 1.5x faster to sustain chases)
     for (const p of alive) {
-      if (!p.sprint && t - p.staminaAt > CFG.stamina.regenDelay * 1000) p.stamina = Math.min(CFG.stamina.max, p.stamina + CFG.stamina.regen * dtReal);
+      const regen = p.role === 'hunter' ? CFG.stamina.regen * 1.5 : CFG.stamina.regen;
+      if (!p.sprint && t - p.staminaAt > CFG.stamina.regenDelay * 1000) p.stamina = Math.min(CFG.stamina.max, p.stamina + regen * dtReal);
     }
 
     // bots move under the same rules (their speed already includes slowdown and stamina)
@@ -579,7 +580,8 @@ export class Room {
           pings.push({ x: Math.round(h.x + (rnd() - 0.5) * 14), z: Math.round(h.z + (rnd() - 0.5) * 14), kind: 'noise' });
         }
       }
-      if (m.def.total - m.elapsed <= 60 && hiders.length && t - (m.lastRadarAt || 0) >= 14000) {
+      const radarInterval = (m.def.total - m.elapsed <= 90) ? 10000 : 25000;
+      if (hiders.length && t - (m.lastRadarAt || 0) >= radarInterval) {
         m.lastRadarAt = t;
         for (const h of hiders) {
           pings.push({ x: Math.round(h.x + (rnd() - 0.5) * 24), z: Math.round(h.z + (rnd() - 0.5) * 24), kind: 'radar' });
