@@ -839,7 +839,7 @@ async function onDrop() {
   if (!G.inRoom || G.reconnecting) return;
   G.reconnecting = 1;
   const rc = $('reconn'), rct = $('reconntxt');
-  for (let i = 0; i < 10 && G.inRoom; i++) {
+  for (let i = 0; i < 20 && G.inRoom; i++) {
     if (rc) { rc.hidden = false; rc.classList.remove('err'); }
     if (rct) rct.textContent = 'সংযোগ বিচ্ছিন্ন! আবার যুক্ত হচ্ছে…';
     await new Promise(r => setTimeout(r, i === 0 ? 250 : Math.min(2500, i * 600)));
@@ -1544,6 +1544,8 @@ const PHASE = (k, n, final) => k === 'hide' ? 'লুকানোর সময�
 
 function startMatch(m, spectate) {
   G.match = m;
+  G._lastSeq = null; G._lostPkts = 0; G._recvPkts = 0; G.lossPct = 0;
+  G._lastSnapPerf = 0; G.jitterMs = 0; G._badNetSince = 0; G._badNetAt = 0; G.offset = null;
   if (m.zone && m.pi != null) {
     G.snap = { pi: m.pi, pleft: m.pleft || 0, zone: m.zone, next: m.next ?? null, pl: [], ml: m.total, hc: 0, hd: 0 };
     G.snapAt = Date.now();
@@ -1696,14 +1698,15 @@ function onSnap(s) {
   }
   G._lastSnapPerf = pNow;
   if (typeof s.seq === 'number') {
+    let lost = 0;
     if (G._lastSeq != null && s.seq > G._lastSeq + 1) {
-      const lost = s.seq - G._lastSeq - 1;
-      G._lostPkts = (G._lostPkts || 0) + lost;
+      lost = s.seq - G._lastSeq - 1;
     }
-    G._recvPkts = (G._recvPkts || 0) + 1;
+    G._lostPkts = (G._lostPkts || 0) * 0.96 + lost;
+    G._recvPkts = (G._recvPkts || 0) * 0.96 + 1;
     G._lastSeq = s.seq;
-    const tot = G._recvPkts + (G._lostPkts || 0);
-    G.lossPct = tot > 0 ? ((G._lostPkts || 0) / tot) * 100 : 0;
+    const tot = G._recvPkts + G._lostPkts;
+    G.lossPct = tot > 0 ? (G._lostPkts / tot) * 100 : 0;
   }
   const badNet = (G.rttP95 > 600) || ((G.lossPct || 0) > 5) || ((G.jitterMs || 0) > 90);
   if (badNet) {

@@ -294,10 +294,10 @@ wss.on('connection', ws => {
 
 setInterval(() => broadcastOnlineCount(wss), 10000);
 
-// drop dead sockets (4 missed pongs = 60 s, 15s heartbeat keeps Render WS alive)
+// drop dead sockets (6 missed pongs = 90 s, 15s heartbeat keeps Render WS alive)
 setInterval(() => {
   for (const ws of wss.clients) {
-    if (ws.missedPongs >= 4) { ws.terminate(); continue; }
+    if (ws.missedPongs >= 6) { ws.terminate(); continue; }
     ws.missedPongs = (ws.missedPongs || 0) + 1;
     try { ws.ping(); } catch {}
   }
