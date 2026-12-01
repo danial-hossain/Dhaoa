@@ -122,7 +122,7 @@ export class Controller {
   // samples (worst-case corner reach ~0.35 m, still outside the body).
   #clearAt(x, z) {
     const W = this.world;
-    if (!W.isLoaded(x, z)) { W.focus(x, z, 1); return false; }
+    if (!W.isLoaded(x, z)) { W.focus(x, z, 1); return true; }
     if (W.blocked(x, z)) return false;
     for (const r of [0.25, 0.45]) {
       for (let i = 0; i < 16; i++) {

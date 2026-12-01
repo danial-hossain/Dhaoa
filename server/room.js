@@ -875,7 +875,7 @@ export class Room {
       }
       return;
     }
-    const dt = Math.min(1, Math.max(0.03, (t - p.lastMoveAt) / 1000));
+    const dt = Math.min(2.5, Math.max(0.03, (t - p.lastMoveAt) / 1000));
     p.lastMoveAt = t;
     const wantsSprint = mv.sprint && !p.crouch;
     const canSprint = wantsSprint && p.stamina > 1;
@@ -884,7 +884,7 @@ export class Room {
     if (p.role === 'hider') eff = canSprint ? 1 - (1 - p.pf) * CFG.sprintPenaltyScale : p.pf;
     // movement budget: refills at the allowed speed, with jitter tolerance so minor
     // client/server pf or frame-timing differences don't rubber-band the player
-    p.budget = Math.min(CFG.moveSlack + base * CFG.moveTolerance * 0.65, (p.budget ?? CFG.moveSlack) + base * eff * CFG.moveTolerance * dt);
+    p.budget = Math.min(CFG.moveSlack + base * CFG.moveTolerance * 1.5, (p.budget ?? CFG.moveSlack) + base * eff * CFG.moveTolerance * dt);
     const maxD = p.budget;
     const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
     let nx = x, nz = z, corrected = false, strike = false;

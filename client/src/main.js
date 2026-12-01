@@ -1708,10 +1708,10 @@ function onSnap(s) {
     const tot = G._recvPkts + G._lostPkts;
     G.lossPct = tot > 0 ? (G._lostPkts / tot) * 100 : 0;
   }
-  const badNet = (G.rttP95 > 600) || ((G.lossPct || 0) > 5) || ((G.jitterMs || 0) > 90);
+  const badNet = (G.rttP95 > 1200) || ((G.lossPct || 0) > 20);
   if (badNet) {
     if (!G._badNetSince) G._badNetSince = pNow;
-    if (pNow - G._badNetSince >= 5000 && pNow - (G._badNetAt || 0) > 60000) {
+    if (pNow - G._badNetSince >= 8000 && pNow - (G._badNetAt || 0) > 60000) {
       G._badNetAt = pNow;
       toast('সংযোগ দুর্বল — নেটওয়ার্ক স্থিতিশীল নয়');
     }
