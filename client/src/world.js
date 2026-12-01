@@ -145,10 +145,12 @@ void main(){vec3 base=vC.rgb;vec3 n=normalize(vN);float k=vK.x;
    base*=1.0-0.12*smoothstep(hw-1.2,hw,abs(acr))*step(cls,6.5);
    if(cls>8.5){float rail=step(abs(abs(acr)-0.72),0.05);float tie=step(fract(u/0.65),0.35)*step(abs(acr),1.25);
     base=mix(base,vec3(0.34,0.27,0.2),tie*0.9);base=mix(base,vec3(0.78,0.78,0.8),rail);}}
-  base*=0.9+0.1*vnoise(vW.xz*3.0)+0.04*vnoise(vW.xz*0.2);}
- else{base*=0.84+0.16*vnoise(vW.xz*1.4)+0.08*vnoise(vW.xz*0.12);
+  if(detail>0.1){base*=0.9+0.1*vnoise(vW.xz*3.0)+0.04*vnoise(vW.xz*0.2);}
+  else{base*=0.94+0.06*hash(floor(vW.xz*2.0));}}
+ else{if(detail>0.1){base*=0.84+0.16*vnoise(vW.xz*1.4)+0.08*vnoise(vW.xz*0.12);}
+  else{base*=0.91+0.09*hash(floor(vW.xz*1.2));}
   if(vW.y>1.0){ // rooftop: stained concrete + expansion-joint grid
-   base*=0.92+0.10*vnoise(vW.xz*0.35);
+   if(detail>0.1){base*=0.92+0.10*vnoise(vW.xz*0.35);}
    float jx=step(0.965,fract(vW.x/4.0));float jz=step(0.965,fract(vW.z/4.0));
    base*=1.0-0.09*clamp(jx+jz,0.0,1.0);}}
  float dif=max(dot(n,sun),0.0);float hemi=n.y*0.5+0.5;
@@ -312,6 +314,7 @@ export class World {
     if (this.autoQ) { this.fpsEarlyDone = false; this.fps = []; }
     const mobile = matchMedia('(hover:none)').matches || matchMedia('(pointer: coarse)').matches;
     const weak = this.isSoftwareGpu || (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
+    if (this.isSoftwareGpu && !this.maxFps) this.maxFps = 30;
     const level = q === 'auto' ? (weak ? 'ultralow' : mobile ? 'low' : 'medium') : q;
     this.#apply(level);
   }
@@ -324,8 +327,8 @@ export class World {
     for (const p of this.pipes) p.dispose();
     this.pipes = [];
     const dpr = window.devicePixelRatio || 1, scene = this.scene, cam = this.camera;
-    // ultra-low renders at 0.75x resolution on top of the shorter fog
-    this.engine.setHardwareScalingLevel(1 / Math.min(dpr, level === 'high' ? 1.5 : level === 'medium' ? 1.25 : level === 'ultralow' ? 0.75 : 1));
+    // ultra-low renders at 0.58x resolution on top of the shorter fog
+    this.engine.setHardwareScalingLevel(1 / Math.min(dpr, level === 'high' ? 1.5 : level === 'medium' ? 1.25 : level === 'ultralow' ? 0.58 : 0.85));
     if (level === 'low' || level === 'ultralow') { this.fogBase = level === 'ultralow' ? [100, 380] : [140, 520]; this.setFog(...this.fogBase); return; }
     this.fogBase = level === 'high' ? [200, 760] : [170, 640];
     this.setFog(...this.fogBase);
