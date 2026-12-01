@@ -305,7 +305,7 @@ export class Room {
   kickPlayer(p, reason) {
     if (!p || p.removed) return;
     this.log(`room ${this.code}: ${p.name} kicked (${reason})`);
-    this.send(p, { t: 'error', msg: ANTICHEAT.kickMsg });
+    this.send(p, { t: 'error', msg: ANTICHEAT.kickMsg, kicked: true });
     try { p.ws && p.ws.close(); } catch {}
     this.removePlayer(p, 'kick:' + reason);
   }
@@ -868,9 +868,10 @@ export class Room {
     p.crouch = mv.crouch;
     if (phase && phase.key === 'hide' && p.role === 'hunter') {
       p.lastMoveAt = t;
-      if (Math.hypot(x - p.x, z - p.z) > 0.05) {
+      const hd = Math.hypot(x - p.x, z - p.z);
+      if (hd > 0.05) {
         this.send(p, { t: 'corr', x: p.x, y: 0, z: p.z });
-        this.recordMoveViolation(p, t);
+        if (hd > 0.5) this.recordMoveViolation(p, t);
       }
       return;
     }
@@ -886,15 +887,17 @@ export class Room {
     p.budget = Math.min(CFG.moveSlack + base * CFG.moveTolerance * 0.65, (p.budget ?? CFG.moveSlack) + base * eff * CFG.moveTolerance * dt);
     const maxD = p.budget;
     const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
-    let nx = x, nz = z, corrected = false;
+    let nx = x, nz = z, corrected = false, strike = false;
     if (d > maxD) {
       nx = p.x + dx / d * maxD; nz = p.z + dz / d * maxD;
       if (d - maxD > 0.6) corrected = true;
+      if (d - maxD > 1.5) strike = true;
     }
     nx = Math.max(1, Math.min(OVERVIEW.w - 1, nx)); nz = Math.max(1, Math.min(OVERVIEW.h - 1, nz));
     // Only block if destination is inside a wall, or a large jump (>1.5m) crosses a building
     if (mt.world.blocked(nx, nz) || (d > 1.5 && mt.world.segmentBlocked(p.x, p.z, nx, nz))) {
       nx = p.x; nz = p.z; corrected = true;
+      if (d > 1.5) strike = true;
     }
     const moved = Math.hypot(nx - p.x, nz - p.z);
     p.budget = Math.max(0, p.budget - moved);
@@ -902,11 +905,9 @@ export class Room {
     p.sprint = canSprint && speed > CFG.speed.run * 1.02;
     if (p.sprint) { p.stamina = Math.max(0, p.stamina - CFG.stamina.drain * dt); p.staminaAt = t; }
     p.x = nx; p.z = nz; p.y = Math.max(0, Math.min(2.5, y));
-    // every correction (speed/teleport clamp or wall clip) is one strike;
-    // 15 in 30 s kicks the player, so sustained cheating ends the match
     if (corrected) {
       this.send(p, { t: 'corr', x: p.x, y: p.y, z: p.z });
-      this.recordMoveViolation(p, t);
+      if (strike) this.recordMoveViolation(p, t);
     }
   }
 

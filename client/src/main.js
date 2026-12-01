@@ -842,7 +842,8 @@ async function onDrop() {
   for (let i = 0; i < 10 && G.inRoom; i++) {
     if (rc) { rc.hidden = false; rc.classList.remove('err'); }
     if (rct) rct.textContent = 'সংযোগ বিচ্ছিন্ন! আবার যুক্ত হচ্ছে…';
-    await new Promise(r => setTimeout(r, 2000));
+    await new Promise(r => setTimeout(r, i === 0 ? 250 : Math.min(2500, i * 600)));
+    if (!G.inRoom) break;
     try {
       await connect({ code: G.code, token: G.token, name: myName(), look: null });
       if (rc) rc.hidden = true;
@@ -863,7 +864,17 @@ function onMessage(m) {
       showRoom();
       break;
     case 'lobby': G.lobby = m; renderLobby(); break;
-    case 'error': $('rerr').textContent = m.msg; toast(m.msg); break;
+    case 'error':
+      if (m.kicked) {
+        G.inRoom = false; G.reconnecting = 0;
+        const rc = $('reconn'); if (rc) rc.hidden = true;
+        leaveToStart();
+        $('jerr').textContent = m.msg;
+      } else {
+        $('rerr').textContent = m.msg;
+      }
+      toast(m.msg);
+      break;
     case 'start': startMatch(m, false); break;
     case 'spectate': startMatch(m, true); break;
     case 's': onSnap(m); break;
@@ -1679,7 +1690,7 @@ function onSnap(s) {
   // Measure snapshot jitter, rate, and packet loss
   if (G._lastSnapPerf) {
     const interval = pNow - G._lastSnapPerf;
-    const j = Math.abs(interval - 50);
+    const j = Math.min(120, Math.abs(interval - 50));
     G.jitterMs = G.jitterMs == null ? j : G.jitterMs * 0.88 + j * 0.12;
     G.snapRate = G.snapRate == null ? (1000 / Math.max(1, interval)) : G.snapRate * 0.85 + (1000 / Math.max(1, interval)) * 0.15;
   }
@@ -1705,7 +1716,7 @@ function onSnap(s) {
     G._badNetSince = 0;
   }
   const off = s.st - t;
-  G.offset = G.offset == null ? off : (off > G.offset ? G.offset * 0.98 + off * 0.02 : off);
+  G.offset = G.offset == null ? off : (off > G.offset ? G.offset * 0.7 + off * 0.3 : G.offset * 0.98 + off * 0.02);
   G.snap = s; G.snapAt = t;
   // Instant next-zone reveal + banner when a new nextZone appears
   const nk = s.next ? `${Math.round(s.next.x)},${Math.round(s.next.z)},${s.next.r}` : '';
@@ -2233,7 +2244,7 @@ world.scene.onBeforeRenderObservable.add(() => {
   }
   // send my state at 20 Hz
   const now = performance.now();
-  if (G.alive && now - G.lastSend > 50) { G.lastSend = now; send({ t: 'mv', x: +ctl.x.toFixed(2), y: +ctl.y.toFixed(2), z: +ctl.z.toFixed(2), yaw: +ctl.face.toFixed(2), c: ctl.crouch ? 1 : 0, s: ctl.sprinting ? 1 : 0 }); }
+  if (G.alive && now - G.lastSend >= 48) { G.lastSend = now; send({ t: 'mv', x: +ctl.x.toFixed(2), y: +ctl.y.toFixed(2), z: +ctl.z.toFixed(2), yaw: +ctl.face.toFixed(2), c: ctl.crouch ? 1 : 0, s: ctl.sprinting ? 1 : 0 }); }
   // map streaming
   if (tick % 8 === 0) {
     const R = ctl.mode === 'spectate' && ctl.y > 60 ? 2 : 1;
@@ -2241,8 +2252,8 @@ world.scene.onBeforeRenderObservable.add(() => {
     $('loading').hidden = !pending;
     if (ctl.mode === 'spectate') world.setFog(300, 1400); else world.setFog(...world.fogBase);
   }
-  // remote players: adaptive interpolation delay (100-200 ms) + max 200 ms extrapolation
-  const interpDelay = Math.max(100, Math.min(200, Math.round(105 + (G.jitterMs || 0) * 1.5)));
+  // remote players: adaptive interpolation delay (85-180 ms) + max 200 ms extrapolation
+  const interpDelay = Math.max(85, Math.min(180, Math.round(85 + (G.jitterMs || 0) * 1.3)));
   G.interpDelay = interpDelay;
   const renderT = Date.now() + (G.offset || 0) - interpDelay;
   const myTeam = G.role === 'hunter' ? 1 : 0;

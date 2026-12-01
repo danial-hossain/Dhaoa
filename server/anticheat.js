@@ -12,13 +12,17 @@ export const ANTICHEAT = {
   // 'mv' is sent by the client at 20/s; 'ping' is rare; the rest are clicks.
   // '*' is the combined budget for every message on one socket.
   limits: {
-    mv: { rate: 30, burst: 60 },
+    mv: { rate: 45, burst: 120 },
     ping: { rate: 2, burst: 5 },
+    zone_resync: { rate: 3, burst: 6 },
     ready: { rate: 5, burst: 10 },
     look: { rate: 5, burst: 10 },
     mode: { rate: 5, burst: 10 },
     start: { rate: 5, burst: 10 },
     bots: { rate: 5, burst: 10 },
+    botdiff: { rate: 3, burst: 6 },
+    aidebug: { rate: 2, burst: 5 },
+    leave: { rate: 2, burst: 4 },
     join: { rate: 2, burst: 4 },
     // voice signalling (relayed, never stored): offers/answers are rare
     // (one per peer pair); ICE candidates are batched by the client, so
@@ -30,7 +34,7 @@ export const ANTICHEAT = {
     rchat: { rate: 4, burst: 8 },
     qchat: { rate: 3, burst: 6 },
     unknown: { rate: 5, burst: 10 },
-    '*': { rate: 80, burst: 160 },
+    '*': { rate: 120, burst: 300 },
   },
   // Strikes decay after this long; a kick needs this many strikes inside it.
   strikeWindowMs: 30000,
