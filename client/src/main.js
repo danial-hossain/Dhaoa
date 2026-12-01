@@ -615,7 +615,7 @@ function drawBig() {
 let bigOpen = false, bigOpenedAt = 0;
 function toggleBig(v) {
   bigOpen = v; $('bigmap').hidden = !v; bigOpenedAt = performance.now();
-  ctl.lookPaused = v;
+  ctl.lookPaused = v || ($('scoreboard') && !$('scoreboard').hidden);
   if (tc) tc.show(!v && !!G.match);
   if (v) drawBig();
 }
@@ -1399,7 +1399,8 @@ function renderScoreboard() {
 function toggleScoreboard(v) {
   if (!$('scoreboard')) return;
   $('scoreboard').hidden = !v;
-  if (v) { document.exitPointerLock && document.exitPointerLock(); renderScoreboard(); }
+  ctl.lookPaused = v || bigOpen;
+  if (v) renderScoreboard();
 }
 if ($('btab')) $('btab').onclick = () => toggleScoreboard($('scoreboard').hidden);
 if ($('bsbclose')) $('bsbclose').onclick = () => toggleScoreboard(false);
