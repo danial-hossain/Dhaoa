@@ -26,7 +26,7 @@ export class Controller {
     });
     addEventListener('mouseup', () => { this.dragging = false; });
     addEventListener('mousemove', e => {
-      if (!this.enabled) return;
+      if (!this.enabled || this.lookPaused) return;
       const locked = document.pointerLockElement === canvas;
       if (!locked) return;
       this.yaw += e.movementX * this.sens;

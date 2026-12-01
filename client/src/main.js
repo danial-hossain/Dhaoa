@@ -615,8 +615,9 @@ function drawBig() {
 let bigOpen = false, bigOpenedAt = 0;
 function toggleBig(v) {
   bigOpen = v; $('bigmap').hidden = !v; bigOpenedAt = performance.now();
+  ctl.lookPaused = v;
   if (tc) tc.show(!v && !!G.match);
-  if (v) { document.exitPointerLock && document.exitPointerLock(); drawBig(); }
+  if (v) drawBig();
 }
 $('bmapclose').onclick = () => toggleBig(false);
 // the map button lives in the side icon column now (not in the touch
