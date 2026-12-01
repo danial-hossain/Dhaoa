@@ -4,8 +4,23 @@ import { genProps, propRing, treeRing, DIMS, PROP } from './props.js';
 
 // ---------- geometry worker: pack fetch + chunk mesh building ----------
 let BASE='';const packs=new Map();
+async function fetchPackWithRetry(k){
+ const delays=[400,1200];
+ for(let i=0;i<=delays.length;i++){
+  try{
+   const r=await fetch(BASE+'packs/p_'+k+'.json');
+   if(r.ok)return await r.json();
+   throw new Error('HTTP '+r.status);
+  }catch(e){
+   if(i<delays.length){await new Promise(res=>setTimeout(res,delays[i]));continue;}
+   packs.delete(k);
+   postMessage({type:'packError',key:k,err:String(e?.message||e)});
+   return {};
+  }
+ }
+}
 async function getPack(px,py){const k=px+'_'+py;if(packs.has(k))return packs.get(k);
- const p=fetch(BASE+'packs/p_'+k+'.json').then(r=>r.ok?r.json():{}).catch(()=>({}));packs.set(k,p);
+ const p=fetchPackWithRetry(k);packs.set(k,p);
  if(packs.size>20){packs.delete(packs.keys().next().value);}return p;}
 function rnd(s){s=Math.imul(s^0x9e3779b9,0x85ebca6b);s^=s>>>13;s=Math.imul(s,0xc2b2ae35);s^=s>>>16;return (s>>>0)/4294967296;}
 const PAL={0:[[.91,.86,.77],[.93,.83,.56],[.86,.62,.52],[.68,.78,.84],[.72,.83,.72],[.95,.94,.9],[.76,.74,.7],[.9,.7,.73],[.85,.66,.4],[.82,.8,.74],[.94,.9,.82],[.8,.86,.9]],

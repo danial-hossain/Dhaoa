@@ -1500,9 +1500,54 @@ function startMatch(m, spectate) {
   if (!G.alive) { ctl.y = 90; ctl.pitch = 0.7; G.me.setVisible(false); }
   ctl.enabled = true;
   world.setFog(...world.fogBase);
-  $('lobby').hidden = true; $('results').hidden = true; $('hud').hidden = false;
+  $('lobby').hidden = true; $('results').hidden = true;
   $('spec').hidden = G.alive;
-  if (tc) tc.show(true);
+  // Match-start loading screen + 5s watchdog so we never show an empty scene with HUD only
+  const ml = $('matchload'), mlTitle = $('mltitle'), mlStage = $('mlstage'), mlBar = $('mlbar'), mlActs = $('mlactions');
+  let charDone = !G.alive;
+  if (G.alive && G.me?.ready) G.me.ready.then(() => { charDone = true; }).catch(() => { charDone = true; });
+  world.focus(m.you.x, m.you.z, 1);
+  if (ml) {
+    $('hud').hidden = true;
+    ml.hidden = false;
+    if (mlActs) mlActs.hidden = true;
+    if (mlTitle) mlTitle.textContent = 'ম্যাচ প্রস্তুত হচ্ছে…';
+    if (mlStage) mlStage.textContent = 'মানচিত্রের তথ্য লোড হচ্ছে…';
+    if (mlBar) mlBar.style.width = '25%';
+    const tStart = performance.now();
+    let retriedOnce = false;
+    if (G._mlTimer) clearInterval(G._mlTimer);
+    G._mlTimer = setInterval(() => {
+      if (!G.match) { clearInterval(G._mlTimer); ml.hidden = true; return; }
+      const chunkOk = world.isLoaded(m.you.x, m.you.z) || world.loaded.size > 0;
+      const pct = chunkOk ? (charDone ? 100 : 75) : (world.inflight.size > 0 ? 45 : 25);
+      if (mlBar) mlBar.style.width = pct + '%';
+      if (mlStage) mlStage.textContent = !chunkOk ? 'ভবন ও রাস্তা তৈরি হচ্ছে…' : !charDone ? 'চরিত্র লোড হচ্ছে…' : 'প্রস্তুত!';
+      if (chunkOk && charDone) {
+        clearInterval(G._mlTimer); G._mlTimer = null;
+        ml.hidden = true;
+        $('hud').hidden = false;
+        if (tc) tc.show(true);
+        updateLockHint();
+        return;
+      }
+      const elapsed = performance.now() - tStart;
+      if (elapsed > 5000 && !retriedOnce && !chunkOk) {
+        retriedOnce = true;
+        console.warn('[watchdog] scene has 0 loaded chunks after 5s — retrying assets', { packErrors: world.packErrors, inflight: world.inflight.size });
+        world.retryFailedChunks(m.you.x, m.you.z, 1);
+      }
+      if (elapsed > 10000 && !chunkOk) {
+        clearInterval(G._mlTimer); G._mlTimer = null;
+        if (mlTitle) mlTitle.textContent = 'ম্যাপ লোড হয়নি';
+        if (mlStage) mlStage.textContent = 'সার্ভার থেকে শহরের ডেটা আসতে দেরি হচ্ছে। আবার চেষ্টা করুন।';
+        if (mlActs) mlActs.hidden = false;
+      }
+    }, 100);
+  } else {
+    $('hud').hidden = false;
+    if (tc) tc.show(true);
+  }
   updateRotate();
   $('role').className = 'pill ' + (G.role === 'hunter' ? 'hunter' : G.role === 'hider' ? 'hider' : '');
   updateRoleBadge();
@@ -1786,6 +1831,9 @@ function endMatchView() {
   for (const a of G.avatars.values()) a.dispose(); G.avatars.clear();
   if (G.me) { G.me.dispose(); G.me = null; }
   zoneView.hide(); toggleBig(false);
+  if (G._mlTimer) { clearInterval(G._mlTimer); G._mlTimer = null; }
+  if ($('matchload')) $('matchload').hidden = true;
+  if ($('charloading')) $('charloading').hidden = true;
   $('hud').hidden = true; $('zonepill').hidden = true; $('leaveconfirm').hidden = true; if ($('scoreboard')) $('scoreboard').hidden = true; sound.heartbeat(0); sound.musicStop();
   releaseWakeLock();
   voice.stop(); sound.ambientStop(); // voice mesh + ambient beds close with the match
@@ -1793,6 +1841,25 @@ function endMatchView() {
   $('rotate').hidden = true;
   $('vignette').style.opacity = 0; $('outside').style.opacity = 0;
 }
+
+if ($('mlretry')) $('mlretry').onclick = () => {
+  if (!G.match) return;
+  if ($('mlactions')) $('mlactions').hidden = true;
+  if ($('mltitle')) $('mltitle').textContent = 'আবার চেষ্টা করা হচ্ছে…';
+  if ($('mlstage')) $('mlstage').textContent = 'ভবন ও রাস্তা লোড হচ্ছে…';
+  world.retryFailedChunks(ctl.x, ctl.z, 1);
+  setTimeout(() => {
+    if (G.match && world.loaded.size > 0) {
+      if ($('matchload')) $('matchload').hidden = true;
+      $('hud').hidden = false;
+    } else if (G.match && $('mlactions')) {
+      $('mlactions').hidden = false;
+    }
+  }, 4000);
+};
+if ($('mlleave')) $('mlleave').onclick = () => leaveRoom();
+world.onContextLost = () => toast('গ্রাফিক্স পুনর্গঠন হচ্ছে…');
+world.onContextRestored = () => { if (G.match) world.focus(ctl.x, ctl.z, 1); else world.focus(mirpur.x, mirpur.z, 2); };
 
 // touch controls (phones / tablets)
 if (TOUCH) tc = new TouchControls(ctl, { onMap: () => toggleBig(!bigOpen), onCatch: () => triggerHunterCatch() });

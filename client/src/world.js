@@ -193,6 +193,21 @@ export class World {
     this.worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
     this.worker.postMessage({ type: 'init', base: new URL('map/', location.href).href });
     this.worker.onmessage = e => this.#onChunk(e.data);
+    this.packErrors = 0;
+    this.onPackError = null;
+    this.onContextLost = null;
+    this.onContextRestored = null;
+    canvas.addEventListener('webglcontextlost', e => {
+      e.preventDefault();
+      console.error('[webgl] context lost');
+      this.onContextLost?.();
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      console.info('[webgl] context restored — rebuilding chunks');
+      for (const v of this.loaded.values()) { try { v.mesh.dispose(); v.tm?.dispose(); v.tm2?.dispose(); } catch {} }
+      this.loaded.clear(); this.inflight.clear(); this.pendingChunks.clear();
+      this.onContextRestored?.();
+    });
     scene.onBeforeRenderObservable.add(() => {
       this.mat.setVector3('cam', this.camera.position);
       this.mat.setVector2('fogR', this.fogR);
@@ -357,7 +372,20 @@ export class World {
 
   isLoaded(x, z) { return this.loaded.has(Math.floor(x / this.C) + '_' + Math.floor(z / this.C)); }
 
+  retryFailedChunks(x, z, R = 1) {
+    this.packErrors = 0;
+    this.inflight.clear();
+    this.pendingChunks.clear();
+    return this.focus(x, z, R);
+  }
+
   #onChunk(m) {
+    if (m.type === 'packError') {
+      this.packErrors++;
+      console.error('[world] pack load failed:', m.key, m.err);
+      this.onPackError?.(m);
+      return;
+    }
     if (m.type !== 'chunk') return;
     const key = m.cx + '_' + m.cy;
     this.inflight.delete(key);
