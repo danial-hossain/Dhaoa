@@ -85,6 +85,8 @@ export class Room {
     this.timer = setInterval(() => this.tick(), 1000 / CFG.tickHz);
     this.snapEvery = Math.round(CFG.tickHz / CFG.snapshotHz) || 1;
     this.tickN = 0;
+    this.snapSeq = 0;
+    this.lastTickMs = 0;
   }
 
   // ---------- connection management ----------
@@ -523,6 +525,7 @@ export class Room {
 
   // ---------- per-tick rules ----------
   tick() {
+    const tickStart = performance.now();
     this.tickN++;
     const t = now();
     for (const p of [...this.players.values()]) {
@@ -632,6 +635,7 @@ export class Room {
       }
     }
     if (this.checkVictory()) return;
+    this.lastTickMs = +(performance.now() - tickStart).toFixed(2);
     if (this.tickN % this.snapEvery === 0) this.sendSnapshots(zone);
   }
 
@@ -869,7 +873,7 @@ export class Room {
     const hd = list.length - hc;
     const nz = this.nextZone();
     const base = {
-      t: 's', st: now(), el: +m.elapsed.toFixed(2), pi: cur.i, pleft: +cur.left.toFixed(2), ml: +(m.def.total - m.elapsed).toFixed(2),
+      t: 's', seq: ++this.snapSeq, st: now(), tm: this.lastTickMs, el: +m.elapsed.toFixed(2), pi: cur.i, pleft: +cur.left.toFixed(2), ml: +(m.def.total - m.elapsed).toFixed(2),
       zone: { x: +zone.x.toFixed(1), z: +zone.z.toFixed(1), r: +zone.r.toFixed(1) },
       next: nz ? { x: +nz.x.toFixed(1), z: +nz.z.toFixed(1), r: nz.r, sh: !!nz.shrinking } : null,
       dps: this.zoneDps(), hc, hd, cap: m.cap,

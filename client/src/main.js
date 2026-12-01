@@ -1636,6 +1636,29 @@ function catchFeel(involved) {
 
 function onSnap(s) {
   const t = Date.now();
+  const pNow = performance.now();
+  // Measure snapshot jitter, rate, and packet loss
+  if (G._lastSnapPerf) {
+    const interval = pNow - G._lastSnapPerf;
+    const j = Math.abs(interval - 50);
+    G.jitterMs = G.jitterMs == null ? j : G.jitterMs * 0.88 + j * 0.12;
+    G.snapRate = G.snapRate == null ? (1000 / Math.max(1, interval)) : G.snapRate * 0.85 + (1000 / Math.max(1, interval)) * 0.15;
+  }
+  G._lastSnapPerf = pNow;
+  if (typeof s.seq === 'number') {
+    if (G._lastSeq != null && s.seq > G._lastSeq + 1) {
+      const lost = s.seq - G._lastSeq - 1;
+      G._lostPkts = (G._lostPkts || 0) + lost;
+    }
+    G._recvPkts = (G._recvPkts || 0) + 1;
+    G._lastSeq = s.seq;
+    const tot = G._recvPkts + (G._lostPkts || 0);
+    G.lossPct = tot > 0 ? ((G._lostPkts || 0) / tot) * 100 : 0;
+  }
+  if ((G.jitterMs > 60 || G.lossPct > 5) && pNow - (G._badNetAt || 0) > 15000) {
+    G._badNetAt = pNow;
+    toast('সংযোগ দুর্বল — নেটওয়ার্ক স্থিতিশীল নয়');
+  }
   const off = s.st - t;
   G.offset = G.offset == null ? off : (off > G.offset ? G.offset * 0.98 + off * 0.02 : off);
   G.snap = s; G.snapAt = t;
@@ -2143,14 +2166,21 @@ world.scene.onBeforeRenderObservable.add(() => {
     $('loading').hidden = !pending;
     if (ctl.mode === 'spectate') world.setFog(300, 1400); else world.setFog(...world.fogBase);
   }
-  // remote players, interpolated 120 ms behind the server clock
-  const renderT = Date.now() + (G.offset || 0) - 120;
+  // remote players: adaptive interpolation delay (100-220 ms) + max 200 ms extrapolation
+  const interpDelay = Math.max(100, Math.min(220, Math.round(110 + (G.jitterMs || 0) * 1.5)));
+  G.interpDelay = interpDelay;
+  const renderT = Date.now() + (G.offset || 0) - interpDelay;
   const myTeam = G.role === 'hunter' ? 1 : 0;
   for (const a of G.avatars.values()) {
-    const b = a.buf; if (!b.length || Date.now() - (a.lastSeen || 0) > 400) continue;
+    const b = a.buf; if (!b.length || Date.now() - (a.lastSeen || 0) > 600) continue;
     let p0 = b[0], p1 = b[b.length - 1];
     for (let i = b.length - 1; i > 0; i--) if (b[i - 1].t <= renderT) { p0 = b[i - 1]; p1 = b[i]; break; }
-    const k = p1.t > p0.t ? Math.max(0, Math.min(1.2, (renderT - p0.t) / (p1.t - p0.t))) : 1;
+    let k = 1;
+    if (p1.t > p0.t) {
+      const span = p1.t - p0.t;
+      const maxK = 1 + Math.min(200, span) / span; // max 200ms extrapolation
+      k = Math.max(0, Math.min(maxK, (renderT - p0.t) / span));
+    }
     const x = p0.x + (p1.x - p0.x) * k, z = p0.z + (p1.z - p0.z) * k, y = p0.y + (p1.y - p0.y) * k;
     let dyaw = p1.yaw - p0.yaw; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
     const rawSp = p1.t > p0.t ? Math.hypot(p1.x - p0.x, p1.z - p0.z) / ((p1.t - p0.t) / 1000) : 0;
@@ -2186,7 +2216,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     else { setTxt(zi, `ব্যাস ${Math.round(s.zone.r * 2)} মি`); setCls(zi, ''); }
     updateZonePill(s);
     setTxt($('nh'), s.hc); setTxt($('cap'), `/ ${s.cap}`); setTxt($('nd'), s.hd);
-    if ($('ping')) setTxt($('ping'), `${Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))))}ms`);
+    if ($('ping')) setTxt($('ping'), `${Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))))}ms${(G.jitterMs || 0) > 15 ? ` ±${Math.round(G.jitterMs)}` : ''}`);
     $('blind').hidden = !hunterWaiting;
     if (hunterWaiting) setTxt($('blindt'), mmss(pl));
     const me = s.me;
@@ -2268,7 +2298,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     const pingMs = Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))));
     if (dbgOpen) {
       $('dbg').hidden = false;
-      setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) FR:${world.frameCount} PING:${pingMs}ms DC:${st.draws} TRI:${st.tris} Q:${st.q} LOCK:${locked} POS:(${ctl.x.toFixed(1)},${ctl.z.toFixed(1)}) SP:${ctl.speed.toFixed(1)} VIS:${vis ? 'Y' : 'N'} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')}${_firstErr ? ' ERR:' + _firstErr : ''}`);
+      setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) FR:${world.frameCount} PING:${pingMs}ms JIT:${Math.round(G.jitterMs || 0)}ms SRV:${s?.tm ?? '-'}ms RATE:${Math.round(G.snapRate || 0)}Hz INT:${G.interpDelay || 120}ms LOSS:${(G.lossPct || 0).toFixed(1)}% Q:${st.q} LOCK:${locked} POS:(${ctl.x.toFixed(1)},${ctl.z.toFixed(1)}) SP:${ctl.speed.toFixed(1)} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')}${_firstErr ? ' ERR:' + _firstErr : ''}`);
     }
     const nowSec = Math.floor(performance.now() / 1000);
     if (nowSec !== lastDbgSec) {

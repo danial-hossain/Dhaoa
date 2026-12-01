@@ -136,7 +136,15 @@ export class PlayerAvatar {
   tremble(v) { if (this.inst) this.inst.tremble(v); }
   showTag(on) { Avatar.prototype.showTag.call(this, on); }
   pose(x, y, z, yaw, crouch, speed, dt) {
-    this.root.position.set(x, y, z);
+    const cur = this.root.position;
+    const dx = x - cur.x, dz = z - cur.z;
+    const d2 = dx * dx + dz * dz;
+    if (cur.lengthSquared() < 0.001 || d2 > 9) {
+      cur.set(x, y, z);
+    } else {
+      const a = 1 - Math.exp(-Math.max(0.01, dt) * 18);
+      cur.set(cur.x + dx * a, cur.y + (y - cur.y) * a, cur.z + dz * a);
+    }
     const TAU = Math.PI * 2;
     const dy = ((yaw - this.root.rotation.y + Math.PI) % TAU + TAU) % TAU - Math.PI;
     this.root.rotation.y += dy * Math.min(1, Math.max(0.05, dt) * 14);

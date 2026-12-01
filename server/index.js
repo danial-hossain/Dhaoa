@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import express from 'express';
 import compression from 'compression';
 import { WebSocketServer } from 'ws';
@@ -86,7 +87,9 @@ if (fs.existsSync(DIST)) {
 }
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024, perMessageDeflate: false });
+const elMonitor = monitorEventLoopDelay({ resolution: 20 });
+elMonitor.enable();
 const rooms = new Map();
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTWXYZ';
@@ -125,6 +128,7 @@ function createRoom(isPublic) {
 const sendJson = (ws, obj) => { if (ws.readyState === 1) try { ws.send(JSON.stringify(obj)); } catch {} };
 
 wss.on('connection', ws => {
+  try { ws._socket?.setNoDelay?.(true); } catch {}
   let room = null, player = null, myPid = null, myName = 'Player';
   const limiter = new RateLimiter();
   ws.missedPongs = 0;
