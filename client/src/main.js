@@ -1405,9 +1405,9 @@ function toggleScoreboard(v) {
 if ($('btab')) $('btab').onclick = () => toggleScoreboard($('scoreboard').hidden);
 if ($('bsbclose')) $('bsbclose').onclick = () => toggleScoreboard(false);
 addEventListener('keydown', e => {
-  if (e.code === 'Tab' && G.match && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) {
+  if (e.code === 'Tab' && G.match && !(e.target && e.target.tagName === 'INPUT')) {
     e.preventDefault();
-    toggleScoreboard($('scoreboard').hidden);
+    if (!e.repeat) toggleScoreboard($('scoreboard').hidden);
   } else if (e.code === 'Escape' && G.match && !$('scoreboard').hidden) {
     toggleScoreboard(false);
   }
