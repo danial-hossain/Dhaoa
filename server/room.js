@@ -494,7 +494,8 @@ export class Room {
     const { ph, left } = this.phaseAt(m.elapsed);
     if (!ph) return null;
     if (ph.key === 'shrink') return { ...m.zones[ph.to], shrinking: true };
-    if (ph.key === 'hunt' && ph.n <= 3 && left <= m.def.announce) return { ...m.zones[ph.n], inS: left };
+    if (ph.key === 'hide') return { ...m.zones[1], inS: left + (m.def.phases[1]?.dur || 0) };
+    if (ph.key === 'hunt' && ph.n <= 3) return { ...m.zones[ph.n], inS: left };
     return null;
   }
 

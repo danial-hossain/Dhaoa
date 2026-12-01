@@ -23,6 +23,15 @@ import { Room } from '../server/room.js';
   console.log(`[netcode] 200 ticks (1 human + 5 bots): avg=${avg.toFixed(2)}ms p99=${p99.toFixed(2)}ms seq=${room.snapSeq}`);
   assert.ok(p99 < 60, `Expected server tick p99 < 60ms, got ${p99.toFixed(2)}ms`);
   assert.ok(room.snapSeq > 0, 'Snapshot sequence number must increment');
+
+  // Verify nextZone is present immediately at match start (hide phase) & hunt 1..3, and null only on final hunt
+  const nzStart = room.nextZone();
+  assert.ok(nzStart && typeof nzStart.r === 'number', 'nextZone must be visible immediately when match starts (hide phase)');
+  room.match.elapsed = 20; // hunt 1 (early, before old announce window)
+  assert.ok(room.nextZone(), 'nextZone must be visible for the entire hunt 1 phase');
+  room.match.elapsed = room.match.def.total - 5; // final hunt 4
+  assert.equal(room.nextZone(), null, 'nextZone must be null only in the final zone phase');
+
   clearInterval(room.timer);
 }
 

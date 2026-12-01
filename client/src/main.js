@@ -1691,6 +1691,27 @@ function onSnap(s) {
   const off = s.st - t;
   G.offset = G.offset == null ? off : (off > G.offset ? G.offset * 0.98 + off * 0.02 : off);
   G.snap = s; G.snapAt = t;
+  // Instant next-zone reveal + banner when a new nextZone appears
+  const nk = s.next ? `${Math.round(s.next.x)},${Math.round(s.next.z)},${s.next.r}` : '';
+  if (nk && nk !== G._lastNextKey) {
+    G._lastNextKey = nk;
+    if (!s.next.sh && G.match) {
+      const zb = $('zonebanner');
+      if (zb) {
+        const dn = Math.max(0, Math.hypot(s.next.x - ctl.x, s.next.z - ctl.z) - s.next.r);
+        zb.textContent = dn > 0
+          ? `নতুন জোন চিহ্নিত! ${bn(Math.round(dn))} মি ${bnDir(s.next.x - ctl.x, s.next.z - ctl.z)}`
+          : 'নতুন জোন চিহ্নিত! (আপনি ভেতরে আছেন ✓)';
+        zb.hidden = false;
+        clearTimeout(G._zbTimer);
+        G._zbTimer = setTimeout(() => { zb.hidden = true; }, 4000);
+      }
+      drawMini();
+      if (bigOpen) drawBig();
+    }
+  } else if (!nk) {
+    G._lastNextKey = '';
+  }
   const me = s.me;
   if (G.match && me.role !== 'spectator') {
     const was = G.role;
