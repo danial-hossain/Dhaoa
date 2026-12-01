@@ -31,8 +31,14 @@ function showRuntimeBanner(showReload = false) {
   if (!showReload) setTimeout(() => { if ($('berrreload')?.hidden) b.hidden = true; }, 4000);
 }
 if ($('berrreload')) $('berrreload').onclick = () => location.reload();
-window.addEventListener('error', e => { console.error('[global error]', e.error || e.message); showRuntimeBanner(false); });
-window.addEventListener('unhandledrejection', e => { console.error('[unhandledrejection]', e.reason); showRuntimeBanner(false); });
+let _firstErr = '';
+function recordFirstErr(err) {
+  if (_firstErr) return;
+  const msg = err?.stack ? String(err.stack).split('\n').slice(0, 2).join(' | ') : String(err?.message || err || 'unknown');
+  _firstErr = msg.slice(0, 140);
+}
+window.addEventListener('error', e => { recordFirstErr(e.error || e.message); console.error('[global error]', e.error || e.message); showRuntimeBanner(false); });
+window.addEventListener('unhandledrejection', e => { recordFirstErr(e.reason); console.error('[unhandledrejection]', e.reason); showRuntimeBanner(false); });
 
 // 3s render-loop watchdog during active match
 let _loopWatchRecovered = false;
@@ -431,7 +437,10 @@ function detailEnsure(x0, z0, x1, z1) {
     const pk = Math.floor(cx / OV.pack) + '_' + Math.floor(cz / OV.pack);
     if (detailPacks.has(pk)) continue;
     detailPacks.set(pk, 'pending');
-    fetch('map/packs/p_' + pk + '.json').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+    fetch('map/packs/p_' + pk + '.json').then(r => {
+      if (!r.ok) { console.warn('[detailEnsure] pack HTTP', r.status, pk); return {}; }
+      return r.json();
+    }).catch(e => { console.warn('[detailEnsure] pack fetch failed', pk, e); return {}; })
       .then(pack => {
         const chunks = new Map();
         for (const [ck, cv] of Object.entries(pack)) {
@@ -543,6 +552,7 @@ if ($('mini')) {
 }
 
 function drawMini() {
+  try {
   const W = mc.width, H = mc.height, cx = W / 2, cy = H / 2;
   const s = G.snap;
   const tgt = s?.next || s?.zone;
@@ -585,14 +595,6 @@ function drawMini() {
       mctx.textAlign = 'center'; mctx.lineWidth = 2.5; mctx.strokeStyle = 'rgba(0,0,0,0.85)'; mctx.strokeText(nm, 0, oy);
       mctx.fillStyle = '#a7f3d0'; mctx.fillText(nm, 0, oy);
       mctx.restore();
-    }
-  }
-  if (G.snap?.zone) {
-    const ztgt = G.snap.next || G.snap.zone;
-    const zbear = ((Math.atan2(ztgt.x - ctl.x, ztgt.z - ctl.z) * 180 / Math.PI) % 360 + 360) % 360;
-    const zdiff = ((zbear - deg + 540) % 360) - 180;
-    if (Math.abs(zdiff) <= 75) {
-      html += `<span class="czone" style="left:${(w / 2 + zdiff * pxPerDeg).toFixed(1)}px" title="সেফ জোন">◎</span>`;
     }
   }
   if (G.role === 'hunter' && G.pings?.length) {
@@ -658,6 +660,13 @@ function drawMini() {
         mctx.restore();
       }
     }
+  }
+  } catch (e) {
+    recordFirstErr(e);
+    console.error('[drawMini]', e);
+    const W = mc.width, H = mc.height;
+    mctx.fillStyle = '#ebe7de'; mctx.fillRect(0, 0, W, H);
+    arrow(mctx, W / 2, H / 2, 0, 14, '#2F6BFF', true);
   }
 }
 const bc = $('bc'), bctx = bc.getContext('2d');
@@ -739,14 +748,6 @@ function drawBig() {
       bigMatePlaced.push([p[0], p[1] + oy]);
       bctx.textAlign = 'center'; bctx.lineWidth = 3; bctx.strokeStyle = 'rgba(0,0,0,0.85)'; bctx.strokeText(nm, p[0], p[1] + oy);
       bctx.fillStyle = '#a7f3d0'; bctx.fillText(nm, p[0], p[1] + oy);
-    }
-  }
-  if (G.snap?.zone) {
-    const ztgt = G.snap.next || G.snap.zone;
-    const zbear = ((Math.atan2(ztgt.x - ctl.x, ztgt.z - ctl.z) * 180 / Math.PI) % 360 + 360) % 360;
-    const zdiff = ((zbear - deg + 540) % 360) - 180;
-    if (Math.abs(zdiff) <= 75) {
-      html += `<span class="czone" style="left:${(w / 2 + zdiff * pxPerDeg).toFixed(1)}px" title="সেফ জোন">◎</span>`;
     }
   }
   if (G.role === 'hunter' && G.pings?.length) {
@@ -1551,7 +1552,7 @@ function startMatch(m, spectate) {
     if (G._mlTimer) clearInterval(G._mlTimer);
     G._mlTimer = setInterval(() => {
       if (!G.match) { clearInterval(G._mlTimer); ml.hidden = true; return; }
-      const chunkOk = world.isLoaded(m.you.x, m.you.z) || world.loaded.size > 0;
+      const chunkOk = world.isLoaded(m.you.x, m.you.z);
       const pct = chunkOk ? (charDone ? 100 : 75) : (world.inflight.size > 0 ? 45 : 25);
       if (mlBar) mlBar.style.width = pct + '%';
       if (mlStage) mlStage.textContent = !chunkOk ? 'ভবন ও রাস্তা তৈরি হচ্ছে…' : !charDone ? 'চরিত্র লোড হচ্ছে…' : 'প্রস্তুত!';
@@ -1678,7 +1679,16 @@ function onEvent(e) {
     case 'phase':
       if (e.first) break;
       if (e.key === 'hunt' && e.n === 1) { center('শিকার শুরু!', G.role === 'hunter' ? 'খুঁজে ছুঁয়ে দিন' : 'লুকিয়ে থাকুন, হার্টবিট শুনুন', 2600); sound.cue('countdown'); }
-      else if (e.key === 'shrink') { center(e.final ? 'শেষ জোন ছোট হচ্ছে' : 'জোন ছোট হচ্ছে', 'সাদা বৃত্তের ভেতরে চলে যান', 2600); sound.cue('alarm'); }
+      else if (e.key === 'shrink') {
+        const zb = $('zonebanner');
+        if (zb) {
+          zb.textContent = e.final ? 'শেষ জোন ছোট হচ্ছে — সাদা বৃত্তের ভেতরে চলে যান' : 'জোন ছোট হচ্ছে — সাদা বৃত্তের ভেতরে চলে যান';
+          zb.hidden = false;
+          clearTimeout(G._zbTimer);
+          G._zbTimer = setTimeout(() => { zb.hidden = true; }, 4000);
+        }
+        sound.cue('alarm');
+      }
       else if (e.key === 'hunt' && e.final) center('শেষ শিকার', 'সময় শেষ পর্যন্ত টিকে থাকুন', 2600);
       sound.cue('phase');
       break;
@@ -1881,7 +1891,7 @@ if ($('mlretry')) $('mlretry').onclick = () => {
   if ($('mlstage')) $('mlstage').textContent = 'ভবন ও রাস্তা লোড হচ্ছে…';
   world.retryFailedChunks(ctl.x, ctl.z, 1);
   setTimeout(() => {
-    if (G.match && world.loaded.size > 0) {
+    if (G.match && world.isLoaded(ctl.x, ctl.z)) {
       if ($('matchload')) $('matchload').hidden = true;
       $('hud').hidden = false;
     } else if (G.match && $('mlactions')) {
@@ -2258,7 +2268,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     const pingMs = Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))));
     if (dbgOpen) {
       $('dbg').hidden = false;
-      setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) FR:${world.frameCount} PING:${pingMs}ms DC:${st.draws} TRI:${st.tris} Q:${st.q} LOCK:${locked} POS:(${ctl.x.toFixed(1)},${ctl.z.toFixed(1)}) SP:${ctl.speed.toFixed(1)} VIS:${vis ? 'Y' : 'N'} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')}`);
+      setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) FR:${world.frameCount} PING:${pingMs}ms DC:${st.draws} TRI:${st.tris} Q:${st.q} LOCK:${locked} POS:(${ctl.x.toFixed(1)},${ctl.z.toFixed(1)}) SP:${ctl.speed.toFixed(1)} VIS:${vis ? 'Y' : 'N'} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')}${_firstErr ? ' ERR:' + _firstErr : ''}`);
     }
     const nowSec = Math.floor(performance.now() / 1000);
     if (nowSec !== lastDbgSec) {
