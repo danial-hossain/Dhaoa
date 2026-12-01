@@ -1152,11 +1152,25 @@ if ($('bshare')) $('bshare').onclick = async () => {
   if (navigator.share) { try { await navigator.share({ title: 'ধাওয়া', text: `রুম ${G.code}-এ খেলতে আসো!`, url: link }); return; } catch {} }
   try { await navigator.clipboard.writeText(link); toast('রুমের লিংক কপি হয়েছে ✓'); } catch { toast(link); }
 };
-// How-to-play modal (? button)
+// How-to-play modal (? button) & Privacy modal
 if ($('bhowbtn')) $('bhowbtn').onclick = () => { if ($('howmodal')) $('howmodal').hidden = false; };
 if ($('bhowclose')) $('bhowclose').onclick = () => { if ($('howmodal')) $('howmodal').hidden = true; };
 if ($('howmodal')) $('howmodal').addEventListener('click', e => { if (e.target === $('howmodal')) $('howmodal').hidden = true; });
-addEventListener('keydown', e => { if (e.key === 'Escape' && $('howmodal') && !$('howmodal').hidden) $('howmodal').hidden = true; });
+if ($('bprivacy')) $('bprivacy').onclick = () => { if ($('privacymodal')) $('privacymodal').hidden = false; };
+if ($('bprivclose')) $('bprivclose').onclick = () => { if ($('privacymodal')) $('privacymodal').hidden = true; };
+if ($('privacymodal')) $('privacymodal').addEventListener('click', e => { if (e.target === $('privacymodal')) $('privacymodal').hidden = true; });
+if ($('bdelaccount')) $('bdelaccount').onclick = async () => {
+  if (!confirm('আপনার অ্যাকাউন্ট, বন্ধু তালিকা এবং মেসেজ স্থায়ীভাবে মুছে ফেলতে চান?')) return;
+  try {
+    await fetch('/api/me', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid: myPid }) });
+    localStorage.clear();
+    location.reload();
+  } catch { toast('অ্যাকাউন্ট মুছতে সমস্যা হয়েছে'); }
+};
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('howmodal') && !$('howmodal').hidden) $('howmodal').hidden = true;
+  if (e.key === 'Escape' && $('privacymodal') && !$('privacymodal').hidden) $('privacymodal').hidden = true;
+});
 
 // Room Lobby segmented tabs (খেলোয়াড় | সেটিংস | চ্যাট)
 const RTABS = ['players', 'settings', 'chat'];

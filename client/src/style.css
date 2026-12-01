@@ -376,7 +376,8 @@ body.locked #c { cursor: none; }
 #catchflash { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(255,255,255,.9) 0%, rgba(255,80,60,.45) 55%, rgba(255,60,40,.25) 100%); }
 #outside { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 40%, rgba(30, 90, 255, .55) 100%); transition: opacity .4s; }
 #center { position: fixed; bottom: clamp(96px, 18vh, 180px); left: 50%; transform: translateX(-50%); text-align: center; font-size: 32px; font-weight: 800; text-shadow: 0 3px 16px rgba(0,0,0,.75); max-width: 90vw; line-height: 1.2; z-index: 20; pointer-events: none; }
-.osm-credit { position: fixed; right: 16px; bottom: 10px; font-size: 12px; color: rgba(255,255,255,.72); text-shadow: 0 1px 4px rgba(0,0,0,.7); pointer-events: none; z-index: 5; }
+.osm-credit { position: fixed; right: 16px; bottom: 10px; font-size: 12px; color: rgba(255,255,255,.72); text-shadow: 0 1px 4px rgba(0,0,0,.7); pointer-events: auto; z-index: 12; }
+.credit-link { background: none; border: 0; padding: 0; color: #dce6f5; font-size: 12px; text-decoration: underline; cursor: pointer; min-height: auto; }
 #center small { display: block; font-size: 18px; font-weight: 600; margin-top: 4px; }
 #blind { position: fixed; inset: 0; background: radial-gradient(ellipse at center, #1a0606, #050608 70%); display: grid; place-items: center; text-align: center; pointer-events: none; z-index: 15; }
 #blind b { font-size: 46px; color: var(--red2); font-weight: 800; } #blind p { color: var(--dim); margin: 4px 0; } #blind strong { font-size: 76px; font-weight: 800; font-variant-numeric: tabular-nums; }

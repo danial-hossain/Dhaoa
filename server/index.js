@@ -63,6 +63,12 @@ app.post('/api/auth/google', express.json({ limit: '16kb' }), async (req, res) =
     res.status(500).json({ ok: false, error: 'Google auth verification failed' });
   }
 });
+app.delete('/api/me', express.json({ limit: '4kb' }), (req, res) => {
+  const pid = String(req.body?.pid || req.query?.pid || '').trim();
+  if (!pid) return res.status(400).json({ ok: false, error: 'Missing pid' });
+  const ok = friendStore.deleteUser(pid);
+  res.json({ ok });
+});
 app.use(compression({ filter: (req, res) => !/\.(glb|vrm|bin)$/i.test(req.path) && compression.filter(req, res) }));
 app.get('/favicon.ico', (_req, res) => res.redirect(301, '/icons/icon.svg'));
 if (fs.existsSync(DIST)) {

@@ -262,6 +262,24 @@ export class FriendStore {
     return u;
   }
 
+  deleteUser(pid) {
+    const id = this.resolveId(pid);
+    if (!id) return false;
+    this.users.delete(id);
+    for (const [k, f] of [...this.friendships.entries()]) {
+      if (f.userA === id || f.userB === id) this.friendships.delete(k);
+    }
+    for (const [oldId, newId] of [...this.aliases.entries()]) {
+      if (oldId === id || newId === id) this.aliases.delete(oldId);
+    }
+    this._save();
+    if (this.db) {
+      this.db.query('DELETE FROM users WHERE id = $1', [id]).catch(() => {});
+      this.db.query('DELETE FROM messages WHERE from_id = $1 OR to_id = $1', [id]).catch(() => {});
+    }
+    return true;
+  }
+
   attachSocket(pid, ws, displayName) {
     const id = this.resolveId(pid);
     if (!id) return null;
