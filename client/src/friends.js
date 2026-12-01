@@ -412,10 +412,12 @@ export class FriendsUI {
     const fcTxt = this._loaded ? bn(fc) : '…';
     const badge = this.$('bfriends');
     if (badge) {
-      badge.innerHTML = `👥 বন্ধু (${fcTxt})${(rc + uc) > 0 ? '<span class="fdot-badge" aria-label="নতুন বার্তা বা অনুরোধ"></span>' : ''}`;
+      badge.innerHTML = `<svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>বন্ধু (${fcTxt})</span>${(rc + uc) > 0 ? '<span class="fdot-badge" aria-label="নতুন বার্তা বা অনুরোধ"></span>' : ''}`;
     }
     if (this.$('ftab-friends')) this.$('ftab-friends').textContent = `বন্ধু (${fcTxt})`;
-    if (this.$('ftab-requests')) this.$('ftab-requests').textContent = `অনুরোধ (${bn(rc)})`;
+    if (this.$('ftab-requests')) {
+      this.$('ftab-requests').innerHTML = `অনুরোধ (${bn(rc)})${rc > 0 ? '<span class="ftab-dot" aria-label="নতুন অনুরোধ"></span>' : ''}`;
+    }
     for (const t of ['friends', 'requests', 'add']) {
       this.$(`ftab-${t}`)?.classList.toggle('active', this.tab === t);
       this.$(`ftab-${t}`)?.setAttribute('aria-selected', String(this.tab === t));
@@ -470,7 +472,13 @@ export class FriendsUI {
       body.innerHTML = `<ul class="flist">${list.map(f => {
         const dotCls = f.state === 'playing' ? 'play' : (f.state === 'online' || f.state === 'lobby') ? 'on' : 'off';
         const srvNow = Date.now() + this.serverOffsetMs;
-        const stTxt = f.state === 'playing' ? 'ম্যাচে খেলছে' : f.state === 'lobby' ? 'লবিতে' : f.state === 'online' ? 'অনলাইন' : `অফলাইন · শেষ দেখা: ${relTimeBn(f.lastSeen, srvNow)}`;
+        const stHtml = f.state === 'playing'
+          ? 'ম্যাচে খেলছে'
+          : f.state === 'lobby'
+            ? 'লবিতে'
+            : f.state === 'online'
+              ? '<span class="fstatus-on"><i class="sdot-inline"></i> অনলাইন</span>'
+              : `শেষ দেখা: ${esc(relTimeBn(f.lastSeen, srvNow))}`;
         let actionBtn = '';
         const sent = (this.invitedUntil.get(f.id) || 0) > Date.now();
         if (f.joinable && f.roomCode && f.roomCode !== myRoom) {
@@ -490,7 +498,7 @@ export class FriendsUI {
         const msgBtn = `<button class="ghost fact" type="button" data-fmsg="${esc(f.id)}">মেসেজ${uCount ? ` (${bn(uCount)})` : ''}</button>`;
         return `<li class="frow">
           <div class="fav" aria-hidden="true">${esc((f.name || '?')[0].toUpperCase())}<i class="sdot ${dotCls}"></i></div>
-          <div class="fmeta"><b class="fname">${esc(f.name)}</b><span class="fsub">${esc(f.id)} · ${esc(stTxt)}</span></div>
+          <div class="fmeta"><b class="fname">${esc(f.name)}</b><span class="fsub">${esc(f.id)} · ${stHtml}</span></div>
           <div class="factions">
             ${msgBtn}
             ${actionBtn}

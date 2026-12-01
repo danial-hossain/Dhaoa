@@ -857,6 +857,8 @@ const urlRoom = new URLSearchParams(location.search).get('room') || store.get('d
 if (urlRoom) {
   const rc = extractRoomCode(urlRoom);
   if (rc) { $('code').value = rc; store.set('dhaoa.pendingRoom', rc, sessionStorage); }
+} else {
+  $('code').value = '';
 }
 const syncJoinBtn = () => {
   const c = extractRoomCode($('code').value);
@@ -1033,15 +1035,17 @@ async function joinRoom(rawCode) {
     return;
   }
   if (!$('name').value.trim()) {
-    const fallbackName = googleUser?.name || store.get('dhaoa.name') || 'Player';
-    $('name').value = fallbackName;
+    const gFirst = googleUser?.name ? String(googleUser.name).trim().split(/\s+/)[0] : '';
+    const fallbackName = gFirst || store.get('dhaoa.name') || 'খেলোয়াড়';
+    $('name').value = fallbackName.slice(0, 16);
   }
   if ($('code')) { $('code').value = code; syncJoinBtn(); }
   await doJoin({ code });
 }
 
 async function doJoin(join) {
-  if (!$('name').value.trim()) { $('jerr').textContent = 'নাম দিন'; $('name').focus(); return; }
+  const nm = $('name').value.trim();
+  if (nm.length < 2) { $('jerr').textContent = nm ? 'নাম কমপক্ষে ২ অক্ষরের হতে হবে' : 'নাম দিন (২-১৬ অক্ষর)'; $('name').focus(); return; }
   sound.unlock();
   ensureMusic();
   goFullscreen();
@@ -1071,6 +1075,8 @@ async function doJoin(join) {
   if (lastErr) {
     $('jerr').classList.remove('warn');
     $('jerr').textContent = 'সার্ভারের সাথে সংযোগ হয়নি। সার্ভার হয়তো ঘুমিয়ে আছে — একটু পরে আবার চেষ্টা করুন।';
+  } else if ($('code')) {
+    $('code').value = '';
   }
   for (const b of ['bquick', 'bcreate']) $(b).disabled = false;
   syncJoinBtn();
@@ -1179,7 +1185,12 @@ async function verifyGoogleToken(credential) {
     store.set('dhaoa.google', JSON.stringify(d));
     myPid = d.pid;
     const curName = $('name').value.trim();
-    if ((!curName || curName === 'Player') && d.name) { $('name').value = d.name; store.set('dhaoa.name', d.name); }
+    const firstName = String(d.name || '').trim().split(/\s+/)[0] || 'খেলোয়াড়';
+    if ((!curName || curName === 'Player' || curName === 'খেলোয়াড়') && firstName) {
+      const nm = firstName.slice(0, 16);
+      $('name').value = nm;
+      store.set('dhaoa.name', nm);
+    }
     syncPidUI();
     friendsUI.ident(G.ws && G.ws.readyState === 1 ? G.ws : friendsUI.ws);
     toast(`স্বাগতম, ${d.name} (${d.pid})`);
@@ -1204,6 +1215,7 @@ async function initGoogleAuth() {
 }
 initGoogleAuth();
 if ($('bgsignout')) $('bgsignout').onclick = () => {
+  if (!confirm('আপনি কি সাইন আউট করতে চান?')) return;
   googleUser = null;
   store.del('dhaoa.google');
   myPid = normalizePid(store.get('dhaoa.pid')) || genPid();

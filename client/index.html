@@ -45,16 +45,17 @@
       <p class="tag">একজন শিকারি দিয়ে শুরু। যাকে ছোঁবে, সে-ও শিকারি। জোন ছোট হয়, বুক ধুকধুক করে।</p>
       <div id="onlinebadge" class="online-badge is-loading"><span class="dot"></span><span id="onlinecount">…</span></div>
       <div class="idbar">
-        <button id="bpidcopy" class="ghost idpill" type="button" aria-label="আপনার আইডি কপি করুন">আমার আইডি: <b id="mypid"></b> ⧉</button>
-        <button id="bfriends" class="ghost idpill" type="button">👥 বন্ধু (০)</button>
+        <button id="bpidcopy" class="ghost idpill" type="button" aria-label="আপনার আইডি কপি করুন"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>আমার আইডি: <b id="mypid"></b></span></button>
+        <button id="bfriends" class="ghost idpill" type="button"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>বন্ধু (…)</span></button>
         <span id="gbtn" class="gbtn"><button id="bgsignin" class="ghost idpill" type="button">G Google সাইন ইন</button></span>
-        <button id="bgsignout" class="ghost idpill" type="button" hidden>সাইন আউট</button>
+        <button id="bgsignout" class="ghost idpill danger-ghost" type="button" hidden><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>সাইন আউট</span></button>
       </div>
     </header>
 
     <div id="join" class="panel-g">
       <label for="name">আপনার নাম</label>
-      <input id="name" maxlength="16" autocomplete="nickname" placeholder="আপনার নাম লিখুন">
+      <input id="name" maxlength="16" autocomplete="nickname" placeholder="আপনার নাম লিখুন (২-১৬ অক্ষর)">
+      <small id="namehint" class="name-hint">২-১৬ অক্ষর · চাইলে পরিবর্তন করতে পারেন</small>
       <div class="mechar" hidden><div><span class="lbl">আপনার চরিত্র</span><b id="lookdesc"></b></div><button id="bcreator" class="ghost sm" type="button">চরিত্র সাজান</button></div>
       <button id="bquick" class="cta" type="button"><span>দ্রুত খেলুন</span><small>অনলাইন খেলোয়াড় + বট · ১৫ সেকেন্ডে শুরু</small></button>
       <div class="or"><span>অথবা বন্ধুদের সাথে</span></div>
