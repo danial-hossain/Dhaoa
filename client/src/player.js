@@ -237,11 +237,11 @@ export class Controller {
     const sideX = rx * 0.42 * this.camSideSign, sideZ = rz * 0.42 * this.camSideSign;
 
     let targetDist = baseDist, hitAt = null;
-    for (let t = 0.25; t <= baseDist; t += 0.15) {
+    for (let t = 0.35; t <= baseDist; t += 0.15) {
       const s = Math.min(1, t / 3);
       if (this.#camBlocked(tx + bx * t + sideX * s, tz + bz * t + sideZ * s)) {
         hitAt = t;
-        targetDist = Math.max(0.25, t - 0.30);
+        targetDist = Math.max(0.35, t - 0.30);
         break;
       }
     }
@@ -252,8 +252,13 @@ export class Controller {
     const s = Math.min(1, d / 3);
     let px = tx + bx * d + sideX * s, pz = tz + bz * d + sideZ * s;
     if (this.#camBlocked(px, pz)) { px = tx + bx * d; pz = tz + bz * d; }
-    if (this.#camBlocked(px, pz)) { px = tx; pz = tz; }
-    const py = Math.max(0.35, ty + sp * d + 0.08);
+    if (this.#camBlocked(px, pz)) {
+      // Try stepping sideways into the open alley/street before collapsing onto head pivot
+      if (!this.#camBlocked(tx + sideX, tz + sideZ)) { px = tx + sideX; pz = tz + sideZ; }
+      else if (!this.#camBlocked(tx - sideX, tz - sideZ)) { px = tx - sideX; pz = tz - sideZ; }
+      else { px = tx; pz = tz; }
+    }
+    const py = Math.max(0.35, ty + sp * d + (d < 0.6 ? 0.25 : 0.08));
     this.camActualDist = Math.hypot(px - tx, py - ty, pz - tz);
     this.camDbg = { tx, ty, tz, px, py, pz, hitAt, d: +d.toFixed(2), side: +(this.camSideSign.toFixed(2)) };
 

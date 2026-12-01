@@ -2245,7 +2245,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     }
   } else G.stepAcc = 0;
   if (G.me) {
-    const camClose = (ctl.camActualDist ?? 3) < 0.8;
+    const camClose = (ctl.camActualDist ?? 3) < 0.45;
     G.me.setVisible(G.alive && !camClose);
     if (G.alive) G.me.pose(ctl.x, ctl.y, ctl.z, ctl.face, ctl.crouch, ctl.speed, dt, true);
   }
