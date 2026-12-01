@@ -50,8 +50,13 @@ export const PERSONALITIES = [
   { name: 'camper',     style: 0.1,  sprintMin: 40, hideMult: 1.8, errMult: 0.8 },
 ];
 
-export function resolveDifficulty(mode = 'hard', adaptiveWinRate = 0.5) {
-  return DIFFICULTIES.hard;
+export function resolveDifficulty(mode = 'medium', adaptiveWinRate = 0.5) {
+  if (mode === 'adaptive') {
+    if (adaptiveWinRate > 0.65) return DIFFICULTIES.hard;
+    if (adaptiveWinRate < 0.35) return DIFFICULTIES.easy;
+    return DIFFICULTIES.medium;
+  }
+  return DIFFICULTIES[mode] || DIFFICULTIES.medium;
 }
 
 const rnd = Math.random;
@@ -60,7 +65,7 @@ const D = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 export class BotBrain {
   constructor(p, room, opts = {}) {
     this.p = p; this.room = room;
-    this.diffName = 'hard';
+    this.diffName = opts.diff || 'medium';
     this.cfg = resolveDifficulty(this.diffName, opts.adaptiveRate ?? 0.5);
     this.personality = PERSONALITIES[Math.floor(rnd() * PERSONALITIES.length)];
     this.style = this.personality.style;
