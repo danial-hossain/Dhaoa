@@ -26,8 +26,9 @@ export const ANTICHEAT = {
     'v-offer': { rate: 2, burst: 8 },
     'v-answer': { rate: 2, burst: 8 },
     'v-ice': { rate: 8, burst: 30 },
+    'v-pcm': { rate: 16, burst: 32 },
     unknown: { rate: 5, burst: 10 },
-    '*': { rate: 60, burst: 120 },
+    '*': { rate: 80, burst: 160 },
   },
   // Strikes decay after this long; a kick needs this many strikes inside it.
   strikeWindowMs: 30000,

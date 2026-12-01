@@ -20,7 +20,14 @@ const app = express();
 app.get('/health', (_req, res) => res.json({ ok: true, uptime: Math.round(process.uptime()) }));
 app.get('/healthz', (_req, res) => res.json({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.activeCount(), 0) }));
 app.get('/api/rooms', (_req, res) => res.json([...rooms.values()].filter(r => r.isPublic).map(r => ({ code: r.code, players: r.activeCount(), state: r.state, mode: r.mode }))));
-app.get('/api/auth/config', (_req, res) => res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || '' }));
+app.get('/api/auth/config', (_req, res) => res.json({
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  iceServers: process.env.TURN_URLS ? [{
+    urls: process.env.TURN_URLS.split(',').map(s => s.trim()).filter(Boolean),
+    username: process.env.TURN_USER || '',
+    credential: process.env.TURN_CRED || '',
+  }] : [],
+}));
 app.post('/api/auth/google', express.json({ limit: '16kb' }), async (req, res) => {
   const token = String(req.body?.credential || '').trim();
   if (!token) return res.status(400).json({ ok: false, error: 'Missing credential' });

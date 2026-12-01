@@ -704,7 +704,7 @@ function onMessage(m) {
       if (m.kind === 'friend-req') toast(m.online ? `${m.toName || m.toPid}-কে অনুরোধ পাঠানো হয়েছে` : `${m.toPid} অনলাইনে নেই — তালিকায় সেভ করা হয়েছে`);
       else if (m.kind === 'friend-inv') toast(m.online ? `${m.toName || m.toPid}-কে আমন্ত্রণ পাঠানো হয়েছে` : `${m.toPid} এখন অনলাইনে নেই`);
       break;
-    case 'v-offer': case 'v-answer': case 'v-ice': voice.handleSignal(m); break;
+    case 'v-offer': case 'v-answer': case 'v-ice': case 'v-pcm': voice.handleSignal(m); break;
   }
 }
 
@@ -1015,8 +1015,9 @@ async function initGoogleAuth() {
   try {
     const r = await fetch('/api/auth/config');
     if (!r.ok) return;
-    const { googleClientId } = await r.json();
+    const { googleClientId, iceServers } = await r.json();
     gClientId = googleClientId || '';
+    if (Array.isArray(iceServers) && iceServers.length) voice.setExtraIce(iceServers);
   } catch {}
 }
 initGoogleAuth();

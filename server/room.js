@@ -241,7 +241,7 @@ export class Room {
       case 'mv':
         this.onMove(p, m);
         break;
-      case 'v-offer': case 'v-answer': case 'v-ice':
+      case 'v-offer': case 'v-answer': case 'v-ice': case 'v-pcm':
         this.relayVoice(p, m);
         break;
       case 'ping': {
@@ -291,6 +291,12 @@ export class Room {
     const q = this.players.get(to);
     if (!q || q.removed || q.isBot || !q.connected) return;
     if (this.state === 'playing' && (!q.inMatch || !q.alive || p.role !== q.role)) return;
+    if (m.t === 'v-pcm') {
+      if (typeof m.d === 'string' && m.d.length <= 8192) {
+        this.send(q, { t: 'v-pcm', from: p.id, d: m.d, sr: Number(m.sr) || 8000 });
+      }
+      return;
+    }
     const payload = validateVoiceSignal(m);
     if (!payload) return;
     this.send(q, { t: m.t, from: p.id, ...payload });
