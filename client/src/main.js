@@ -1151,11 +1151,60 @@ if ($('bshare')) $('bshare').onclick = async () => {
   if (navigator.share) { try { await navigator.share({ title: 'ধাওয়া', text: `রুম ${G.code}-এ খেলতে আসো!`, url: link }); return; } catch {} }
   try { await navigator.clipboard.writeText(link); toast('রুমের লিংক কপি হয়েছে ✓'); } catch { toast(link); }
 };
-const howEl = document.querySelector('.how');
-if (howEl) howEl.addEventListener('toggle', () => {
-  const s = howEl.querySelector('summary');
-  if (s) s.setAttribute('aria-expanded', String(howEl.open));
-});
+// How-to-play modal (? button)
+if ($('bhowbtn')) $('bhowbtn').onclick = () => { if ($('howmodal')) $('howmodal').hidden = false; };
+if ($('bhowclose')) $('bhowclose').onclick = () => { if ($('howmodal')) $('howmodal').hidden = true; };
+if ($('howmodal')) $('howmodal').addEventListener('click', e => { if (e.target === $('howmodal')) $('howmodal').hidden = true; });
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('howmodal') && !$('howmodal').hidden) $('howmodal').hidden = true; });
+
+// Room Lobby segmented tabs (খেলোয়াড় | সেটিংস | চ্যাট)
+const RTABS = ['players', 'settings', 'chat'];
+let activeRoomTab = 'players';
+function setRoomTab(tab) {
+  if (!RTABS.includes(tab)) return;
+  activeRoomTab = tab;
+  for (const t of RTABS) {
+    const btn = $(`rtab-${t}`), pnl = $(`rp-${t}`);
+    const on = t === tab;
+    if (btn) { btn.classList.toggle('active', on); btn.setAttribute('aria-selected', String(on)); }
+    if (pnl) pnl.hidden = !on;
+  }
+  if (tab === 'chat' && $('rchat-badge')) $('rchat-badge').hidden = true;
+}
+for (const t of RTABS) {
+  $(`rtab-${t}`)?.addEventListener('click', () => setRoomTab(t));
+  $(`rtab-${t}`)?.addEventListener('keydown', e => {
+    const i = RTABS.indexOf(t);
+    if (e.key === 'ArrowRight') { const nxt = RTABS[(i + 1) % RTABS.length]; setRoomTab(nxt); $(`rtab-${nxt}`)?.focus(); }
+    else if (e.key === 'ArrowLeft') { const prv = RTABS[(i - 1 + RTABS.length) % RTABS.length]; setRoomTab(prv); $(`rtab-${prv}`)?.focus(); }
+  });
+}
+document.querySelectorAll('[data-rquick]').forEach(b => b.addEventListener('click', () => {
+  if (!G.inRoom) return;
+  const txt = b.getAttribute('data-rquick');
+  if (txt) send({ t: 'rchat:send', body: txt });
+}));
+
+// Auto-fit safety net + visualViewport keyboard height
+function checkLobbyFit() {
+  const lob = $('lobby'); if (!lob || lob.hidden) return;
+  lob.removeAttribute('data-compact');
+  const over = lob.scrollHeight > window.innerHeight + 2 || ($('join') && !$('join').hidden && $('join').scrollHeight > $('join').clientHeight + 2);
+  if (over) {
+    lob.setAttribute('data-compact', '1');
+    if (lob.scrollHeight > window.innerHeight + 2 && location.hostname === 'localhost') {
+      console.warn('[lobby] overflow detected even in compact mode', lob.scrollHeight, window.innerHeight);
+    }
+  }
+}
+window.addEventListener('resize', checkLobbyFit);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => {
+    const lob = $('lobby');
+    if (lob) lob.style.height = `${window.visualViewport.height}px`;
+    checkLobbyFit();
+  });
+}
 $('rcode').onclick = async () => {
   if (!G.code) return;
   try { await navigator.clipboard.writeText(G.code); toast('রুম কোড কপি হয়েছে ✓'); } catch { toast(G.code); }
@@ -1295,7 +1344,7 @@ $('bback').onclick = () => {
   else { leaveToStart(); }
 };
 $('bleave2').onclick = () => { $('results').hidden = true; leaveRoom(); };
-$('bleave').onclick = () => leaveRoom();
+$('bleave').onclick = () => { if (confirm('আপনি কি রুম ছেড়ে যেতে চান?')) leaveRoom(); };
 
 // ---- characters are random now: there is no picker any more. The server
 // assigns one of the 21 roster characters at the start of every match, so
@@ -1307,7 +1356,13 @@ async function initChars() {
 initChars();
 const charName = id => { const c = CHARS.find(x => x.id === id); return c ? `${c.bn} (${c.name})` : id; };
 
-function showRoom() { $('join').hidden = true; $('room').hidden = false; $('rcode').textContent = G.code; }
+function showRoom() {
+  $('join').hidden = true; $('room').hidden = false;
+  $('lobby')?.classList.add('in-room');
+  $('rcode').textContent = G.code;
+  setRoomTab('players');
+  checkLobbyFit();
+}
 const MODE_BN = { quick: 'দ্রুত ম্যাচ', classic: 'ক্লাসিক ম্যাচ', extended: 'বড় ম্যাচ' };
 function renderLobby() {
   const L = G.lobby; if (!L) return;
@@ -1317,19 +1372,33 @@ function renderLobby() {
   sel.value = L.mode;
   const host = L.host === G.id;
   sel.disabled = !host || L.state !== 'lobby';
-  // TODO: add host-only "বের করুন" (kick) button on other players' rows once server supports a host-kick socket message
-  const rows = L.players.map(p => `<li><span>${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''} ${friendBtnHtml(p.pid, p.name)}</span><span>${p.id === L.host ? '<span class="tag host">হোস্ট</span> ' : ''}${!p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">প্রস্তুত</span>' : '<span class="tag">অপেক্ষা</span>'}</span></li>`);
-  const maxSlots = Math.min(L.maxPlayers || 24, Math.max(L.players.length + 2, 6));
-  for (let i = L.players.length; i < maxSlots; i++) rows.push('<li class="empty"><span>অপেক্ষায়...</span><span class="tag">খালি</span></li>');
+  if ($('botdiff')) $('botdiff').disabled = !host || L.state !== 'lobby';
+  if ($('set-lock')) $('set-lock').hidden = host;
+  if ($('set-area') && L.area) $('set-area').textContent = L.area;
+  const maxP = L.maxPlayers || 24;
+  const rows = L.players.map(p => {
+    const init = esc((p.name || '?')[0].toUpperCase());
+    const dotCls = p.connected ? '' : 'off';
+    const roleTag = p.id === L.host ? '<span class="tag host">হোস্ট</span>' : '';
+    const stTag = !p.connected ? '<span class="tag">অফলাইন</span>' : p.inMatch ? '<span class="tag">খেলছে</span>' : p.ready ? '<span class="tag ok">প্রস্তুত</span>' : '<span class="tag">অপেক্ষা</span>';
+    return `<li class="pcard${p.id === G.id ? ' me' : ''}">` +
+      `<div class="pcard-av" aria-hidden="true">${init}<i class="${dotCls}"></i></div>` +
+      `<div class="pcard-info"><b class="pcard-name">${esc(p.name)}${p.id === G.id ? ' (আপনি)' : ''}</b><div class="pcard-tags">${roleTag}${stTag}${friendBtnHtml(p.pid, p.name)}</div></div>` +
+      `</li>`;
+  });
+  const freeSlots = Math.max(0, maxP - L.players.length);
+  if (freeSlots > 0) rows.push(`<li class="pcard-empty">+${bn(freeSlots)} খালি স্লট</li>`);
   $('plist').innerHTML = rows.join('');
   const n = L.players.filter(p => p.connected).length;
+  if ($('rtab-players')) $('rtab-players').textContent = `খেলোয়াড় (${bn(n)}/${bn(maxP)})`;
   const total = L.public ? Math.max(n, L.publicFill || 6) : n + (L.bots || 0);
-  $('pcount').textContent = `খেলোয়াড়: ${bn(n)}/${bn(L.maxPlayers || 24)}${!L.public && L.bots ? ` (+${bn(L.bots)} বট)` : ''}`;
+  $('pcount').textContent = `খেলোয়াড়: ${bn(n)}/${bn(maxP)}${!L.public && L.bots ? ` (+${bn(L.bots)} বট)` : ''}`;
   $('hcount').textContent = `শিকারি: ${bn(Math.max(1, Math.floor(total * 0.5)))} জন`;
   const humans = L.players.filter(p => p.connected).length;
   $('privopts').hidden = L.public;
   $('pubinfo').hidden = !L.public;
   $('nbots').value = String(L.bots || 0); $('nbots').disabled = !host || L.state !== 'lobby';
+  checkLobbyFit();
   const me = L.players.find(p => p.id === G.id);
   const allReady = L.players.filter(p => p.connected).every(p => p.ready);
   if (L.public) {
@@ -1367,7 +1436,7 @@ function leaveToStart() {
   store.del('dhaoa.session', sessionStorage);
   G.inRoom = false; try { G.ws && G.ws.close(); } catch { }
   voice.stop();
-  endMatchView(); $('room').hidden = true; $('join').hidden = false; $('lobby').hidden = false;
+  endMatchView(); $('room').hidden = true; $('join').hidden = false; $('lobby').hidden = false; $('lobby').classList.remove('in-room'); checkLobbyFit();
 }
 
 // Leave the room entirely (the server drops us from the roster at once)
