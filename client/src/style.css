@@ -94,6 +94,7 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 .roomhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .roomhead .lbl { margin: 0; }
 .roomhead b { display: block; font-size: 34px; letter-spacing: .14em; line-height: 1.1; color: var(--gold); font-weight: 800; font-family: var(--mono); cursor: pointer; }
+.roomvoice { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; font-size: 13px; }
 .copy-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 12px; white-space: nowrap; }
 .plist-scroll { list-style: none; padding: 0 8px 0 0; margin: 0 0 12px; display: grid; gap: 6px; max-height: clamp(160px, 28vh, 280px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; }
 .plist-scroll li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; background: var(--glass2); border-radius: 10px; font-size: 14px; line-height: 1.5; }

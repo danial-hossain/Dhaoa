@@ -284,11 +284,13 @@ export class Room {
   // and bots never get signalling), the payload is size-checked, and `from`
   // is always overwritten with the sender's real id.
   relayVoice(p, m) {
-    if (this.state !== 'playing' || !p.inMatch || !p.alive) return;
+    if (p.removed || p.isBot || !p.connected) return;
+    if (this.state !== 'lobby' && (this.state !== 'playing' || !p.inMatch || !p.alive)) return;
     const to = Number(m.to);
     if (!Number.isInteger(to) || to === p.id) return;
     const q = this.players.get(to);
-    if (!q || q.isBot || !q.inMatch || !q.alive || !q.connected || p.role !== q.role) return;
+    if (!q || q.removed || q.isBot || !q.connected) return;
+    if (this.state === 'playing' && (!q.inMatch || !q.alive || p.role !== q.role)) return;
     const payload = validateVoiceSignal(m);
     if (!payload) return;
     this.send(q, { t: m.t, from: p.id, ...payload });

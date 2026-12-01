@@ -180,6 +180,11 @@ function updateMicUI() {
   b.classList.toggle('on', live && !speaking);
   b.classList.toggle('speaking', !!speaking);
   b.setAttribute('aria-label', live ? (speaking ? 'মাইক চালু — কথা বলছেন' : 'মাইক চালু') : 'মাইক বন্ধ');
+  const rb = $('broommic');
+  if (rb) {
+    rb.textContent = live ? (speaking ? '🎙 কথা বলছেন…' : '🎙 মাইক: চালু') : '🎙 মাইক: বন্ধ';
+    rb.classList.toggle('ready', live);
+  }
 }
 async function ensureMic() {
   if (voice.mic) return true;
@@ -192,16 +197,18 @@ $('bmic').onclick = async () => {
   else if (await ensureMic()) { voice.setMicMuted(false); voice.setOpenMic(true); store.set('dhaoa.micmuted', '0'); }
   updateMicUI();
 };
+if ($('broommic')) $('broommic').onclick = () => $('bmic').click();
 updateMicUI();
 voice.onSelfSpeaking = () => updateMicUI();
 voice.onSpeaking = list => {
   const el = $('speaking');
-  if (!list.length) { el.hidden = true; return; }
-  el.hidden = false;
-  $('speaknames').textContent = list.map(p => p.name).slice(0, 3).join(', ');
+  const rs = $('roomspeak');
+  const names = list.map(p => p.name).slice(0, 3).join(', ');
+  if (el) { el.hidden = !list.length; if (list.length) $('speaknames').textContent = names; }
+  if (rs) { rs.hidden = !list.length; if (list.length) rs.textContent = `🎙 ${names}`; }
 };
 async function setPTT(on) {
-  if (!G.match) return;
+  if (!G.inRoom && !G.match) return;
   G.pttHeld = on;
   if (!on) { voice.setTalking(false); updateMicUI(); return; }
   if (!voice.mic && !(await ensureMic())) { updateMicUI(); return; }
@@ -209,7 +216,7 @@ async function setPTT(on) {
   voice.setTalking(true);
   updateMicUI();
 }
-addEventListener('keydown', e => { if (e.code === 'KeyT' && G.match && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) setPTT(true); });
+addEventListener('keydown', e => { if (e.code === 'KeyT' && (G.inRoom || G.match) && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) setPTT(true); });
 addEventListener('keyup', e => { if (e.code === 'KeyT') setPTT(false); });
 
 // ---- others' voices: how loud nearby players sound (set in the lobby,
@@ -644,6 +651,7 @@ function onMessage(m) {
     case 'welcome':
       G.id = m.id; G.token = m.token; G.code = m.code; G.inRoom = true;
       store.set('dhaoa.session', JSON.stringify({ code: m.code, token: m.token }), sessionStorage);
+      voice.startMatch(G.id);
       showRoom();
       break;
     case 'lobby': G.lobby = m; renderLobby(); break;
@@ -1058,7 +1066,7 @@ document.addEventListener('click', e => {
 
 $('bback').onclick = () => {
   $('results').hidden = true;
-  if (G.lobby && G.inRoom) { showRoom(); renderLobby(); $('lobby').hidden = false; }
+  if (G.lobby && G.inRoom) { voice.startMatch(G.id); showRoom(); renderLobby(); $('lobby').hidden = false; }
   else { leaveToStart(); }
 };
 $('bleave2').onclick = () => { $('results').hidden = true; leaveRoom(); };
@@ -1123,6 +1131,9 @@ function renderLobby() {
   const isReady = !!(me && me.ready);
   $('bready').textContent = isReady ? 'প্রস্তুত ✓' : 'প্রস্তুত';
   $('bready').classList.toggle('ready', isReady);
+  if (!G.match && G.inRoom && L.state === 'lobby') {
+    voice.update(L.players.filter(p => p.connected && p.id !== G.id).map(p => ({ id: p.id, name: p.name })));
+  }
 }
 function leaveToStart() {
   // the saved session would auto-rejoin this same room on the next page
@@ -1130,6 +1141,7 @@ function leaveToStart() {
   // the next match 15 s after the last one) drags the player straight back in
   store.del('dhaoa.session', sessionStorage);
   G.inRoom = false; try { G.ws && G.ws.close(); } catch { }
+  voice.stop();
   endMatchView(); $('room').hidden = true; $('join').hidden = false; $('lobby').hidden = false;
 }
 
