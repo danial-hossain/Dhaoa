@@ -43,6 +43,9 @@ export class FriendsUI {
     this.invTimer = null;
     this.activeInvite = null;
     this.openMenuId = null;
+    this._portalMenu = null;
+    this._portalTrigger = null;
+    this._loaded = false;
     this._snapshot = null;
     this.serverOffsetMs = 0;
     this._refreshTimer = null;
@@ -100,6 +103,7 @@ export class FriendsUI {
   onMessage(m) {
     switch (m.t) {
       case 'friend:list':
+        this._loaded = true;
         if (m.serverNow) {
           const sn = Date.parse(m.serverNow);
           if (Number.isFinite(sn)) this.serverOffsetMs = sn - Date.now();
@@ -249,8 +253,78 @@ export class FriendsUI {
     const m = this.$('friendsmodal'); if (!m || m.hidden) return;
     m.hidden = true;
     clearInterval(this._refreshTimer);
-    this.openMenuId = null;
+    this._closePortalMenu(false);
     this._prevFocus?.focus?.();
+  }
+
+  _closePortalMenu(restoreFocus = true) {
+    if (this._portalMenu) {
+      this._portalMenu.remove();
+      this._portalMenu = null;
+    }
+    this.openMenuId = null;
+    if (restoreFocus) this._portalTrigger?.focus?.();
+    this._portalTrigger = null;
+  }
+
+  _openPortalMenu(friend, trigger) {
+    if (this.openMenuId === friend.id) { this._closePortalMenu(true); return; }
+    this._closePortalMenu(false);
+    this.openMenuId = friend.id;
+    this._portalTrigger = trigger;
+
+    const menu = document.createElement('div');
+    menu.className = 'fmenu-portal';
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML = `
+      <button type="button" role="menuitem" data-act="copy">কোড কপি</button>
+      <div class="fmenu-div"></div>
+      <button type="button" role="menuitem" class="danger" data-act="remove">বন্ধুত্ব শেষ</button>
+      <button type="button" role="menuitem" class="danger" data-act="block">ব্লক করুন</button>
+      <button type="button" role="menuitem" data-act="report">রিপোর্ট</button>
+    `;
+    document.body.appendChild(menu);
+    this._portalMenu = menu;
+
+    const rect = trigger.getBoundingClientRect();
+    const mw = Math.max(200, menu.offsetWidth), mh = menu.offsetHeight;
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const top = spaceBelow >= mh ? rect.bottom + 6 : Math.max(12, rect.top - mh - 6);
+    const left = Math.max(12, Math.min(window.innerWidth - mw - 12, rect.right - mw));
+    menu.style.top = `${top}px`;
+    menu.style.left = `${left}px`;
+
+    const items = [...menu.querySelectorAll('button[role="menuitem"]')];
+    items[0]?.focus();
+    menu.addEventListener('keydown', e => {
+      const idx = items.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this._closePortalMenu(true); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); items[(idx + 1) % items.length]?.focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); items[(idx - 1 + items.length) % items.length]?.focus(); }
+    });
+    menu.querySelector('[data-act="copy"]').onclick = async () => {
+      try { await navigator.clipboard.writeText(friend.id); this.toast('কোড কপি হয়েছে ✓'); } catch {}
+      this._closePortalMenu(true);
+    };
+    menu.querySelector('[data-act="remove"]').onclick = () => {
+      this._closePortalMenu(false);
+      if (!confirm(`${friend.name}-কে বন্ধু তালিকা থেকে সরাতে চান?`)) return;
+      this.state.friends = this.state.friends.filter(x => x.id !== friend.id);
+      this.send({ t: 'friend:remove', id: friend.id });
+      this.render();
+    };
+    menu.querySelector('[data-act="block"]').onclick = () => {
+      this._closePortalMenu(false);
+      if (!confirm(`${friend.name}-কে ব্লক করতে চান?`)) return;
+      this.state.friends = this.state.friends.filter(x => x.id !== friend.id);
+      this.send({ t: 'friend:block', id: friend.id });
+      this.render();
+    };
+    menu.querySelector('[data-act="report"]').onclick = () => {
+      this._closePortalMenu(false);
+      const reason = prompt('রিপোর্টের কারণ লিখুন (যেমন: স্প্যাম / অসদাচরণ):') || 'spam';
+      this.send({ t: 'friend:report', id: friend.id, reason });
+    };
   }
 
   _bindModal() {
@@ -259,8 +333,13 @@ export class FriendsUI {
     this.$('bfriendsclose')?.addEventListener('click', () => this.close());
     m?.addEventListener('click', e => {
       if (e.target === m) this.close();
-      if (!e.target.closest('.fmore-wrap')) { this.openMenuId = null; this.renderBody(); }
+      if (!e.target.closest('[data-fmenu]') && !e.target.closest('.fmenu-portal')) this._closePortalMenu(false);
     });
+    document.addEventListener('click', e => {
+      if (this._portalMenu && !e.target.closest('[data-fmenu]') && !e.target.closest('.fmenu-portal')) this._closePortalMenu(false);
+    });
+    this.$('fbody')?.addEventListener('scroll', () => this._closePortalMenu(false), { passive: true });
+    window.addEventListener('resize', () => this._closePortalMenu(false), { passive: true });
     document.addEventListener('keydown', e => {
       if (!m || m.hidden) return;
       if (e.key === 'Escape') { e.preventDefault(); this.close(); return; }
@@ -326,11 +405,12 @@ export class FriendsUI {
 
   render() {
     const fc = this.state.friends.length, rc = this.state.incoming.length, uc = this.totalUnread || 0;
+    const fcTxt = this._loaded ? bn(fc) : '…';
     const badge = this.$('bfriends');
     if (badge) {
-      badge.innerHTML = `👥 বন্ধু (${bn(fc)})${(rc + uc) > 0 ? '<span class="fdot-badge" aria-label="নতুন বার্তা বা অনুরোধ"></span>' : ''}`;
+      badge.innerHTML = `👥 বন্ধু (${fcTxt})${(rc + uc) > 0 ? '<span class="fdot-badge" aria-label="নতুন বার্তা বা অনুরোধ"></span>' : ''}`;
     }
-    if (this.$('ftab-friends')) this.$('ftab-friends').textContent = `বন্ধু (${bn(fc)})`;
+    if (this.$('ftab-friends')) this.$('ftab-friends').textContent = `বন্ধু (${fcTxt})`;
     if (this.$('ftab-requests')) this.$('ftab-requests').textContent = `অনুরোধ (${bn(rc)})`;
     for (const t of ['friends', 'requests', 'add']) {
       this.$(`ftab-${t}`)?.classList.toggle('active', this.tab === t);
@@ -361,11 +441,12 @@ export class FriendsUI {
       const dotCls = f.state === 'playing' ? 'play' : (f.state === 'online' || f.state === 'lobby') ? 'on' : 'off';
       const sent = (this.invitedUntil.get(f.id) || 0) > now;
       const dis = !code || f.state === 'playing' || f.state === 'offline' || sent;
+      const cls = sent ? 'sent' : (f.state === 'playing' || f.state === 'offline') ? 'off' : '';
       const lbl = sent ? 'পাঠানো হয়েছে ✓' : f.state === 'playing' ? 'ম্যাচে' : f.state === 'offline' ? 'অফলাইন' : 'আমন্ত্রণ';
       return `<div class="rfrow ${f.state === 'offline' ? 'off' : ''}">
-        <div class="fav" style="width:30px;height:30px;font-size:13px">${esc((f.name || '?')[0].toUpperCase())}<i class="sdot ${dotCls}"></i></div>
+        <div class="fav" style="width:34px;height:34px;font-size:14px">${esc((f.name || '?')[0].toUpperCase())}<i class="sdot ${dotCls}"></i></div>
         <div class="fmeta"><b class="fname">${esc(f.name)}</b></div>
-        <button class="cta fact" type="button" data-rfinv="${esc(f.id)}" ${dis ? 'disabled' : ''}>${lbl}</button>
+        <button class="fact ${cls}" type="button" data-rfinv="${esc(f.id)}" ${dis ? 'disabled' : ''}>${lbl}</button>
       </div>`;
     }).join('');
     box.querySelectorAll('[data-rfinv]').forEach(b => b.onclick = () => this.sendInvite(b.dataset.rfinv));
@@ -403,23 +484,14 @@ export class FriendsUI {
         }
         const uCount = this.unreads[f.id] || 0;
         const msgBtn = `<button class="ghost fact" type="button" data-fmsg="${esc(f.id)}">মেসেজ${uCount ? ` (${bn(uCount)})` : ''}</button>`;
-        const menuOpen = this.openMenuId === f.id;
         return `<li class="frow">
           <div class="fav" aria-hidden="true">${esc((f.name || '?')[0].toUpperCase())}<i class="sdot ${dotCls}"></i></div>
           <div class="fmeta"><b class="fname">${esc(f.name)}</b><span class="fsub">${esc(f.id)} · ${esc(stTxt)}</span></div>
           <div class="factions">
             ${msgBtn}
             ${actionBtn}
-            <div class="fmore-wrap">
-              <button class="ghost fmore" type="button" aria-label="আরও অপশন" data-fmenu="${esc(f.id)}">⋯</button>
-              ${menuOpen ? `<div class="fmenu" role="menu">
-                <button type="button" data-fcopy="${esc(f.id)}">কোড কপি</button>
-                <button type="button" data-frem="${esc(f.id)}" data-fname="${esc(f.name)}">বন্ধুত্ব শেষ</button>
-                <button type="button" data-fblk="${esc(f.id)}" data-fname="${esc(f.name)}">ব্লক করুন</button>
-                <button type="button" data-frep="${esc(f.id)}">রিপোর্ট</button>
-              </div>` : ''}
-            </div>
           </div>
+          <button class="ghost fmore" type="button" aria-haspopup="menu" aria-expanded="${this.openMenuId === f.id}" aria-label="আরও অপশন" data-fmenu="${esc(f.id)}">⋯</button>
         </li>`;
       }).join('')}</ul>`;
     } else if (this.tab === 'requests') {
@@ -453,24 +525,10 @@ export class FriendsUI {
     });
     body.querySelectorAll('[data-finv]').forEach(b => b.onclick = () => this.sendInvite(b.dataset.finv));
     body.querySelectorAll('[data-fjoin]').forEach(b => b.onclick = () => { this.close(); this.onJoinRoom?.(b.dataset.fjoin); });
-    body.querySelectorAll('[data-fmenu]').forEach(b => b.onclick = e => { e.stopPropagation(); this.openMenuId = this.openMenuId === b.dataset.fmenu ? null : b.dataset.fmenu; this.renderBody(); });
-    body.querySelectorAll('[data-fcopy]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.fcopy); this.toast('কোড কপি হয়েছে ✓'); } catch {} this.openMenuId = null; this.renderBody(); });
-    body.querySelectorAll('[data-frem]').forEach(b => b.onclick = () => {
-      if (!confirm(`${b.dataset.fname}-কে বন্ধু তালিকা থেকে সরাতে চান?`)) return;
-      this.state.friends = this.state.friends.filter(x => x.id !== b.dataset.frem);
-      this.send({ t: 'friend:remove', id: b.dataset.frem });
-      this.openMenuId = null; this.render();
-    });
-    body.querySelectorAll('[data-fblk]').forEach(b => b.onclick = () => {
-      if (!confirm(`${b.dataset.fname}-কে ব্লক করতে চান?`)) return;
-      this.state.friends = this.state.friends.filter(x => x.id !== b.dataset.fblk);
-      this.send({ t: 'friend:block', id: b.dataset.fblk });
-      this.openMenuId = null; this.render();
-    });
-    body.querySelectorAll('[data-frep]').forEach(b => b.onclick = () => {
-      const reason = prompt('রিপোর্টের কারণ লিখুন (যেমন: স্প্যাম / অসদাচরণ):') || 'spam';
-      this.send({ t: 'friend:report', id: b.dataset.frep, reason });
-      this.openMenuId = null; this.renderBody();
+    body.querySelectorAll('[data-fmenu]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const f = this.state.friends.find(x => x.id === b.dataset.fmenu);
+      if (f) this._openPortalMenu(f, b);
     });
     body.querySelectorAll('[data-facc]').forEach(b => b.onclick = () => {
       this.state.incoming = this.state.incoming.filter(x => x.id !== b.dataset.facc);
