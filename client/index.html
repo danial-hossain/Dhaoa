@@ -278,12 +278,18 @@
     </div>
     <div class="mini-row">
       <div class="mzoom">
+        <button id="mzauto" type="button" class="active" aria-label="জোন ও আপনি একসাথে দেখুন" title="মাঝে (অটো জোন) / আমি (ফলো)">মাঝে</button>
         <button id="mzin" type="button" aria-label="মিনিম্যাপ জুম ইন">+</button>
         <button id="mzout" type="button" aria-label="মিনিম্যাপ জুম আউট">−</button>
       </div>
-      <div id="mini"><canvas id="mc" width="360" height="360"></canvas></div>
+      <div id="mini" role="button" tabindex="0" aria-label="বড় ম্যাপ খুলতে ক্লিক করুন"><canvas id="mc" width="360" height="360"></canvas></div>
     </div>
-    <div id="zonepill" class="pill" hidden><span class="ztri">⚠</span><b id="ztime">00:00</b><span id="zdist">জোনের ভেতরে আছেন ✓</span></div>
+    <div id="zonepill" class="pill zone-chip" hidden>
+      <div class="ztop"><span class="ztri">⚠</span><b id="ztime">00:00</b></div>
+      <i class="zprog"><em id="zpbar"></em></i>
+      <div id="zdist" class="zdist">জোনের ভেতরে আছেন ✓</div>
+      <div id="znext" class="znext" hidden></div>
+    </div>
     <div id="feed"></div>
   </div>
 
@@ -337,7 +343,7 @@
   <canvas id="bc"></canvas>
   <div id="maptip" class="pill maptip"></div>
   <div class="pill mapwarn">⚠ map খোলা, আশেপাশে নজর রাখুন</div>
-  <div class="pill maplegend"><span>● টিমমেট</span><span>▲ আপনি</span><span id="legnext" hidden>○ পরের জোন</span></div>
+  <div class="pill maplegend"><span class="lg-cur"><i></i> নীল = বর্তমান জোন</span><span class="lg-next" id="legnext"><i></i> সাদা = পরের জোন</span><span class="lg-me">▲ তীর = আপনি</span><span class="lg-mate">● টিমমেট</span></div>
   <div class="pill mapnorth">N ↑</div>
   <div class="pill mapscale"><i class="sline"></i><span>100 মি</span></div>
   <button id="bmapclose" class="ghost" type="button">বন্ধ</button>

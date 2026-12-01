@@ -321,21 +321,54 @@ const off = document.createElement('canvas');
   for (const r of OV.rail) { const a = r[1]; g.beginPath(); for (let i = 0; i < a.length; i += 2) i ? g.lineTo(X(a[i]), Y(a[i + 1])) : g.moveTo(X(a[i]), Y(a[i + 1])); g.strokeStyle = r[0] ? '#d0332b' : '#555'; g.lineWidth = r[0] ? 2.6 : 1.6; g.setLineDash(r[0] ? [] : [4, 3]); g.stroke(); g.setLineDash([]); }
 })();
 
-function arrow(g, x, y, a, r, col) {
-  g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(0, -r); g.lineTo(r * 0.7, r * 0.75); g.lineTo(0, r * 0.35); g.lineTo(-r * 0.7, r * 0.75); g.closePath();
-  g.fillStyle = col; g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke(); g.fill(); g.restore();
+function arrow(g, x, y, a, r, col, withCone = false) {
+  g.save(); g.translate(x, y); g.rotate(a);
+  if (withCone) {
+    g.beginPath(); g.moveTo(0, -r * 0.4); g.arc(0, -r * 0.4, r * 2.1, -Math.PI / 2 - 0.42, -Math.PI / 2 + 0.42); g.closePath();
+    const grad = g.createRadialGradient(0, -r * 0.4, 2, 0, -r * 0.4, r * 2.1);
+    grad.addColorStop(0, 'rgba(255,255,255,0.34)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad; g.fill();
+  }
+  g.beginPath(); g.moveTo(0, -r); g.lineTo(r * 0.72, r * 0.75); g.lineTo(0, r * 0.35); g.lineTo(-r * 0.72, r * 0.75); g.closePath();
+  g.strokeStyle = 'rgba(0,0,0,0.65)'; g.lineWidth = 4.5; g.stroke();
+  g.strokeStyle = '#fff'; g.lineWidth = 2.2; g.stroke();
+  g.fillStyle = col; g.fill(); g.restore();
 }
-function drawZones(g, toS, scale) {
-  const s = G.snap; if (!s) return;
-  // NOTE: the end angle must be a full turn (2π). 7 rad is more than 2π,
-  // which is fine clockwise, but counterclockwise it normalises to a
-  // 7 − 2π ≈ 41° arc — the shade hole then misses a wedge and a diagonal
-  // band of shade stays inside the zone (that was the stripe on the map).
+function drawZones(g, toS, pxPerM) {
+  const s = G.snap; if (!s || !s.zone) return;
   const TAU = Math.PI * 2;
-  if (s.next) { const p = toS(s.next.x, s.next.z); g.beginPath(); g.arc(p[0], p[1], s.next.r / MS * scale, 0, TAU); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke(); }
-  const p = toS(s.zone.x, s.zone.z); g.beginPath(); g.arc(p[0], p[1], s.zone.r / MS * scale, 0, TAU); g.strokeStyle = '#2d6bff'; g.lineWidth = 3; g.stroke();
-  // shade outside of zone
-  g.save(); g.beginPath(); g.rect(0, 0, g.canvas.width, g.canvas.height); g.arc(p[0], p[1], s.zone.r / MS * scale, 0, TAU, true); g.fillStyle = 'rgba(45,107,255,.18)'; g.fill(); g.restore();
+  const zp = toS(s.zone.x, s.zone.z), zr = Math.max(1, s.zone.r * pxPerM);
+  const W = g.canvas.width, H = g.canvas.height;
+  // Semi-transparent blue/purple tint outside current zone via evenodd mask
+  g.save();
+  g.beginPath();
+  g.rect(-W * 2, -H * 2, W * 4, H * 4);
+  g.arc(zp[0], zp[1], zr, 0, TAU);
+  g.fillStyle = 'rgba(47, 107, 255, 0.35)';
+  g.fill('evenodd');
+  // Current (blue-zone) boundary: solid 2.5px #2F6BFF
+  g.beginPath(); g.arc(zp[0], zp[1], zr, 0, TAU);
+  g.strokeStyle = '#2F6BFF'; g.lineWidth = 2.5; g.stroke();
+  // Next (safe) zone: dashed 2px #FFFFFF with subtle glow + animated center guide line
+  if (s.next) {
+    const np = toS(s.next.x, s.next.z), nr = Math.max(1, s.next.r * pxPerM);
+    if (s.next.sh || Math.hypot(np[0] - zp[0], np[1] - zp[1]) > 2) {
+      g.save();
+      g.beginPath(); g.moveTo(zp[0], zp[1]); g.lineTo(np[0], np[1]);
+      g.strokeStyle = 'rgba(255,255,255,0.65)';
+      g.lineWidth = 1.5;
+      g.setLineDash([5, 5]);
+      if (!REDUCED_MOTION) g.lineDashOffset = -(performance.now() * 0.02) % 20;
+      g.stroke();
+      g.restore();
+    }
+    g.save();
+    g.shadowColor = 'rgba(255,255,255,0.75)'; g.shadowBlur = 6;
+    g.beginPath(); g.arc(np[0], np[1], nr, 0, TAU);
+    g.strokeStyle = '#FFFFFF'; g.lineWidth = 2; g.setLineDash([6, 4]); g.stroke();
+    g.restore();
+  }
+  g.restore();
 }
 function teammates() {
   const out = []; const s = G.snap; if (!s || !G.alive) return out;
@@ -434,38 +467,62 @@ function drawDetail(g, toS, scale, x0, z0, x1, z1) {
   }
 }
 const mc = $('mc'), mctx = mc.getContext('2d');
-let miniSpan = 300; // metres diameter (150–1200 m)
-let miniPanX = 0, miniPanZ = 0, miniDrag = null;
-const setMiniSpan = v => { miniSpan = Math.max(150, Math.min(1200, v)); };
-if ($('mzin')) $('mzin').onclick = e => { e.stopPropagation(); setMiniSpan(miniSpan - (miniSpan > 500 ? 150 : 60)); drawMini(); };
-if ($('mzout')) $('mzout').onclick = e => { e.stopPropagation(); setMiniSpan(miniSpan + (miniSpan >= 500 ? 150 : 60)); drawMini(); };
+let miniSpan = 340; // metres diameter (180–1400 m)
+let miniAuto = true;
+let miniPanX = 0, miniPanZ = 0, miniDrag = null, miniMoved = false;
+const setMiniSpan = v => { miniSpan = Math.max(180, Math.min(1400, v)); };
+function syncMiniAutoBtn() {
+  const b = $('mzauto'); if (!b) return;
+  b.textContent = miniAuto ? 'মাঝে' : 'আমি';
+  b.classList.toggle('active', miniAuto);
+}
+syncMiniAutoBtn();
+if ($('mzauto')) $('mzauto').onclick = e => {
+  e.stopPropagation(); miniAuto = !miniAuto; miniPanX = 0; miniPanZ = 0; syncMiniAutoBtn(); drawMini();
+};
+if ($('mzin')) $('mzin').onclick = e => { e.stopPropagation(); miniAuto = false; syncMiniAutoBtn(); setMiniSpan(miniSpan - (miniSpan > 500 ? 150 : 60)); drawMini(); };
+if ($('mzout')) $('mzout').onclick = e => { e.stopPropagation(); miniAuto = false; syncMiniAutoBtn(); setMiniSpan(miniSpan + (miniSpan >= 500 ? 150 : 60)); drawMini(); };
 if ($('mini')) {
-  $('mini').addEventListener('wheel', e => { e.preventDefault(); setMiniSpan(miniSpan + (e.deltaY > 0 ? 80 : -80)); drawMini(); }, { passive: false });
+  $('mini').addEventListener('wheel', e => { e.preventDefault(); miniAuto = false; syncMiniAutoBtn(); setMiniSpan(miniSpan + (e.deltaY > 0 ? 80 : -80)); drawMini(); }, { passive: false });
   $('mini').addEventListener('pointerdown', e => {
     if (e.target.closest('button')) return;
     e.stopPropagation();
+    miniMoved = false;
     miniDrag = { x: e.clientX, y: e.clientY, px: miniPanX, pz: miniPanZ };
     $('mini').setPointerCapture && $('mini').setPointerCapture(e.pointerId);
   });
   $('mini').addEventListener('pointermove', e => {
     if (!miniDrag) return;
     const dx = e.clientX - miniDrag.x, dy = e.clientY - miniDrag.y;
-    const mPerPx = miniSpan / (mc.clientWidth || 160);
+    if (Math.hypot(dx, dy) > 5) miniMoved = true;
+    const mPerPx = miniSpan / (mc.clientWidth || 180);
     const cy = Math.cos(ctl.yaw), sy = Math.sin(ctl.yaw);
     miniPanX = Math.max(-800, Math.min(800, miniDrag.px - (dx * cy + dy * sy) * mPerPx));
     miniPanZ = Math.max(-800, Math.min(800, miniDrag.pz - (-dx * sy + dy * cy) * mPerPx));
     drawMini();
   });
-  const endMiniDrag = () => { miniDrag = null; };
+  const endMiniDrag = () => {
+    if (miniDrag && !miniMoved && G.match) toggleBig(true);
+    miniDrag = null;
+  };
   $('mini').addEventListener('pointerup', endMiniDrag);
-  $('mini').addEventListener('pointercancel', endMiniDrag);
-  $('mini').addEventListener('dblclick', () => { miniPanX = 0; miniPanZ = 0; drawMini(); });
+  $('mini').addEventListener('pointercancel', () => { miniDrag = null; });
+  $('mini').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && G.match) { e.preventDefault(); toggleBig(true); } });
 }
 
 function drawMini() {
   const W = mc.width, H = mc.height, cx = W / 2, cy = H / 2;
-  const ox = ctl.x + miniPanX, oz = ctl.z + miniPanZ;
-  const pxPerM = W / miniSpan;
+  const s = G.snap;
+  const tgt = s?.next || s?.zone;
+  let span = miniSpan;
+  let ox = ctl.x + miniPanX, oz = ctl.z + miniPanZ;
+  if (miniAuto && tgt) {
+    const dCenter = Math.hypot(tgt.x - ctl.x, tgt.z - ctl.z);
+    span = Math.max(180, Math.min(1400, (dCenter + tgt.r * 2) * 1.18));
+    ox = (ctl.x + tgt.x) * 0.5 + miniPanX;
+    oz = (ctl.z + tgt.z) * 0.5 + miniPanZ;
+  }
+  const pxPerM = W / span;
   const sc = pxPerM * MS;
   const vw = W / sc, vh = H / sc;
   const px = ox / MS, py = (MH - oz) / MS;
@@ -475,47 +532,47 @@ function drawMini() {
   mctx.rotate(-ctl.yaw);
   mctx.drawImage(off, px - vw * 0.75, py - vh * 0.75, vw * 1.5, vh * 1.5, -W * 0.75, -H * 0.75, W * 1.5, H * 1.5);
   const toS = (x, z) => [(x - ox) * pxPerM, (oz - z) * pxPerM];
-  const hw = miniSpan * 0.75 + 100;
+  const hw = span * 0.75 + 100;
   detailEnsure(ox - hw, oz - hw, ox + hw, oz + hw);
   drawDetail(mctx, toS, sc, ox - hw, oz - hw, ox + hw, oz + hw);
-  // Shade outside safe zone + draw blue zone arc
+  drawZones(mctx, toS, pxPerM);
+  for (const r of teammates()) {
+    const p = toS(r[1], r[3]);
+    mctx.beginPath(); mctx.arc(p[0], p[1], 5.5, 0, 7);
+    mctx.fillStyle = '#22e568'; mctx.fill();
+    mctx.strokeStyle = '#0b1410'; mctx.lineWidth = 3; mctx.stroke();
+    mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.2; mctx.stroke();
+  }
   if (G.snap?.zone) {
-    const z = G.snap.zone, zp = toS(z.x, z.z), zr = z.r * pxPerM;
-    mctx.save();
-    mctx.beginPath(); mctx.rect(-W, -H, W * 2, H * 2); mctx.arc(zp[0], zp[1], zr, 0, Math.PI * 2, true);
-    mctx.fillStyle = 'rgba(20, 90, 210, 0.16)'; mctx.fill();
-    mctx.beginPath(); mctx.arc(zp[0], zp[1], zr, 0, Math.PI * 2);
-    mctx.strokeStyle = '#3aa0ff'; mctx.lineWidth = 3; mctx.stroke();
-    mctx.restore();
+    const ztgt = G.snap.next || G.snap.zone;
+    const zbear = ((Math.atan2(ztgt.x - ctl.x, ztgt.z - ctl.z) * 180 / Math.PI) % 360 + 360) % 360;
+    const zdiff = ((zbear - deg + 540) % 360) - 180;
+    if (Math.abs(zdiff) <= 75) {
+      html += `<span class="czone" style="left:${(w / 2 + zdiff * pxPerDeg).toFixed(1)}px" title="সেফ জোন">◎</span>`;
+    }
   }
-  if (G.snap?.next) {
-    const n = G.snap.next, np = toS(n.x, n.z);
-    mctx.beginPath(); mctx.arc(np[0], np[1], n.r * pxPerM, 0, Math.PI * 2);
-    mctx.strokeStyle = 'rgba(255,255,255,0.9)'; mctx.setLineDash([6, 4]); mctx.lineWidth = 2; mctx.stroke(); mctx.setLineDash([]);
-  }
-  for (const r of teammates()) { const p = toS(r[1], r[3]); mctx.beginPath(); mctx.arc(p[0], p[1], 6, 0, 7); mctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; mctx.fill(); mctx.strokeStyle = '#fff'; mctx.lineWidth = 2; mctx.stroke(); }
   if (G.role === 'hunter' && G.pings?.length) {
     const nowP = performance.now();
     G.pings = G.pings.filter(p => p.until > nowP);
     for (const pg of G.pings) {
-      const s = toS(pg.x, pg.z), prog = (nowP - pg.at) / (pg.until - pg.at);
-      mctx.beginPath(); mctx.arc(s[0], s[1], 5 + prog * 18, 0, Math.PI * 2);
-      mctx.strokeStyle = pg.kind === 'radar' ? `rgba(226,69,60,${1 - prog})` : `rgba(255,197,61,${1 - prog})`;
+      const sp = toS(pg.x, pg.z), prog = (nowP - pg.at) / (pg.until - pg.at);
+      mctx.beginPath(); mctx.arc(sp[0], sp[1], 5 + prog * 18, 0, Math.PI * 2);
+      mctx.strokeStyle = pg.kind === 'radar' ? `rgba(226,69,60,${1 - prog})` : `rgba(255,214,51,${1 - prog})`;
       mctx.lineWidth = 2.5; mctx.stroke();
     }
   }
   // High-priority Dhaka place & road labels on minimap (collision-checked, rotated upright)
-  const miniHits = places.query(ctl.x, ctl.z, hw, G.snap?.zone).filter(p => p.priority >= 65).slice(0, 12);
+  const miniHits = places.query(ox, oz, hw, s?.zone).filter(p => p.priority >= 65).slice(0, 12);
   if (miniHits.length) {
     const mPlaced = [];
-    mctx.font = '600 10px "Hind Siliguri", sans-serif'; mctx.textAlign = 'center';
+    mctx.font = '600 11px "Hind Siliguri", sans-serif'; mctx.textAlign = 'center';
     for (const p of miniHits) {
-      const s = toS(p.x, p.z);
-      if (Math.hypot(s[0], s[1]) > W * 0.42) continue;
+      const sp = toS(p.x, p.z);
+      if (Math.hypot(sp[0], sp[1]) > W * 0.42) continue;
       const lbl = p.nameBn || p.nameEn; if (!lbl) continue;
-      mctx.save(); mctx.translate(s[0], s[1]); mctx.rotate(ctl.yaw);
+      mctx.save(); mctx.translate(sp[0], sp[1]); mctx.rotate(ctl.yaw);
       const tw = mctx.measureText(lbl).width + 8, th = 14;
-      const rx = s[0] - tw / 2, ry = s[1] - th / 2;
+      const rx = sp[0] - tw / 2, ry = sp[1] - th / 2;
       if (mPlaced.some(b => rx < b[2] && rx + tw > b[0] && ry < b[3] && ry + th > b[1])) { mctx.restore(); continue; }
       mPlaced.push([rx, ry, rx + tw, ry + th]);
       mctx.lineWidth = 2.5; mctx.strokeStyle = 'rgba(255,255,255,.9)'; mctx.strokeText(lbl, 0, 3);
@@ -525,11 +582,39 @@ function drawMini() {
     }
   }
   mctx.restore();
-  // Player arrow (centered unless minimap was dragged/panned; double-tap to recenter)
+  // Player arrow (white-ringed, 16px, with facing cone; red when outside zone)
+  const out = !!(s?.zone && Math.hypot(ctl.x - s.zone.x, ctl.z - s.zone.z) > s.zone.r);
+  if ($('mini')) $('mini').classList.toggle('out', out);
   const rad = -ctl.yaw;
   const apx = (ctl.x - ox) * pxPerM, apy = (oz - ctl.z) * pxPerM;
   const rx = apx * Math.cos(rad) - apy * Math.sin(rad), ry = apx * Math.sin(rad) + apy * Math.cos(rad);
-  arrow(mctx, cx + rx, cy + ry, 0, 14, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
+  arrow(mctx, cx + rx, cy + ry, 0, 16, out ? '#ff4742' : (G.role === 'hunter' ? '#e2453c' : '#2F6BFF'), true);
+  // Edge direction arrow + distance when safe zone is outside minimap frame or player is outside zone
+  if (tgt) {
+    const tdx = (tgt.x - ox) * pxPerM, tdz = (oz - tgt.z) * pxPerM;
+    const trx = tdx * Math.cos(rad) - tdz * Math.sin(rad);
+    const try_ = tdx * Math.sin(rad) + tdz * Math.cos(rad);
+    const distPx = Math.hypot(trx, try_);
+    const edgeDistM = Math.max(0, Math.hypot(tgt.x - ctl.x, tgt.z - ctl.z) - tgt.r);
+    if (distPx > W * 0.42 || out) {
+      const ang = Math.atan2(try_, trx);
+      const er = W * 0.43;
+      const ex = cx + Math.cos(ang) * er, ey = cy + Math.sin(ang) * er;
+      arrow(mctx, ex, ey, ang + Math.PI / 2, 10, out ? '#ff4742' : '#ffffff', false);
+      if (edgeDistM > 0) {
+        const lbl = `${bn(Math.round(edgeDistM))} মি`;
+        mctx.save();
+        mctx.font = '700 13px "Hind Siliguri", sans-serif';
+        const lx = cx + Math.cos(ang) * (W * 0.31), ly = cy + Math.sin(ang) * (W * 0.31);
+        const tw = mctx.measureText(lbl).width + 12;
+        mctx.fillStyle = out ? 'rgba(170,22,18,0.92)' : 'rgba(12,16,24,0.88)';
+        mctx.beginPath(); mctx.roundRect(lx - tw / 2, ly - 10, tw, 20, 10); mctx.fill();
+        mctx.fillStyle = '#fff'; mctx.textAlign = 'center'; mctx.textBaseline = 'middle';
+        mctx.fillText(lbl, lx, ly + 1);
+        mctx.restore();
+      }
+    }
+  }
 }
 const bc = $('bc'), bctx = bc.getContext('2d');
 function drawBig() {
@@ -544,7 +629,7 @@ function drawBig() {
   const hw = W / scale / 2 * MS + 100, hh = H / scale / 2 * MS + 100;
   detailEnsure(z.x - hw, z.z - hh, z.x + hw, z.z + hh);
   drawDetail(bctx, toS, scale, z.x - hw, z.z - hh, z.x + hw, z.z + hh);
-  drawZones(bctx, toS, scale);
+  drawZones(bctx, toS, scale / MS);
   // Merge overview places + tiled Dhaka places (zone-boosted) with 2D bounding-box collision check
   const bigItems = places.query(z.x, z.z, hw * 1.2, z).map(p => ({
     label: p.nameBn || p.nameEn, x: p.x, z: p.z, geom: p.geom, prio: p._prio ?? p.priority, type: p.type,
@@ -595,14 +680,28 @@ function drawBig() {
     }
     if (placed.length >= 60) break;
   }
-  for (const r of teammates()) { const p = toS(r[1], r[3]); bctx.beginPath(); bctx.arc(p[0], p[1], 7, 0, 7); bctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; bctx.fill(); bctx.strokeStyle = '#fff'; bctx.lineWidth = 2; bctx.stroke(); }
+  for (const r of teammates()) {
+    const p = toS(r[1], r[3]);
+    bctx.beginPath(); bctx.arc(p[0], p[1], 6.5, 0, 7);
+    bctx.fillStyle = '#22e568'; bctx.fill();
+    bctx.strokeStyle = '#0b1410'; bctx.lineWidth = 3; bctx.stroke();
+    bctx.strokeStyle = '#fff'; bctx.lineWidth = 1.2; bctx.stroke();
+  }
+  if (G.snap?.zone) {
+    const ztgt = G.snap.next || G.snap.zone;
+    const zbear = ((Math.atan2(ztgt.x - ctl.x, ztgt.z - ctl.z) * 180 / Math.PI) % 360 + 360) % 360;
+    const zdiff = ((zbear - deg + 540) % 360) - 180;
+    if (Math.abs(zdiff) <= 75) {
+      html += `<span class="czone" style="left:${(w / 2 + zdiff * pxPerDeg).toFixed(1)}px" title="সেফ জোন">◎</span>`;
+    }
+  }
   if (G.role === 'hunter' && G.pings?.length) {
     const nowP = performance.now();
     for (const pg of G.pings) {
       if (pg.until <= nowP) continue;
       const s = toS(pg.x, pg.z), prog = (nowP - pg.at) / (pg.until - pg.at);
       bctx.beginPath(); bctx.arc(s[0], s[1], 8 + prog * 28, 0, Math.PI * 2);
-      bctx.strokeStyle = pg.kind === 'radar' ? `rgba(226,69,60,${1 - prog})` : `rgba(255,197,61,${1 - prog})`;
+      bctx.strokeStyle = pg.kind === 'radar' ? `rgba(226,69,60,${1 - prog})` : `rgba(255,214,51,${1 - prog})`;
       bctx.lineWidth = 3; bctx.stroke();
     }
   }
@@ -629,7 +728,7 @@ function drawBig() {
   const me = toS(ctl.x, ctl.z);
   const pulseR = 16 + Math.sin(performance.now() * 0.006) * 4;
   bctx.beginPath(); bctx.arc(me[0], me[1], pulseR, 0, Math.PI * 2); bctx.strokeStyle = 'rgba(255, 197, 61, 0.85)'; bctx.lineWidth = 2.5; bctx.stroke();
-  arrow(bctx, me[0], me[1], ctl.yaw, 16, G.role === 'hunter' ? '#e2453c' : '#2f9bd6');
+  arrow(bctx, me[0], me[1], ctl.yaw, 16, G.role === 'hunter' ? '#e2453c' : '#2F6BFF', true);
   bctx.font = '700 13px "Hind Siliguri", sans-serif'; bctx.fillStyle = '#fff'; bctx.strokeStyle = 'rgba(0,0,0,.85)'; bctx.lineWidth = 3;
   bctx.strokeText('আপনি', me[0], me[1] - 20); bctx.fillText('আপনি', me[0], me[1] - 20);
   const hasNext = !!(G.snap && G.snap.next);
@@ -1624,6 +1723,14 @@ function updateCompass() {
     let diff = ((d - deg + 540) % 360) - 180;
     if (Math.abs(diff) <= 75) html += `<span class="${lbl.length === 1 ? 'card' : ''}" style="left:${(w / 2 + diff * pxPerDeg).toFixed(1)}px">${lbl}</span>`;
   }
+  if (G.snap?.zone) {
+    const ztgt = G.snap.next || G.snap.zone;
+    const zbear = ((Math.atan2(ztgt.x - ctl.x, ztgt.z - ctl.z) * 180 / Math.PI) % 360 + 360) % 360;
+    const zdiff = ((zbear - deg + 540) % 360) - 180;
+    if (Math.abs(zdiff) <= 75) {
+      html += `<span class="czone" style="left:${(w / 2 + zdiff * pxPerDeg).toFixed(1)}px" title="সেফ জোন">◎</span>`;
+    }
+  }
   if (G.role === 'hunter' && G.pings?.length) {
     const nowP = performance.now();
     const alivePings = G.pings.filter(p => p.until > nowP);
@@ -1663,6 +1770,16 @@ sound.onBeat = lvl => {
 // the next shrink, remaining shrink time while shrinking, and metres left to
 // reach the safe zone (0 when inside). All of it comes from the snapshot —
 // phase index / time left / zone circles — so no server change was needed.
+const BN_DIRS = ['উত্তরে', 'উত্তর-পূর্বে', 'পূর্বে', 'দক্ষিণ-পূর্বে', 'দক্ষিণে', 'দক্ষিণ-পশ্চিমে', 'পশ্চিমে', 'উত্তর-পশ্চিমে'];
+function bnDir(dx, dz) {
+  const deg = ((Math.atan2(dx, dz) * 180 / Math.PI) % 360 + 360) % 360;
+  return BN_DIRS[Math.round(deg / 45) % 8];
+}
+function mmssBn(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  const m = Math.floor(s / 60), r = s % 60;
+  return `${bn(m)}:${r < 10 ? '০' : ''}${bn(r)}`;
+}
 function updateZonePill(s) {
   const pill = $('zonepill'); if (!pill || !G.match) return;
   const phases = G.match.phases || [];
@@ -1674,15 +1791,36 @@ function updateZonePill(s) {
   else if (ph.key === 'shrink') { t = pl; mode = 'shrinking'; }
   else if (ph.key === 'hunt') { t = ph.n <= 3 ? pl : null; mode = ph.n <= 3 ? 'countdown' : 'final'; }
   else if (ph.key === 'hide') { t = pl + (phases[1] ? phases[1].dur : 0); mode = 'countdown'; }
-  // metres left to reach the circle you must be inside: the announced next
-  // zone when there is one, else the current (damaging) zone.
   const tgt = s.next || s.zone;
   const d = Math.max(0, Math.hypot(ctl.x - tgt.x, ctl.z - tgt.z) - tgt.r);
   const out = Math.hypot(ctl.x - s.zone.x, ctl.z - s.zone.z) > s.zone.r;
-  setTxt($('ztime'), t == null ? 'শেষ জোন' : (mode === 'shrinking' ? `জোন ছোট হচ্ছে: ${mmss(t)}` : `জোন ছোট হবে: ${mmss(t)}`));
-  setTxt($('zdist'), out ? `জোনের বাইরে! ${Math.round(d)} মি · ক্ষতি হচ্ছে` : 'জোনের ভেতরে আছেন ✓');
+  const outDist = Math.max(0, Math.hypot(ctl.x - s.zone.x, ctl.z - s.zone.z) - s.zone.r);
+  setTxt($('ztime'), t == null ? 'শেষ জোন' : (mode === 'shrinking' ? `জোন ছোট হচ্ছে ${mmssBn(t)}` : `জোন ছোট হবে ${mmssBn(t)}`));
+  if (out) {
+    setTxt($('zdist'), `সেফ জোনে যেতে ${bn(Math.round(outDist || d))} মি ${bnDir(s.zone.x - ctl.x, s.zone.z - ctl.z)}`);
+  } else {
+    setTxt($('zdist'), 'জোনের ভেতরে আছেন ✓');
+  }
+  const znext = $('znext');
+  if (znext) {
+    if (s.next) {
+      const dn = Math.max(0, Math.hypot(ctl.x - s.next.x, ctl.z - s.next.z) - s.next.r);
+      znext.hidden = false;
+      setTxt(znext, dn > 0 ? `পরের জোন: ${bn(Math.round(dn))} মি ${bnDir(s.next.x - ctl.x, s.next.z - ctl.z)}` : 'পরের জোনের ভেতরে ✓');
+    } else {
+      znext.hidden = true;
+    }
+  }
+  if ($('zpbar')) {
+    const pct = ph.dur > 0 ? Math.max(0, Math.min(100, (1 - pl / ph.dur) * 100)) : 0;
+    setW($('zpbar'), pct);
+  }
+  const isDanger = out || (t != null && t <= 10);
+  const isWarn = !isDanger && (t != null && t <= 30);
   pill.classList.toggle('shrinking', mode === 'shrinking');
   pill.classList.toggle('out', out);
+  pill.classList.toggle('danger', isDanger);
+  pill.classList.toggle('warn', isWarn);
   pill.classList.toggle('final', mode === 'final');
   pill.hidden = false;
 }
@@ -1857,13 +1995,16 @@ world.scene.onBeforeRenderObservable.add(() => {
     if (out && now - G.outsideCueAt > 1000) { G.outsideCueAt = now; sound.cue('hurt'); center('জোনের বাইরে!', `প্রতি সেকেন্ডে −${s.dps} HP · নীল দেয়ালের ভেতরে যান`, 1100); }
   }
   if (tick % 3 === 0) updateCompass();
-  if (tick % 6 === 0) {
+  if (tick % 3 === 0) {
     const moved = Math.hypot(ctl.x - (G.miniX ?? -999), ctl.z - (G.miniZ ?? -999));
     const turned = Math.abs(ctl.yaw - (G.miniYaw ?? -999));
-    if (moved > 1.5 || turned > 0.08 || tick % 60 === 0) {
-      G.miniX = ctl.x; G.miniZ = ctl.z; G.miniYaw = ctl.yaw;
+    const nowMs = performance.now();
+    if (nowMs - (G.miniAt || 0) >= 50 && (moved > 1.2 || turned > 0.06 || s?.next?.sh || tick % 30 === 0)) {
+      G.miniX = ctl.x; G.miniZ = ctl.z; G.miniYaw = ctl.yaw; G.miniAt = nowMs;
       drawMini();
     }
+  }
+  if (tick % 6 === 0) {
     if (tick % 60 === 0 && G.match) {
       places.ensureAround(ctl.x, ctl.z, 700);
       updateRoleBadge();
