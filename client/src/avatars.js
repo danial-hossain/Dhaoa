@@ -136,7 +136,9 @@ export class PlayerAvatar {
   showTag(on) { Avatar.prototype.showTag.call(this, on); }
   pose(x, y, z, yaw, crouch, speed, dt) {
     this.root.position.set(x, y, z);
-    this.root.rotation.y = yaw;
+    const TAU = Math.PI * 2;
+    const dy = ((yaw - this.root.rotation.y + Math.PI) % TAU + TAU) % TAU - Math.PI;
+    this.root.rotation.y += dy * Math.min(1, Math.max(0.05, dt) * 14);
     if (this.inst) { this.inst.animate(speed, crouch, dt); this.inst.updateFollowers(); }
     else if (this.fallback) this.fallback.pose(0, 0, 0, 0, crouch, speed, dt);
   }

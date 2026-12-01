@@ -224,9 +224,7 @@ export class CharacterLib {
         try {
           const c = await LoadAssetContainerAsync(url, this.scene, opts);
           for (const g of c.animationGroups) g.stop();
-          if (location.search.includes('debug=1')) {
-            console.info('[char]', file, 'clips:', c.animationGroups.map(g => `${g.name}(${(g.to - g.from).toFixed(2)}s)`));
-          }
+          console.info('[char]', file, 'clips:', c.animationGroups.map(g => `${g.name}(${(g.to - g.from).toFixed(2)}s)`));
           return c;
         } catch (e) {
           if (attempt < delays.length) { await new Promise(r => setTimeout(r, delays[attempt])); continue; }
@@ -346,7 +344,14 @@ export class CharacterLib {
     const avatar = new AnimatorAvatar('av_' + name, inst.rootNodes[0], false, false);
     avatar.showWarnings = false;
     const anims = {};
-    for (const [k, g] of Object.entries(own)) { g.loopAnimation = true; g.weight = 0; g.play(true); anims[k] = g; }
+    for (const [k, g] of Object.entries(own)) {
+      g.enableBlending = true;
+      g.blendingSpeed = 0.08;
+      g.loopAnimation = true;
+      g.weight = 0;
+      g.play(true);
+      anims[k] = g;
+    }
     const retargeted = [];
     const nodeMap = new Map();
     for (const n of body.getChildTransformNodes(false)) {
@@ -619,13 +624,14 @@ export class CharacterInstance {
   // state from movement: speed m/s, crouch bool
   animate(speed, crouch, dt) {
     dt = Math.min(0.1, dt) * CharacterInstance.timeScale; // clamp dt & stretch during catch slow-mo
-    let target = speed < 0.3 ? 'idle' : speed < 4.2 ? 'walk' : 'run';
+    this._lastSpeed = speed;
+    let target = speed < 0.1 ? 'idle' : speed < 4.2 ? 'walk' : 'run';
     if (!this.anims[target]) target = 'idle';
     this.animState = crouch ? `crouch-${target}` : target;
     if (!Object.keys(this.anims).length) {
       // Procedural fallback if a model has zero usable clips (never stay in T-pose)
-      this._procT = (this._procT || 0) + dt * (speed < 0.3 ? 2.2 : 4 + speed * 1.5);
-      const sw = speed < 0.3 ? 0.03 : Math.min(0.65, speed * 0.1);
+      this._procT = (this._procT || 0) + dt * (speed < 0.1 ? 2.2 : 4 + speed * 1.5);
+      const sw = speed < 0.1 ? 0.03 : Math.min(0.65, speed * 0.1);
       const s = Math.sin(this._procT) * sw;
       if (this.bones.lUp) this.bones.lUp.rotation.x = s;
       if (this.bones.rUp) this.bones.rUp.rotation.x = -s;
@@ -728,10 +734,14 @@ export class CharacterInstance {
       const dot = Math.max(-1, Math.min(1, Vector3.Dot(_td, target)));
       bendWorld(arm, axis.normalize(), Math.acos(dot));
     };
+    const idleBreath = (this._lastSpeed || 0) < 0.1 && w < 0.01 && kEnv === 0 && sEnv === 0 && tr < 0.01;
     if (w < 0.01 && kEnv === 0 && sEnv === 0 && tr < 0.01 && amp <= 1.01) {
       this.body.position.y = this.baseY; this.body.position.x = 0; this.body.position.z = 0;
       this.body.computeWorldMatrix(true);
       for (const n of this.body.getChildTransformNodes(false)) n.computeWorldMatrix(true);
+      if (idleBreath && b.spine) {
+        bendWorld(b.spine, right, Math.sin(performance.now() * 0.0022) * 0.014);
+      }
       lowerArm(b.lArm, b.lFA, -1); lowerArm(b.rArm, b.rFA, 1);
       return;
     }
