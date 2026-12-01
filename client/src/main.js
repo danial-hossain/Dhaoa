@@ -918,7 +918,47 @@ function syncPidUI() {
   if ($('gbtn')) $('gbtn').hidden = !!googleUser;
 }
 syncPidUI();
-if ($('bgsignin')) $('bgsignin').onclick = () => toast('Google সাইন-ইন চালু করতে Render-এ GOOGLE_CLIENT_ID সেট করুন (অথবা বন্ধু মেনু থেকে আইডি সংরক্ষণ করুন)', 4500);
+let gClientId = '';
+if ($('bgsignin')) $('bgsignin').onclick = () => {
+  if (gClientId) {
+    const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const params = new URLSearchParams({
+      client_id: gClientId,
+      redirect_uri: location.origin + '/',
+      response_type: 'id_token',
+      scope: 'openid profile email',
+      nonce,
+      prompt: 'select_account',
+    });
+    location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + params.toString();
+    return;
+  }
+  toast('Google লগইন চালু করতে Render-এ GOOGLE_CLIENT_ID সেট করুন', 4500);
+};
+async function verifyGoogleToken(credential) {
+  try {
+    const vr = await fetch('/api/auth/google', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential }),
+    });
+    const d = await vr.json();
+    if (!d.ok) { toast('Google সাইন-ইন ব্যর্থ হয়েছে'); return; }
+    googleUser = d;
+    store.set('dhaoa.google', JSON.stringify(d));
+    myPid = d.pid;
+    if (!$('name').value.trim() && d.name) { $('name').value = d.name; store.set('dhaoa.name', d.name); }
+    syncPidUI();
+    toast(`স্বাগতম, ${d.name} (${d.pid})`);
+  } catch { toast('Google সাইন-ইন ব্যর্থ হয়েছে'); }
+}
+if (location.hash.includes('id_token=')) {
+  const hp = new URLSearchParams(location.hash.slice(1));
+  const tok = hp.get('id_token');
+  if (tok) {
+    history.replaceState(null, '', location.pathname + location.search);
+    verifyGoogleToken(tok);
+  }
+}
 if ($('bfrestore')) $('bfrestore').onclick = () => {
   const pid = ($('frestoreid')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
   if (!/^(DH|G)-[A-Z0-9]{4,8}$/.test(pid)) { toast('সঠিক আইডি দিন (যেমন DH-A1B2C3)'); return; }
@@ -933,34 +973,7 @@ async function initGoogleAuth() {
     const r = await fetch('/api/auth/config');
     if (!r.ok) return;
     const { googleClientId } = await r.json();
-    if (!googleClientId) return;
-    const s = document.createElement('script');
-    s.src = 'https://accounts.google.com/gsi/client';
-    s.async = true;
-    s.onload = () => {
-      if (!window.google?.accounts?.id) return;
-      window.google.accounts.id.initialize({
-        client_id: googleClientId,
-        callback: async resp => {
-          try {
-            const vr = await fetch('/api/auth/google', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ credential: resp.credential }),
-            });
-            const d = await vr.json();
-            if (!d.ok) { toast('Google সাইন-ইন ব্যর্থ হয়েছে'); return; }
-            googleUser = d;
-            store.set('dhaoa.google', JSON.stringify(d));
-            myPid = d.pid;
-            if (!$('name').value.trim() && d.name) { $('name').value = d.name; store.set('dhaoa.name', d.name); }
-            syncPidUI();
-            toast(`স্বাগতম, ${d.name} (${d.pid})`);
-          } catch { toast('Google সাইন-ইন ব্যর্থ হয়েছে'); }
-        },
-      });
-      if ($('gbtn')) { $('gbtn').innerHTML = ''; window.google.accounts.id.renderButton($('gbtn'), { theme: 'filled_black', size: 'medium', shape: 'pill', text: 'signin_with' }); }
-    };
-    document.head.appendChild(s);
+    gClientId = googleClientId || '';
   } catch {}
 }
 initGoogleAuth();
