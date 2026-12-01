@@ -565,6 +565,24 @@ export class Room {
           }
         }
       }
+      // Hunter helpers: (1) Noise Ping when a hider sprints; (2) Final-60s Radar Pulse
+      const pings = [];
+      for (const h of hiders) {
+        if (h.alive && h.sprint && t - (h.lastNoiseAt || 0) >= 2500) {
+          h.lastNoiseAt = t;
+          pings.push({ x: Math.round(h.x + (rnd() - 0.5) * 14), z: Math.round(h.z + (rnd() - 0.5) * 14), kind: 'noise' });
+        }
+      }
+      if (m.def.total - m.elapsed <= 60 && hiders.length && t - (m.lastRadarAt || 0) >= 14000) {
+        m.lastRadarAt = t;
+        for (const h of hiders) {
+          pings.push({ x: Math.round(h.x + (rnd() - 0.5) * 24), z: Math.round(h.z + (rnd() - 0.5) * 24), kind: 'radar' });
+          if (!h.isBot && h.connected) this.send(h, { t: 'radarWarn' });
+        }
+      }
+      if (pings.length) {
+        for (const k of hunters) if (!k.isBot && k.connected) this.send(k, { t: 'pings', pings });
+      }
     }
 
     // zone damage, same for both teams

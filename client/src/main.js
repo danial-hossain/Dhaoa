@@ -469,6 +469,16 @@ function drawMini() {
     mctx.strokeStyle = 'rgba(255,255,255,0.9)'; mctx.setLineDash([6, 4]); mctx.lineWidth = 2; mctx.stroke(); mctx.setLineDash([]);
   }
   for (const r of teammates()) { const p = toS(r[1], r[3]); mctx.beginPath(); mctx.arc(p[0], p[1], 6, 0, 7); mctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; mctx.fill(); mctx.strokeStyle = '#fff'; mctx.lineWidth = 2; mctx.stroke(); }
+  if (G.role === 'hunter' && G.pings?.length) {
+    const nowP = performance.now();
+    G.pings = G.pings.filter(p => p.until > nowP);
+    for (const pg of G.pings) {
+      const s = toS(pg.x, pg.z), prog = (nowP - pg.at) / (pg.until - pg.at);
+      mctx.beginPath(); mctx.arc(s[0], s[1], 5 + prog * 18, 0, Math.PI * 2);
+      mctx.strokeStyle = pg.kind === 'radar' ? `rgba(226,69,60,${1 - prog})` : `rgba(255,197,61,${1 - prog})`;
+      mctx.lineWidth = 2.5; mctx.stroke();
+    }
+  }
   // High-priority Dhaka place & road labels on minimap (collision-checked, rotated upright)
   const miniHits = places.query(ctl.x, ctl.z, hw, G.snap?.zone).filter(p => p.priority >= 65).slice(0, 12);
   if (miniHits.length) {
@@ -558,6 +568,16 @@ function drawBig() {
     if (placed.length >= 60) break;
   }
   for (const r of teammates()) { const p = toS(r[1], r[3]); bctx.beginPath(); bctx.arc(p[0], p[1], 7, 0, 7); bctx.fillStyle = r[5] ? '#e2453c' : '#2f9bd6'; bctx.fill(); bctx.strokeStyle = '#fff'; bctx.lineWidth = 2; bctx.stroke(); }
+  if (G.role === 'hunter' && G.pings?.length) {
+    const nowP = performance.now();
+    for (const pg of G.pings) {
+      if (pg.until <= nowP) continue;
+      const s = toS(pg.x, pg.z), prog = (nowP - pg.at) / (pg.until - pg.at);
+      bctx.beginPath(); bctx.arc(s[0], s[1], 8 + prog * 28, 0, Math.PI * 2);
+      bctx.strokeStyle = pg.kind === 'radar' ? `rgba(226,69,60,${1 - prog})` : `rgba(255,197,61,${1 - prog})`;
+      bctx.lineWidth = 3; bctx.stroke();
+    }
+  }
   if (SHOW_DBG && G.snap?.botsDbg) {
     for (const b of G.snap.botsDbg) {
       const bp = toS(b.x, b.z), col = b.role === 'hunter' ? 'rgba(226,69,60,0.45)' : 'rgba(47,155,214,0.45)';
@@ -661,6 +681,21 @@ function onMessage(m) {
     case 's': onSnap(m); break;
     case 'corr': ctl.applyCorrection(m.x, m.z); break;
     case 'ev': onEvent(m); break;
+    case 'pings':
+      if (G.role === 'hunter' && Array.isArray(m.pings)) {
+        const nowP = performance.now();
+        G.pings = (G.pings || []).filter(p => p.until > nowP);
+        let hasRadar = false;
+        for (const p of m.pings) {
+          if (p.kind === 'radar') hasRadar = true;
+          G.pings.push({ x: p.x, z: p.z, kind: p.kind, at: nowP, until: nowP + (p.kind === 'radar' ? 4500 : 3500) });
+        }
+        if (hasRadar) { sound.cue('zone'); center('রাডার পালস!', 'লুকানোদের আনুমানিক অবস্থান ম্যাপে দেখা যাচ্ছে', 2000); }
+      }
+      break;
+    case 'radarWarn':
+      if (G.role === 'hider') feed('রাডার পালস! শিকারিরা আপনার আনুমানিক দিক পেয়েছে', 'yel');
+      break;
     case 'end': onEnd(m); break;
     case 'friend-req': onFriendReq(m); break;
     case 'friend-acc': addSavedFriend(m.fromPid, m.fromName); toast(`${m.fromName} আপনার বন্ধু হয়েছে!`); renderFriends(); break;
@@ -1457,7 +1492,7 @@ function onEnd(m) {
 }
 
 function endMatchView() {
-  G.match = null; G.snap = null; G.alive = false; G.role = null;
+  G.match = null; G.snap = null; G.alive = false; G.role = null; G.pings = [];
   G.slowmoUntil = 0; CharacterInstance.timeScale = 1; // never leave slow-mo stuck on
   ctl.enabled = false; ctl.shake = 0; ctl.catchShake = 0; document.exitPointerLock && document.exitPointerLock();
   for (const a of G.avatars.values()) a.dispose(); G.avatars.clear();
@@ -1528,6 +1563,20 @@ function updateCompass() {
   for (const [d, lbl] of COMP_MARKS) {
     let diff = ((d - deg + 540) % 360) - 180;
     if (Math.abs(diff) <= 75) html += `<span class="${lbl.length === 1 ? 'card' : ''}" style="left:${(w / 2 + diff * pxPerDeg).toFixed(1)}px">${lbl}</span>`;
+  }
+  if (G.role === 'hunter' && G.pings?.length) {
+    const nowP = performance.now();
+    const alivePings = G.pings.filter(p => p.until > nowP);
+    if (alivePings.length) {
+      let best = alivePings[0], bd = Infinity;
+      for (const pg of alivePings) { const dd = Math.hypot(pg.x - ctl.x, pg.z - ctl.z); if (dd < bd) { bd = dd; best = pg; } }
+      const bear = ((Math.atan2(best.x - ctl.x, best.z - ctl.z) * 180 / Math.PI) % 360 + 360) % 360;
+      const diff = ((bear - deg + 540) % 360) - 180;
+      if (Math.abs(diff) <= 75) {
+        const col = best.kind === 'radar' ? '#ff5a52' : '#ffc53d';
+        html += `<span style="left:${(w / 2 + diff * pxPerDeg).toFixed(1)}px;color:${col};font-weight:800">●</span>`;
+      }
+    }
   }
   tr.innerHTML = html;
 }
