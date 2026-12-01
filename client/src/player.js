@@ -185,6 +185,7 @@ export class Controller {
       }
     }
     const cd = Math.hypot(x - this.x, z - this.z);
+    if (cd < 0.25) return;
     if (cd < 2.5) {
       this.x += (x - this.x) * 0.45;
       this.z += (z - this.z) * 0.45;

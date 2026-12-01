@@ -367,7 +367,7 @@ export class Room {
     // Per-match zone: fresh radii and fresh phase lengths every match, so
     // no two matches play the same. Tests that set zoneRadius keep the
     // fixed values (and the fixed phase list) for determinism.
-    const zoneRadius = TEST.zoneRadius ? CFG.zoneRadius : rollZoneRadii(rnd);
+    const zoneRadius = TEST.zoneRadius ? CFG.zoneRadius : rollZoneRadii(rnd, this.mode);
     const def = { ...mode, phases: TEST.zoneRadius ? mode.phases : jitterPhases(mode.phases, mode.total, rnd) };
     // Match centre: any playable spot on the big Dhaka map, not just the
     // 10 named areas. Tests keep the fixed area override.
@@ -894,10 +894,16 @@ export class Room {
       if (d - maxD > 1.5) strike = true;
     }
     nx = Math.max(1, Math.min(OVERVIEW.w - 1, nx)); nz = Math.max(1, Math.min(OVERVIEW.h - 1, nz));
-    // Only block if destination is inside a wall, or a large jump (>1.5m) crosses a building
-    if (mt.world.blocked(nx, nz) || (d > 1.5 && mt.world.segmentBlocked(p.x, p.z, nx, nz))) {
-      nx = p.x; nz = p.z; corrected = true;
-      if (d > 1.5) strike = true;
+    // Only block if destination is inside a wall (and player isn't escaping one), or a large jump (>1.5m) crosses a building
+    const wasBlocked = mt.world.blocked(p.x, p.z);
+    if ((!wasBlocked && mt.world.blocked(nx, nz)) || (d > 1.5 && mt.world.segmentBlocked(p.x, p.z, nx, nz))) {
+      // Allow axis-aligned sliding along walls instead of pinning both axes
+      if (!wasBlocked && d <= 1.5 && !mt.world.blocked(nx, p.z)) { nz = p.z; }
+      else if (!wasBlocked && d <= 1.5 && !mt.world.blocked(p.x, nz)) { nx = p.x; }
+      else {
+        nx = p.x; nz = p.z; corrected = true;
+        if (d > 1.5) strike = true;
+      }
     }
     const moved = Math.hypot(nx - p.x, nz - p.z);
     p.budget = Math.max(0, p.budget - moved);
