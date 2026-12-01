@@ -26,7 +26,62 @@ export class ChatStore {
     this.messages = []; // { id, fromId, toId, body, kind, roomCode, createdAt, deliveredAt, readAt, deleted }
     this.rateLog = new Map(); // pid -> [timestamps]
     this.reports = [];
+    this.db = null;
     this._load();
+  }
+
+  async attachDb(pool) {
+    this.db = pool;
+    const cutoff = Date.now() - RETENTION_MS;
+    await pool.query('DELETE FROM messages WHERE created_at < $1', [cutoff]).catch(() => {});
+    const res = await pool.query(
+      'SELECT id, from_id, to_id, body, kind, room_code, created_at, delivered_at, read_at, deleted FROM messages WHERE created_at >= $1 ORDER BY created_at ASC',
+      [cutoff]
+    );
+    if (!res.rows.length && this.messages.length) {
+      for (const m of this.messages) this._upsertMessage(m);
+      return;
+    }
+    const existingIds = new Set(this.messages.map(m => m.id));
+    const merged = [];
+    for (const r of res.rows) {
+      if (!existingIds.has(r.id)) {
+        merged.push({
+          id: r.id,
+          fromId: r.from_id,
+          toId: r.to_id,
+          body: r.body,
+          kind: r.kind || 'text',
+          roomCode: r.room_code || null,
+          createdAt: Number(r.created_at),
+          deliveredAt: r.delivered_at != null ? Number(r.delivered_at) : null,
+          readAt: r.read_at != null ? Number(r.read_at) : null,
+          deleted: !!r.deleted,
+        });
+      }
+    }
+    if (merged.length) {
+      this.messages = merged.concat(this.messages).sort((a, b) => a.createdAt - b.createdAt);
+    }
+  }
+
+  _upsertMessage(m) {
+    if (!this.db) return;
+    this.db.query(
+      `INSERT INTO messages (id, from_id, to_id, body, kind, room_code, created_at, delivered_at, read_at, deleted)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (id) DO UPDATE SET
+         delivered_at = COALESCE(EXCLUDED.delivered_at, messages.delivered_at),
+         read_at = COALESCE(EXCLUDED.read_at, messages.read_at),
+         deleted = EXCLUDED.deleted`,
+      [
+        m.id, m.fromId, m.toId, m.body, m.kind || 'text', m.roomCode || null,
+        Math.floor(m.createdAt),
+        m.deliveredAt != null ? Math.floor(m.deliveredAt) : null,
+        m.readAt != null ? Math.floor(m.readAt) : null,
+        !!m.deleted,
+      ]
+    ).catch(() => {});
   }
 
   _load() {
@@ -90,6 +145,7 @@ export class ChatStore {
     });
     if (delivered) msg.deliveredAt = now;
     this._save();
+    this._upsertMessage(msg);
     return { ok: true, msg };
   }
 
@@ -103,6 +159,7 @@ export class ChatStore {
       if (m.toId === id && !m.deliveredAt && !m.deleted) {
         m.deliveredAt = now;
         changed = true;
+        this._upsertMessage(m);
         if (!notifySenders.has(m.fromId)) notifySenders.set(m.fromId, []);
         notifySenders.get(m.fromId).push(m.id);
       }
@@ -138,6 +195,7 @@ export class ChatStore {
       if (m.fromId === fid && m.toId === me && !m.readAt && !m.deleted) {
         m.readAt = now;
         if (!m.deliveredAt) m.deliveredAt = now;
+        this._upsertMessage(m);
         ids.push(m.id);
       }
     }
@@ -168,6 +226,7 @@ export class ChatStore {
     if (!m) return { ok: false };
     m.deleted = true;
     this._save();
+    this._upsertMessage(m);
     this.fs.sendTo(m.toId, { t: 'dm:deleted', id: m.id, fromId: me });
     return { ok: true, id: m.id, toId: m.toId };
   }

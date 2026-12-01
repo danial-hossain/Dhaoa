@@ -9,6 +9,7 @@ import { Room } from './room.js';
 import { RateLimiter, ANTICHEAT } from './anticheat.js';
 import { FriendStore } from './friends.js';
 import { ChatStore } from './chat.js';
+import { createDb } from './db.js';
 
 const friendStore = new FriendStore();
 const chatStore = new ChatStore(friendStore);
@@ -18,6 +19,12 @@ const PORT = Number(process.env.PORT || 3000);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DIST = path.join(ROOT, 'dist');
 const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+createDb(log).then(async pool => {
+  if (!pool) return;
+  await friendStore.attachDb(pool);
+  await chatStore.attachDb(pool);
+}).catch(e => log('DB init error:', e.message));
 
 const app = express();
 // /health: the cheapest possible ping target for uptime pingers (cron-job.org

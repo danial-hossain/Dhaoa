@@ -36,7 +36,127 @@ export class FriendStore {
     this.invites = new Map();     // inviteId -> { id, from, to, roomCode, expiresAt }
     this.recentAccepted = new Map(); // `${to}|${inviteId}` -> { roomCode, at }
     this._lastSaveAt = 0;
+    this.db = null;
+    this._syncTimer = null;
+    this._syncing = false;
+    this._syncPending = false;
     this._load();
+  }
+
+  async attachDb(pool) {
+    this.db = pool;
+    const [uRes, aRes, fRes] = await Promise.all([
+      pool.query('SELECT id, display_name, invisible, last_seen, reports FROM users'),
+      pool.query('SELECT old_id, new_id FROM aliases'),
+      pool.query('SELECT user_a, user_b, status, requested_by, created_at, accepted_at FROM friendships'),
+    ]);
+    if (!uRes.rows.length && !aRes.rows.length && !fRes.rows.length && (this.users.size || this.friendships.size || this.aliases.size)) {
+      await this._syncDbNow();
+      return;
+    }
+    for (const r of uRes.rows) {
+      if (!this.users.has(r.id)) {
+        this.users.set(r.id, {
+          id: r.id,
+          displayName: r.display_name,
+          invisible: !!r.invisible,
+          lastSeen: Number(r.last_seen) || Date.now(),
+          reports: Array.isArray(r.reports) ? r.reports : [],
+        });
+      }
+    }
+    for (const r of aRes.rows) {
+      if (!this.aliases.has(r.old_id)) this.aliases.set(r.old_id, r.new_id);
+    }
+    for (const r of fRes.rows) {
+      const k = pairKey(r.user_a, r.user_b);
+      if (!this.friendships.has(k)) {
+        this.friendships.set(k, {
+          userA: r.user_a,
+          userB: r.user_b,
+          status: r.status,
+          requestedBy: r.requested_by,
+          createdAt: Number(r.created_at) || Date.now(),
+          acceptedAt: r.accepted_at != null ? Number(r.accepted_at) : null,
+        });
+      }
+    }
+  }
+
+  _scheduleDbSync() {
+    if (!this.db || this._syncTimer) return;
+    this._syncTimer = setTimeout(() => {
+      this._syncTimer = null;
+      this._syncDbNow().catch(() => {});
+    }, 50);
+  }
+
+  async _syncDbNow() {
+    if (!this.db) return;
+    if (this._syncing) { this._syncPending = true; return; }
+    this._syncing = true;
+    try {
+      const users = [...this.users.values()];
+      const aliases = [...this.aliases.entries()];
+      const friendships = [...this.friendships.values()];
+      const client = await this.db.connect();
+      try {
+        await client.query('BEGIN');
+        for (const u of users) {
+          await client.query(
+            `INSERT INTO users (id, display_name, invisible, last_seen, reports)
+             VALUES ($1, $2, $3, $4, $5::jsonb)
+             ON CONFLICT (id) DO UPDATE SET
+               display_name = EXCLUDED.display_name,
+               invisible = EXCLUDED.invisible,
+               last_seen = GREATEST(users.last_seen, EXCLUDED.last_seen),
+               reports = EXCLUDED.reports`,
+            [u.id, u.displayName || u.id, !!u.invisible, Math.floor(u.lastSeen || Date.now()), JSON.stringify(u.reports || [])]
+          );
+        }
+        for (const [oldId, newId] of aliases) {
+          await client.query(
+            `INSERT INTO aliases (old_id, new_id) VALUES ($1, $2)
+             ON CONFLICT (old_id) DO UPDATE SET new_id = EXCLUDED.new_id`,
+            [oldId, newId]
+          );
+        }
+        const keys = [];
+        for (const f of friendships) {
+          keys.push(pairKey(f.userA, f.userB));
+          await client.query(
+            `INSERT INTO friendships (user_a, user_b, status, requested_by, created_at, accepted_at)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (user_a, user_b) DO UPDATE SET
+               status = EXCLUDED.status,
+               requested_by = EXCLUDED.requested_by,
+               created_at = EXCLUDED.created_at,
+               accepted_at = EXCLUDED.accepted_at`,
+            [f.userA, f.userB, f.status, f.requestedBy, Math.floor(f.createdAt || Date.now()), f.acceptedAt != null ? Math.floor(f.acceptedAt) : null]
+          );
+        }
+        if (keys.length) {
+          await client.query(
+            `DELETE FROM friendships WHERE (LEAST(user_a, user_b) || '|' || GREATEST(user_a, user_b)) <> ALL($1::text[])`,
+            [keys]
+          );
+        } else {
+          await client.query('DELETE FROM friendships');
+        }
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
+    } finally {
+      this._syncing = false;
+      if (this._syncPending) {
+        this._syncPending = false;
+        this._scheduleDbSync();
+      }
+    }
   }
 
   _saveThrottled() {
@@ -67,6 +187,7 @@ export class FriendStore {
       }));
       fs.renameSync(tmp, this.filePath);
     } catch {}
+    this._scheduleDbSync();
   }
 
   resolveId(raw) {
