@@ -217,20 +217,27 @@ export class CharacterLib {
     const url = /^https?:\/\//.test(file) ? file : BASE + file;
     const opts = /\.vrm($|\?)/i.test(url) ? { pluginExtension: '.glb' } : undefined;
     const delays = [400, 1000, 2000];
-    for (let attempt = 0; attempt <= delays.length; attempt++) {
-      try {
-        const c = await LoadAssetContainerAsync(url, this.scene, opts);
-        for (const g of c.animationGroups) g.stop();
-        if (location.search.includes('debug=1')) {
-          console.info('[char]', file, 'clips:', c.animationGroups.map(g => `${g.name}(${(g.to - g.from).toFixed(2)}s)`));
+    const ld = typeof document !== 'undefined' ? document.getElementById('loading') : null;
+    const ldTimer = ld ? setTimeout(() => { ld.textContent = 'চরিত্র লোড হচ্ছে…'; ld.hidden = false; }, 250) : null;
+    try {
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const c = await LoadAssetContainerAsync(url, this.scene, opts);
+          for (const g of c.animationGroups) g.stop();
+          if (location.search.includes('debug=1')) {
+            console.info('[char]', file, 'clips:', c.animationGroups.map(g => `${g.name}(${(g.to - g.from).toFixed(2)}s)`));
+          }
+          return c;
+        } catch (e) {
+          if (attempt < delays.length) { await new Promise(r => setTimeout(r, delays[attempt])); continue; }
+          if (file === this.manifest.animSource) throw e;
+          console.warn('character file failed after retries, using animation-source body:', file);
+          return this.#loadFile(this.manifest.animSource);
         }
-        return c;
-      } catch (e) {
-        if (attempt < delays.length) { await new Promise(r => setTimeout(r, delays[attempt])); continue; }
-        if (file === this.manifest.animSource) throw e;
-        console.warn('character file failed after retries, using animation-source body:', file);
-        return this.#loadFile(this.manifest.animSource);
       }
+    } finally {
+      if (ldTimer) clearTimeout(ldTimer);
+      if (ld && ld.textContent === 'চরিত্র লোড হচ্ছে…') ld.hidden = true;
     }
   }
 

@@ -220,7 +220,7 @@ For development, run `npm run dev`. It starts the server, and Vite on :5173 with
 On the free plan the service sleeps after 15 minutes without traffic. The first visit after that takes about a minute — the game shows a "সার্ভার জাগছে…" screen and retries automatically, but you can avoid the wait entirely with a free uptime pinger:
 
 1. Create a free account at https://cron-job.org (no card needed).
-2. Create a cronjob: URL `https://dhaoa.onrender.com/health`, every 10 minutes.
+2. Create a monitor (e.g. UptimeRobot or cron-job.org): URL `https://dhaoa.onrender.com/health`, every 5 minutes.
 3. That is all — the tiny `/health` endpoint answers instantly and keeps the service warm. It does not wake the game or create rooms; it only proves the server is up.
 
 Paid option: Render's paid plans (Starter, from about $7/month) never sleep, so the first load is always fast and no pinger is needed.

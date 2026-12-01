@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import compression from 'compression';
 import { WebSocketServer } from 'ws';
@@ -17,7 +18,7 @@ const chatStore = new ChatStore(friendStore);
 setInterval(() => friendStore.sweepStalePresence(), 15000);
 
 const PORT = Number(process.env.PORT || 3000);
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 let storageMode = 'json';
