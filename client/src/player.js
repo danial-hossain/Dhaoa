@@ -37,6 +37,7 @@ export class Controller {
 
   lock() {
     const c = this.canvas;
+    try { c.focus({ preventScroll: true }); } catch {}
     if (document.pointerLockElement === c) return;
     const onFail = () => { if (this.onLockFail) this.onLockFail(); };
     try {
@@ -97,6 +98,7 @@ export class Controller {
     this.vx += (wx - this.vx) * acc; this.vz += (wz - this.vz) * acc;
     this.#move(this.vx * dt, this.vz * dt);
     speed = Math.hypot(this.vx, this.vz);
+    if (!moving && speed < 0.05) { this.vx = 0; this.vz = 0; speed = 0; }
     this.speed = speed;
     // jump
     if (!this.frozen && (K.Space || T.jump) && this.y <= 0.001 && !this.crouch) this.vy = 5.2;

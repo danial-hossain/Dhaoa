@@ -1481,6 +1481,17 @@ function startMatch(m, spectate) {
   G.me = new PlayerAvatar(world.scene, chars, G.id, '', m.you.look || m.you.char || 'xbot');
   G.myChar = m.you.char || 'xbot';
   G.me.setRole(G.role === 'hunter' ? 'hunter' : 'hider');
+  const charLd = $('charloading');
+  if (charLd && G.alive) {
+    charLd.hidden = false;
+    const hideCharLd = () => { if (charLd) charLd.hidden = true; };
+    const charLdTimer = setTimeout(hideCharLd, 8000);
+    G.me.ready.then(inst => {
+      clearTimeout(charLdTimer);
+      hideCharLd();
+      if (!inst && G.match) toast('চরিত্র লোড ব্যর্থ হয়েছে — পুনরায় চেষ্টা করুন');
+    });
+  }
   ctl.place(m.you.x, m.you.z, m.you.yaw);
   places.ensureAround(m.you.x, m.you.z, 700);
   ctl.pitch = 0.18; ctl.camSnap = true;
@@ -1822,13 +1833,22 @@ function updateLockHint() {
   h.hidden = !show;
   if (show) {
     const cooling = performance.now() - lockErrAt < 1800;
-    h.querySelector('b').textContent = 'ক্লিক করে আবার খেলুন';
+    h.querySelector('b').textContent = 'ক্লিক করে খেলা চালু করুন';
     h.querySelector('span').textContent = cooling ? 'এক সেকেন্ড পরে আবার ক্লিক করুন' : 'Esc চাপলে মাউস ছাড়া পাবে';
   }
 }
 document.addEventListener('pointerlockchange', updateLockHint);
 document.addEventListener('pointerlockerror', () => { lockErrAt = performance.now(); updateLockHint(); });
 addEventListener('focus', updateLockHint);
+let dbgOpen = SHOW_DBG;
+addEventListener('keydown', e => {
+  if (e.code === 'F3' && G.match) {
+    e.preventDefault();
+    dbgOpen = !dbgOpen;
+    if ($('dbg')) $('dbg').hidden = !dbgOpen;
+    if (dbgOpen) console.info('[input/dbg] enabled', { pointerLock: document.pointerLockElement === $('c'), activeEl: document.activeElement?.tagName });
+  }
+});
 
 // Compass bar (N, NE, E, SE, S, SW, W, NW)
 const COMP_MARKS = [[0, 'N'], [45, 'NE'], [90, 'E'], [135, 'SE'], [180, 'S'], [225, 'SW'], [270, 'W'], [315, 'NW']];
@@ -1953,8 +1973,9 @@ function setW(el, pct) { const v = Math.round(pct * 2) / 2; if (hudCache[el.id +
 function setCls(el, c) { if (hudCache[el.id + ':c'] !== c) { hudCache[el.id + ':c'] = c; el.className = c; } }
 
 // ---------------------------------------------------------------- frame loop
-let lobbyAng = 0, tick = 0;
+let lobbyAng = 0, tick = 0, lowFpsSec = 0, lastDbgSec = 0;
 world.scene.onBeforeRenderObservable.add(() => {
+  try {
   const dt = Math.min(world.engine.getDeltaTime() / 1000, 0.1);
   // catch slow-mo: character animations run at ~0.35x for ~0.4 s after a
   // catch the local player is involved in (see catchFeel). Set here, before
@@ -2130,14 +2151,32 @@ world.scene.onBeforeRenderObservable.add(() => {
     updateLockHint();
     if (tc) tc.sync(G.alive && G.role === 'hunter');
   }
-  if (SHOW_DBG && tick % 15 === 0 && $('dbg')) {
-    const st = world.getStats(), cp = world.camera.position, cr = world.camera.rotation;
+  if (tick % 15 === 0 && $('dbg')) {
+    const st = world.getStats(), cp = world.camera.position;
     const camD = Math.hypot(cp.x - ctl.x, cp.y - ctl.y, cp.z - ctl.z);
-    if (G.alive && camD < 1.0) console.warn('Camera distance < 1.0m:', camD.toFixed(2));
     const vis = G.me ? G.me.root.isEnabled() : false;
     const locked = document.pointerLockElement === $('c') ? 'Y' : 'N';
-    $('dbg').hidden = false;
-    setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) DC:${st.draws} TRI:${st.tris} MEM:${st.geos}G/${st.texs}T PR:${st.pr} Q:${st.q} LOCK:${locked} D:${camD.toFixed(1)}m VIS:${vis ? 'Y' : 'N'} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')} AV:${G.avatars.size}`);
+    const pingMs = Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))));
+    if (dbgOpen) {
+      $('dbg').hidden = false;
+      setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) PING:${pingMs}ms DC:${st.draws} TRI:${st.tris} Q:${st.q} LOCK:${locked} POS:(${ctl.x.toFixed(1)},${ctl.z.toFixed(1)}) SP:${ctl.speed.toFixed(1)} VIS:${vis ? 'Y' : 'N'} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')}`);
+    }
+    const nowSec = Math.floor(performance.now() / 1000);
+    if (nowSec !== lastDbgSec) {
+      lastDbgSec = nowSec;
+      if (dbgOpen) console.info('[pos/input]', { x: +ctl.x.toFixed(2), z: +ctl.z.toFixed(2), sp: +ctl.speed.toFixed(2), keys: Object.keys(ctl.keys).filter(k => ctl.keys[k]), lock: locked });
+      if (st.fps > 0 && st.fps < 20) {
+        lowFpsSec++;
+        if (lowFpsSec === 3) {
+          console.warn(`[perf] Low FPS (${st.fps}) for 3s — lowering quality`);
+          const tiers = ['high', 'medium', 'low', 'ultralow'];
+          const idx = tiers.indexOf(world.quality);
+          if (idx >= 0 && idx < tiers.length - 1) world.setQuality(tiers[idx + 1]);
+        }
+      } else {
+        lowFpsSec = 0;
+      }
+    }
   }
   // Team-separated match-wide voice (~4x/s): hunters talk with hunters, hiders with hiders.
   // s.pl always includes all same-team alive players globally across the map.
@@ -2168,6 +2207,9 @@ world.scene.onBeforeRenderObservable.add(() => {
     }
   }
   if (bigOpen && tick % 15 === 0) drawBig();
+  } catch (err) {
+    console.error('[frame error]', err);
+  }
 });
 
 window.__booted = true;

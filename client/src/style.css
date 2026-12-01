@@ -381,7 +381,8 @@ body.locked #c { cursor: none; }
 #center small { display: block; font-size: 18px; font-weight: 600; margin-top: 4px; }
 #blind { position: fixed; inset: 0; background: radial-gradient(ellipse at center, #1a0606, #050608 70%); display: grid; place-items: center; text-align: center; pointer-events: none; z-index: 15; }
 #blind b { font-size: 46px; color: var(--red2); font-weight: 800; } #blind p { color: var(--dim); margin: 4px 0; } #blind strong { font-size: 76px; font-weight: 800; font-variant-numeric: tabular-nums; }
-#loading { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); font-size: 14px; z-index: 20; }
+#loading { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); font-size: 14px; z-index: 20; pointer-events: none; }
+#charloading { position: fixed; bottom: clamp(148px, 24vh, 230px); left: 50%; transform: translateX(-50%); font-size: 14px; z-index: 20; pointer-events: none; }
 #spec { position: fixed; bottom: 96px; left: 50%; transform: translateX(-50%); font-size: 14px; z-index: 20; }
 #dbg { position: fixed; left: 16px; top: 144px; z-index: 20; font-family: var(--mono); font-size: 12px; padding: 4px 10px; opacity: .9; }
 #tcatch { background: rgba(229,57,47,.88); border-color: rgba(255,190,180,.65); color: #fff; }

@@ -114,13 +114,14 @@ export class PlayerAvatar {
     this.fallback.setRole(this.role);
     // charId is either a roster id or a custom look object (character creator)
     const look = charId && typeof charId === 'object' ? charId : null;
-    lib.create(look ? 'xbot' : charId, `${id}_${Math.random().toString(36).slice(2, 7)}`, look).then(inst => {
+    this.ready = lib.create(look ? 'xbot' : charId, `${id}_${Math.random().toString(36).slice(2, 7)}`, look).then(inst => {
       if (this.dead) { inst.dispose(); return; }
       if (this.fallback) { this.fallback.dispose(); this.fallback = null; }
       inst.root.parent = this.root; this.inst = inst; inst.setRole(this.role);
       for (const m of inst.meshes) m.alwaysSelectAsActiveMesh = true;
       if (this._detailFar) inst.setDetail(true);
-    }).catch(e => console.error('character load failed', charId, e));
+      return inst;
+    }).catch(e => { console.error('character load failed', charId, e); return null; });
   }
   setRole(role) { this.role = role; if (this.fallback) this.fallback.setRole(role); if (this.inst) this.inst.setRole(role); }
   // LOD (see CharacterInstance.setDetail): the model may still be loading,
