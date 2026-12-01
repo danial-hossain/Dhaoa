@@ -135,11 +135,11 @@ export class PlayerAvatar {
   // frame from the heartbeat level. No-op until the model has loaded.
   tremble(v) { if (this.inst) this.inst.tremble(v); }
   showTag(on) { Avatar.prototype.showTag.call(this, on); }
-  pose(x, y, z, yaw, crouch, speed, dt) {
+  pose(x, y, z, yaw, crouch, speed, dt, direct = false) {
     const cur = this.root.position;
     const dx = x - cur.x, dz = z - cur.z;
     const d2 = dx * dx + dz * dz;
-    if (cur.lengthSquared() < 0.001 || d2 > 9) {
+    if (direct || cur.lengthSquared() < 0.001 || d2 > 9) {
       cur.set(x, y, z);
     } else {
       const a = 1 - Math.exp(-Math.max(0.01, dt) * 18);
