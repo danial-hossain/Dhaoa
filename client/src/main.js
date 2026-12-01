@@ -618,6 +618,8 @@ function toggleBig(v) {
   ctl.lookPaused = v || ($('scoreboard') && !$('scoreboard').hidden);
   if (tc) tc.show(!v && !!G.match);
   if (v) drawBig();
+  else if (!TOUCH && G.match && document.pointerLockElement !== $('c')) ctl.lock();
+  updateLockHint();
 }
 $('bmapclose').onclick = () => toggleBig(false);
 // the map button lives in the side icon column now (not in the touch
@@ -626,7 +628,7 @@ $('bmapclose').onclick = () => toggleBig(false);
 if (!TOUCH) { const tm = $('tmap'); if (tm) tm.onclick = () => toggleBig(!bigOpen); }
 // tap the map to close it (ignore the tap that opened it)
 $('bc').addEventListener('click', () => { if (TOUCH && performance.now() - bigOpenedAt > 450) toggleBig(false); });
-addEventListener('keydown', e => { if (e.code === 'KeyM' && G.match && !(e.target && e.target.tagName === 'INPUT')) toggleBig(!bigOpen); });
+addEventListener('keydown', e => { if (e.code === 'KeyM' && G.match && !(e.target && e.target.tagName === 'INPUT')) toggleBig(!bigOpen); }, true);
 
 // ---------------------------------------------------------------- networking
 function connect(join) {
@@ -1401,17 +1403,20 @@ function toggleScoreboard(v) {
   $('scoreboard').hidden = !v;
   ctl.lookPaused = v || bigOpen;
   if (v) renderScoreboard();
+  else if (!TOUCH && G.match && document.pointerLockElement !== $('c')) ctl.lock();
+  updateLockHint();
 }
 if ($('btab')) $('btab').onclick = () => toggleScoreboard($('scoreboard').hidden);
 if ($('bsbclose')) $('bsbclose').onclick = () => toggleScoreboard(false);
-addEventListener('keydown', e => {
+document.addEventListener('keydown', e => {
   if (e.code === 'Tab' && G.match && !(e.target && e.target.tagName === 'INPUT')) {
     e.preventDefault();
+    e.stopPropagation();
     if (!e.repeat) toggleScoreboard($('scoreboard').hidden);
   } else if (e.code === 'Escape' && G.match && !$('scoreboard').hidden) {
     toggleScoreboard(false);
   }
-});
+}, true);
 
 const bnFmt = new Intl.NumberFormat('bn-BD');
 const bnNum = n => bnFmt.format(Number(n) || 0);
@@ -1541,7 +1546,7 @@ function updateLockHint() {
   if (TOUCH) { $('lockhint').hidden = true; return; }
   const locked = document.pointerLockElement === $('c');
   document.body.classList.toggle('locked', locked);
-  const modalOpen = bigOpen || !$('leaveconfirm').hidden;
+  const modalOpen = bigOpen || !$('leaveconfirm').hidden || ($('scoreboard') && !$('scoreboard').hidden);
   const show = !!G.match && !$('hud').hidden && !locked && !modalOpen;
   const h = $('lockhint');
   h.hidden = !show;
