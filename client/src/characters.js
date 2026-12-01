@@ -707,15 +707,30 @@ export class CharacterInstance {
     const sEnv = this.stumbleT < 0 ? 0 : Math.sin(Math.PI * Math.min(1, this.stumbleT / 0.9));
     const tr = this.trembleL;
     const amp = this._strideAmp || 1;
+    this.root.computeWorldMatrix(true);
+    const right = Vector3.TransformNormal(Vector3.Right(), this.root.getWorldMatrix()).normalize();
+    const lowerArm = (arm, fa, sideSign) => {
+      if (!arm || !fa) return;
+      fa.getAbsolutePosition().subtractToRef(arm.getAbsolutePosition(), _td);
+      if (_td.lengthSquared() < 1e-8) return;
+      _td.normalize();
+      if (_td.y <= -0.45) return; // already hanging naturally down
+      const target = right.scale(sideSign * 0.22).add(new Vector3(0, -0.975, 0)).normalize();
+      const axis = Vector3.Cross(_td, target);
+      if (axis.lengthSquared() < 1e-8) return;
+      const dot = Math.max(-1, Math.min(1, Vector3.Dot(_td, target)));
+      bendWorld(arm, axis.normalize(), Math.acos(dot));
+    };
     if (w < 0.01 && kEnv === 0 && sEnv === 0 && tr < 0.01 && amp <= 1.01) {
       this.body.position.y = this.baseY; this.body.position.x = 0; this.body.position.z = 0;
+      this.body.computeWorldMatrix(true);
+      for (const n of this.body.getChildTransformNodes(false)) n.computeWorldMatrix(true);
+      lowerArm(b.lArm, b.lFA, -1); lowerArm(b.rArm, b.rFA, 1);
       return;
     }
     const a = 0.95 * w;            // thigh forward (~55 degrees)
     const kb = 1.65 * w;           // knee bend (~95 degrees)
     const lean = 0.5 * w;          // torso lean forward
-    this.root.computeWorldMatrix(true);
-    const right = Vector3.TransformNormal(Vector3.Right(), this.root.getWorldMatrix()).normalize();
     // hips: crouch drops them, the kick/stumble add a small hop
     this.body.position.y = this.baseY - (this.thigh * (1 - Math.cos(a)) + this.shin * (1 - Math.cos(kb - a)))
       + 0.06 * kEnv + 0.12 * sEnv;
@@ -727,17 +742,9 @@ export class CharacterInstance {
     this.body.position.x = tr > 0.01 ? Math.sin(tt * 31) * 0.012 * tr : 0;
     this.body.computeWorldMatrix(true);
     for (const n of this.body.getChildTransformNodes(false)) n.computeWorldMatrix(true);
-    // Stride amplification (round 8, see animate()): lengthen the hip swing
-    // so the stride grows toward the ground speed and the feet plant
-    // instead of skidding. The swing is measured from the thigh direction
-    // each frame, so it stays in phase with the clip; the extra bend is
-    // proportional to the current swing, so it amplifies forward and back
-    // alike. Measured for both legs first, then applied, so one leg's bend
-    // cannot contaminate the other's measurement. (bendWorld rotates about
-    // the world right axis; a negative angle swings the thigh forward, as
-    // in the crouch below.)
+    lowerArm(b.lArm, b.lFA, -1); lowerArm(b.rArm, b.rFA, 1);
     if (amp > 1.01 && b.lUp && b.rUp && b.lLeg && b.rLeg) {
-      const fwd = Vector3.TransformNormal(Vector3.Forward(), this.body.getWorldMatrix()).normalize();
+      const fwd = Vector3.TransformNormal(Vector3.Forward(), this.root.getWorldMatrix()).normalize();
       const swL = thighSwing(b.lUp, b.lLeg, fwd);
       const swR = thighSwing(b.rUp, b.rLeg, fwd);
       bendWorld(b.lUp, right, -swL * (amp - 1));
