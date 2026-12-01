@@ -215,7 +215,7 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 .cbar i { display: block; height: 100%; width: 35%; background: linear-gradient(90deg, var(--gold), var(--red2)); border-radius: 999px; transition: width .25s ease; }
 @media (max-width: 899px) and (min-height: 501px) {
   .screen { background: rgba(0,0,0,.55); }
-  .lob { width: 100%; max-width: 520px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom)); gap: 10px; }
+  .lob { width: 100%; max-width: 520px; margin: 0 auto; padding: max(60px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom)); gap: 10px; }
   .brand h1 { font-size: clamp(38px, 10vw, 54px); }
   .idbar { margin-top: 8px; gap: 6px; }
   .idpill { min-height: 40px !important; height: 40px; font-size: 13px !important; padding: 0 10px !important; }
@@ -235,8 +235,17 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
   .room-right { margin-top: 0; padding: 10px 12px; }
   .room-center { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
   .room-center .leave-btn { min-height: 48px; padding: 0 12px; flex-shrink: 0; }
+  /* the leave button must size to its content in the row layout — width:100%
+     (base #bleave rule) squeezes the Ready/Start buttons off-screen.
+     NOTE: the selector needs the extra specificity — the base #bleave rule
+     sits later in this file and would otherwise win. */
+  #lobby.in-room #bleave { width: auto; margin-top: 0; }
+  /* the in-room lobby keeps its own padding rule (higher specificity than
+     .lob above), so the top padding must be set here too, or the fixed
+     "?" / gear buttons cover the room-code card's copy button */
+  #lobby.in-room .lob { padding-top: max(60px, env(safe-area-inset-top)); }
   .room-center-bot { flex: 1; padding-bottom: 0; gap: 4px; }
-  .room-center-bot .room-actions { gap: 8px; }
+  .room-center-bot .room-actions { grid-template-columns: 1fr; gap: 8px; }
   .room-center-bot .room-actions button { min-height: 48px; font-size: 15px; }
   .pgrid { grid-template-columns: 1fr; }
   .osm-credit { display: none; }
@@ -328,8 +337,8 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 #zonepill b { font-size: 14px; font-weight: 800; color: #fff; flex: 1; text-align: right; }
 #zonepill .zprog { display: block; height: 4px; border-radius: 999px; background: rgba(255,255,255,.16); overflow: hidden; }
 #zonepill .zprog em { display: block; height: 100%; width: 0; background: #fff; transition: width .25s linear, background-color .25s ease; }
-#zonepill .zdist { font-size: 13px; color: #d8e7ff; text-align: right; }
-#zonepill .znext { font-size: 12px; color: #b8c6db; text-align: right; }
+#zonepill .zdist { font-size: 13px; color: #d8e7ff; text-align: right; min-width: 0; }
+#zonepill .znext { font-size: 12px; color: #b8c6db; text-align: right; min-width: 0; }
 #zonepill.warn { border-color: rgba(255,197,61,.7); }
 #zonepill.warn .ztri, #zonepill.warn b { color: #ffd466; }
 #zonepill.warn .zprog em { background: #ffc53d; }
@@ -601,7 +610,7 @@ body.locked #c { cursor: none; }
 @media (prefers-reduced-motion: reduce) {
   .res { animation: none; }
 }
-#bleave { width: 100%; margin-top: 10px; }
+#bleave { width: 100%; margin-top: 10px; background: rgba(229,57,47,.14); border-color: rgba(255,138,122,.45); color: #ffb3a8; }
 
 #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--glass); border: 1px solid var(--line); color: var(--ink); padding: 9px 16px; border-radius: 12px; opacity: 0; transition: opacity .2s; z-index: 30; pointer-events: none; }
 #toast.on { opacity: 1; }
@@ -717,8 +726,15 @@ body.locked #c { cursor: none; }
   .brand .kicker { margin-bottom: 2px; font-size: 12px; }
   .idbar { margin-top: 6px; gap: 6px; }
   .idpill { min-height: 40px !important; height: 40px; font-size: 13px !important; }
-  #join { grid-column: 2; padding: 10px 12px; gap: 6px; }
+  #join { grid-column: 2; padding: 8px 12px; gap: 4px; }
   #namehint { display: none; }
+  /* empty error lines must not eat vertical space on a short screen */
+  #jerr:empty, #rerr:empty { display: none; }
+  #join .srvstatus { margin-top: 6px; }
+  /* the fixed "?" / gear buttons sit on top of the join panel's name field —
+     park them bottom-left in the start lobby (the room lobby keeps them
+     top-right, where the players panel's margin clears them) */
+  #lobby:not(.in-room) .lob-top-actions { top: auto; bottom: max(12px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); right: auto; }
   #bquick { min-height: 48px; padding: 6px 12px; margin-top: 4px; }
   #bquick span { font-size: 18px; }
   .or { margin: 4px 0; }
@@ -726,19 +742,72 @@ body.locked #c { cursor: none; }
   .room-grid {
     grid-template-columns: 1fr 1fr;
     grid-template-rows: 1fr auto;
-    grid-template-areas: "left right" "center right";
+    /* the action bar spans both columns in its own row, so no panel can
+       cover the Ready / Start / Leave buttons */
+    grid-template-areas: "left right" "center center";
     gap: 10px;
   }
   .room-left { padding: 10px 12px; gap: 6px; }
   .room-left .roomhead b { font-size: 24px; }
   .room-left .room-invite-row .inv-act { min-height: 44px; font-size: 14px; }
   .room-left .wait-hi { display: none; }
+  /* the mic row does not fit in the short room card — the mic toggle also
+     lives in the in-match HUD */
+  .room-left .roomvoice { display: none; }
   .room-right { margin-top: 40px; padding: 10px 12px; }
   .room-center { flex-direction: row; align-items: center; gap: 8px; }
   .room-center .leave-btn { min-height: 44px; font-size: 13px; }
+  /* the leave button must size to its content in the row layout — width:100%
+     (base #bleave rule) squeezes the Ready/Start buttons under the panel */
+  #bleave { width: auto; margin-top: 0; flex-shrink: 0; }
   .room-center-bot { flex: 1; padding-bottom: 0; gap: 2px; }
   .room-center-bot .room-actions button { min-height: 44px; font-size: 15px; }
   .compass, .osm-credit { display: none; }
+  /* HUD: the top-right column is taller than the short viewport, which
+     pushes the HP/stamina/heartbeat bars (grid row 3) below the screen —
+     shrink the minimap, compact the zone pill, cap the feed */
+  #hud { gap: 6px; padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+  .hud-tr { gap: 6px; }
+  .mini-row { gap: 12px; }
+  #mini { width: 110px; height: 110px; box-shadow: 0 6px 16px rgba(0,0,0,.4); }
+  #zonepill.zone-chip { width: clamp(160px, 18vw, 220px); padding: 6px 10px; }
+  #zonepill .znext { display: none; }
+  #feed { max-height: 44px; overflow: hidden; }
+  #feed div { font-size: 13px; padding: 4px 10px; }
+  /* results: the card is a few px too tall for a short landscape screen */
+  .res { max-height: 88dvh; padding: 16px; gap: 10px; }
+  .res h1 { font-size: 32px; }
+  .res-head { gap: 8px; }
+  .stats { gap: 8px; }
+  .stats div { padding: 8px 10px; }
+  .stats b { font-size: 22px; }
+  .res-info { padding: 8px 10px; }
+  #rtable tr { min-height: 40px; }
+}
+@media (max-height: 400px) and (orientation: landscape) {
+  /* Safari URL bar leaves ~365px of visible height — the feed has to go and
+     the minimap shrinks further so the bars stay on screen */
+  #feed { display: none; }
+  #mini { width: 96px; height: 96px; }
+}
+/* all touch devices: big-map chrome must clear the match HUD pills, and the
+   HUD / touch layers anchor to the visual viewport (iOS Safari's layout
+   viewport is taller than the visible area while the URL bar shows, which
+   cut the bottom-anchored action buttons off-screen) */
+@media (pointer: coarse) {
+  .mapwarn { top: calc(64px + env(safe-area-inset-top)); font-size: 13px; max-width: calc(100vw - 32px); white-space: normal; text-align: center; }
+  .maptip { top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); font-size: 13px; max-width: calc(100vw - 140px); }
+  .mapnorth { top: calc(56px + env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); }
+  #bmapclose { top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); }
+  .maplegend { bottom: max(12px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); font-size: 12px; }
+  .mapscale { bottom: max(12px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); }
+  /* the "map loading" pill sat on top of the crouch button — centre it */
+  #loading { top: 50%; bottom: auto; transform: translate(-50%, -50%); }
+  #hud { top: var(--vvo, 0px); bottom: auto; height: var(--vvh, 100dvh); }
+  #touch { top: var(--vvo, 0px); bottom: auto; height: var(--vvh, 100dvh); }
+  .tbtns { bottom: calc(14px + env(safe-area-inset-bottom) + var(--vvb, 0px)); }
+  #tjoy { top: calc(100% - 120px - var(--vvb, 0px)); }
+  .thint { bottom: calc(10px + var(--vvb, 0px)); }
 }
 #lobby[data-compact="1"] .lob { gap: 6px; padding: 8px 12px; }
 #lobby[data-compact="1"] .kicker, #lobby[data-compact="1"] #namehint, #lobby[data-compact="1"] #waitmsg, #lobby[data-compact="1"] .osm-credit { display: none; }
@@ -747,9 +816,31 @@ body.locked #c { cursor: none; }
 #lobby[data-compact="1"] #bquick { min-height: 48px; margin-top: 4px; }
 @media (pointer: coarse) and (max-width: 500px) {
   #tjoy { left: 94px; }
-  .tbtns button { width: 56px; height: 56px; font-size: 13px; }
-  #tjump { width: 64px; height: 64px; }
+  /* the role pill's location line can reach the clock on narrow phones —
+     cap it tighter than the 44vw in the general coarse query */
+  #role { max-width: 40vw; }
+  .tbtns button { width: 52px; height: 52px; font-size: 13px; }
+  #tjump { width: 60px; height: 60px; }
+  /* the hunter's catch button is a 4th action button — in the same row it
+     collides with the HP/stamina bars on narrow phones, so float it above
+     the cluster instead (it is hidden for hiders, so this only applies
+     when it is shown) */
+  #tcatch { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom) + var(--vvb, 0px)); width: 64px; height: 64px; }
   .thint { display: none; }
+  /* the top bar is too crowded for the compass strip on narrow phones —
+     direction still reads from the minimap + player arrow */
+  .compass { display: none; }
+  /* results table: drop the "caught count" column and tighten the rest so
+     the table fits the narrow card without horizontal scrolling */
+  #rtable { min-width: 0; }
+  #rtable tr { grid-template-columns: 32px minmax(76px, 1.6fr) minmax(56px, 1fr) minmax(88px, 1.6fr) 60px; }
+  #rtable th:nth-child(5), #rtable td:nth-child(5) { display: none; }
+  /* big map on narrow phones: the tip wraps to two lines, so the north
+     arrow and the warning pill move below it; the legend is capped so it
+     cannot reach the scale bar on the left */
+  .mapnorth { top: calc(84px + env(safe-area-inset-top)); }
+  .mapwarn { top: calc(84px + env(safe-area-inset-top)); }
+  .maplegend { max-width: calc(100vw - 160px); justify-content: flex-end; }
 }
 
 .idbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }

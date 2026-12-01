@@ -98,7 +98,7 @@ const ctl = new Controller($('c'), world, DEFAULT_CFG);
 const TOUCH = isTouch();
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches; // no shake/tremble then
 let tc = null;
-if (TOUCH) { document.documentElement.classList.add('touch'); ctl.camDist = 4.8; }
+if (TOUCH) { document.documentElement.classList.add('touch'); ctl.camDist = 2.6; ctl.camCurDist = 2.6; ctl.camActualDist = 2.6; } // phones: close third-person view (4.8 m left the character tiny)
 const chars = new CharacterLib(world.scene);
 world.setQuality(store.get('dhaoa.q') || 'auto');
 $('gq').value = store.get('dhaoa.q') || 'auto';
@@ -1288,12 +1288,28 @@ function checkLobbyFit() {
   }
 }
 window.addEventListener('resize', checkLobbyFit);
+// Anchor the HUD / touch layers to the visual viewport on phones: iOS Safari's
+// layout viewport is taller than the visible area while the URL bar shows,
+// which cut the bottom-anchored action buttons off-screen. --vvh/--vvo place
+// #hud and #touch on the visible area; --vvb is the hidden bottom strip the
+// fixed action cluster / joystick / hint must clear. No-op on desktop and in
+// headless Chrome, where the visual viewport equals the layout viewport.
+function syncViewportVars() {
+  const vv = window.visualViewport; if (!vv) return;
+  const root = document.documentElement.style;
+  root.setProperty('--vvh', `${Math.round(vv.height)}px`);
+  root.setProperty('--vvo', `${Math.round(vv.offsetTop)}px`);
+  root.setProperty('--vvb', `${Math.max(0, Math.round(window.innerHeight - vv.offsetTop - vv.height))}px`);
+}
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', () => {
     const lob = $('lobby');
     if (lob) lob.style.height = `${window.visualViewport.height}px`;
     checkLobbyFit();
+    syncViewportVars();
   });
+  window.visualViewport.addEventListener('scroll', syncViewportVars);
+  syncViewportVars();
 }
 $('rcode').onclick = async () => {
   if (!G.code) return;
