@@ -87,8 +87,8 @@ wss.on('connection', ws => {
   // anti-cheat: one limiter per socket. '*' counts every message, even
   // garbage that never parses; 'join' caps room-join attempts.
   const limiter = new RateLimiter();
-  ws.isAlive = true;
-  ws.on('pong', () => { ws.isAlive = true; });
+  ws.missedPongs = 0;
+  ws.on('pong', () => { ws.missedPongs = 0; });
   ws.on('message', raw => {
     const t = Date.now();
     if (!limiter.allow('*', t)) { try { ws.terminate(); } catch {} return; }
@@ -153,13 +153,13 @@ wss.on('connection', ws => {
   ws.on('error', () => {});
 });
 
-// drop dead sockets (no pong in 30 s)
+// drop dead sockets (2 missed pongs = 40 s)
 setInterval(() => {
   for (const ws of wss.clients) {
-    if (!ws.isAlive) { ws.terminate(); continue; }
-    ws.isAlive = false;
+    if (ws.missedPongs >= 2) { ws.terminate(); continue; }
+    ws.missedPongs = (ws.missedPongs || 0) + 1;
     try { ws.ping(); } catch {}
   }
-}, 15000);
+}, 20000);
 
 server.listen(PORT, () => log(`Dhaoa server on :${PORT}`));

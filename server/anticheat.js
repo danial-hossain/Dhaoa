@@ -32,8 +32,8 @@ export const ANTICHEAT = {
   },
   // Strikes decay after this long; a kick needs this many strikes inside it.
   strikeWindowMs: 30000,
-  floodKickAt: 8,  // dropped (rate-limited) messages
-  moveKickAt: 15,  // corrected / illegal moves — a lag burst of ~10 is tolerated
+  floodKickAt: 25, // dropped (rate-limited) messages
+  moveKickAt: 40,  // corrected / illegal moves — tolerates lag bursts without kicking real players
   kickMsg: 'সন্দেহজনক আচরণ ধরা পড়েছে, তাই ম্যাচ থেকে বের করা হয়েছে। আবার জয়েন করতে পারো।',
   joinFloodMsg: 'অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করো।',
 };

@@ -802,14 +802,21 @@ export class Room {
     let base = p.crouch ? CFG.speed.crouch : canSprint ? CFG.speed.sprint : CFG.speed.run;
     let eff = 1;
     if (p.role === 'hider') eff = canSprint ? 1 - (1 - p.pf) * CFG.sprintPenaltyScale : p.pf;
-    // movement budget: refills at the allowed speed, small burst allowance for network jitter
-    p.budget = Math.min(CFG.moveSlack + base * eff * CFG.moveTolerance * 0.25, (p.budget ?? CFG.moveSlack) + base * eff * CFG.moveTolerance * dt);
+    // movement budget: refills at the allowed speed, with jitter tolerance so minor
+    // client/server pf or frame-timing differences don't rubber-band the player
+    p.budget = Math.min(CFG.moveSlack + base * CFG.moveTolerance * 0.65, (p.budget ?? CFG.moveSlack) + base * eff * CFG.moveTolerance * dt);
     const maxD = p.budget;
     const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
     let nx = x, nz = z, corrected = false;
-    if (d > maxD) { nx = p.x + dx / d * maxD; nz = p.z + dz / d * maxD; corrected = true; }
+    if (d > maxD) {
+      nx = p.x + dx / d * maxD; nz = p.z + dz / d * maxD;
+      if (d - maxD > 0.6) corrected = true;
+    }
     nx = Math.max(1, Math.min(OVERVIEW.w - 1, nx)); nz = Math.max(1, Math.min(OVERVIEW.h - 1, nz));
-    if (mt.world.blocked(nx, nz) || mt.world.segmentBlocked(p.x, p.z, nx, nz)) { nx = p.x; nz = p.z; corrected = true; }
+    // Only block if destination is inside a wall, or a large jump (>1.5m) crosses a building
+    if (mt.world.blocked(nx, nz) || (d > 1.5 && mt.world.segmentBlocked(p.x, p.z, nx, nz))) {
+      nx = p.x; nz = p.z; corrected = true;
+    }
     const moved = Math.hypot(nx - p.x, nz - p.z);
     p.budget = Math.max(0, p.budget - moved);
     const speed = moved / dt;

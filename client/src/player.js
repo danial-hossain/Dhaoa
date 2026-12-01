@@ -172,7 +172,13 @@ export class Controller {
         if (!W.blocked(px, pz)) { x = px; z = pz; break; }
       }
     }
-    this.x = x; this.z = z; this.vx = 0; this.vz = 0; this.camSnap = true;
+    const cd = Math.hypot(x - this.x, z - this.z);
+    if (cd < 2.5) {
+      this.x += (x - this.x) * 0.45;
+      this.z += (z - this.z) * 0.45;
+    } else {
+      this.x = x; this.z = z; this.vx = 0; this.vz = 0; this.camSnap = true;
+    }
   }
 
   #fly(dt, f, s) {
