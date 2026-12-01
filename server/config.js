@@ -15,9 +15,9 @@ const timeline = (hide, h1, s1, h2, s2, h3, s3, h4) => [
 ];
 
 export const MODES = {
-  quick:    { name: 'Quick Match',    total: 180, announce: 12, phases: timeline(10, 25, 22, 22, 22, 20, 22, 37) },
-  classic:  { name: 'Classic Match',  total: 360, announce: 20, phases: timeline(15, 80, 20, 70, 20, 65, 20, 70) },
-  extended: { name: 'Extended Match', total: 600, announce: 30, phases: timeline(15, 135, 30, 120, 30, 120, 30, 120) },
+  quick:    { name: 'Quick Match',    total: 180, announce: 12, phases: timeline(10, 18, 32, 16, 30, 14, 30, 30) },
+  classic:  { name: 'Classic Match',  total: 360, announce: 20, phases: timeline(15, 75, 25, 65, 25, 60, 25, 70) },
+  extended: { name: 'Extended Match', total: 600, announce: 30, phases: timeline(15, 155, 20, 140, 20, 130, 20, 100) },
 };
 export const DEFAULT_MODE = 'classic';
 
@@ -85,11 +85,16 @@ export const maxHunters = (startPlayers) => Math.max(1, Math.floor(startPlayers 
 // shrinks. The fairness contract never changes: every next zone lies fully
 // inside the previous one, the next zone is always announced before it
 // shrinks, and zone damage is never randomised.
-export const ZONE_RADIUS_RANGE = [[360, 460], [190, 270], [95, 145], [30, 50]];
-export const QUICK_ZONE_RADIUS_RANGE = [[260, 340], [140, 200], [70, 110], [22, 38]];
+export const ZONE_RADIUS_RANGE = [[320, 420], [180, 250], [90, 135], [28, 45]];
+export const QUICK_ZONE_RADIUS_RANGE = [[220, 300], [130, 180], [65, 100], [22, 35]];
+export const EXTENDED_ZONE_RADIUS_RANGE = [[480, 620], [270, 360], [130, 190], [35, 60]];
 
 export function rollZoneRadii(rnd = Math.random, mode = DEFAULT_MODE) {
-  const ranges = mode === 'quick' ? QUICK_ZONE_RADIUS_RANGE : ZONE_RADIUS_RANGE;
+  const ranges = mode === 'quick'
+    ? QUICK_ZONE_RADIUS_RANGE
+    : mode === 'extended'
+      ? EXTENDED_ZONE_RADIUS_RANGE
+      : ZONE_RADIUS_RANGE;
   return ranges.map(([lo, hi]) => Math.round(lo + rnd() * (hi - lo)));
 }
 
