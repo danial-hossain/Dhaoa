@@ -40,6 +40,7 @@ export class VoiceChat {
     this._speakTimer = null;
     this._speakSet = new Set();
     this._extraIce = [];
+    this.mutedPeers = new Set();
     this._pcmNode = null;
     this._pcmBuf = [];
     this._pcmNextAt = new Map();
@@ -56,6 +57,20 @@ export class VoiceChat {
 
   setExtraIce(servers) {
     if (Array.isArray(servers)) this._extraIce = servers;
+  }
+
+  setPeerMuted(id, muted) {
+    if (muted) this.mutedPeers.add(id);
+    else this.mutedPeers.delete(id);
+    const peer = this.peers.get(id);
+    if (peer) {
+      if (peer.gain && this.sound.ctx) peer.gain.gain.setTargetAtTime(muted ? 0 : 0.95, this.sound.ctx.currentTime, 0.05);
+      if (peer._audio) peer._audio.volume = (this.othersMuted || muted) ? 0 : this.othersVol;
+    }
+  }
+
+  isPeerMuted(id) {
+    return this.mutedPeers.has(id);
   }
 
   get live() { return !!this.mic && !this.micMuted; }
@@ -189,8 +204,9 @@ export class VoiceChat {
         if (peer && this.myId < p.id) this._renegotiate(peer);
       }
       if (peer) {
-        if (peer.gain && this.sound.ctx) peer.gain.gain.setTargetAtTime(0.95, this.sound.ctx.currentTime, 0.1);
-        if (peer._audio) peer._audio.volume = this.othersMuted ? 0 : this.othersVol;
+        const pm = this.mutedPeers.has(p.id);
+        if (peer.gain && this.sound.ctx) peer.gain.gain.setTargetAtTime(pm ? 0 : 0.95, this.sound.ctx.currentTime, 0.1);
+        if (peer._audio) peer._audio.volume = (this.othersMuted || pm) ? 0 : this.othersVol;
       }
     }
     for (const [id] of this.peers) {
@@ -228,7 +244,7 @@ export class VoiceChat {
         a.style.display = 'none';
         document.body.appendChild(a);
         a.srcObject = stream;
-        a.volume = this.othersMuted ? 0 : this.othersVol;
+        a.volume = (this.othersMuted || this.mutedPeers.has(peer.id)) ? 0 : this.othersVol;
         a.play().catch(() => {});
         peer._audio = a;
       } catch {}
