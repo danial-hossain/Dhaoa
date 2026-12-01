@@ -1485,7 +1485,9 @@ function renderLobby() {
   $('pcount').textContent = `খেলোয়াড়: ${bn(n)}/${bn(maxP)}${!L.public && L.bots ? ` (+${bn(L.bots)} বট)` : ''}`;
   $('hcount').textContent = `শিকারি: ${bn(Math.max(1, Math.floor(total * 0.5)))} জন`;
   const humans = L.players.filter(p => p.connected).length;
-  $('privopts').hidden = L.public;
+  $('privopts').hidden = false;
+  const nbRow = $('nbots')?.parentElement;
+  if (nbRow) nbRow.hidden = L.public;
   $('pubinfo').hidden = !L.public;
   $('nbots').value = String(L.bots || 0); $('nbots').disabled = !host || L.state !== 'lobby';
   checkLobbyFit();
@@ -1494,9 +1496,11 @@ function renderLobby() {
   if (L.public) {
     const fill = Math.max(0, (L.publicFill || 6) - humans);
     const pct = L.autoIn != null ? Math.max(0, Math.min(100, (1 - L.autoIn / 15) * 100)) : 0;
+    const mMin = bn(((L.modes && L.modes[L.mode]?.total) || 240) / 60);
+    const mName = esc(MODE_BN[L.mode] || 'দ্রুত ম্যাচ');
     $('pubinfo').innerHTML = L.state === 'playing' ? '<b>ম্যাচ চলছে</b>পরের ম্যাচে আপনি খেলবেন।'
       : !allReady ? `<b>প্রস্তুত হোন</b>সবাই "প্রস্তুত" চাপলে ${bn(15)} সেকেন্ডে ম্যাচ শুরু হবে (${bn(humans)} জন অনলাইন${fill ? ` + ${bn(fill)} বট` : ''})`
-      : `<b>${L.autoIn != null ? bn(L.autoIn) : '…'} সেকেন্ডে শুরু</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · দ্রুত ম্যাচ (৪ মিনিট)<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
+      : `<b>${L.autoIn != null ? bn(L.autoIn) : '…'} সেকেন্ডে শুরু</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · ${mName} (${mMin} মিনিট)<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
     $('bstart').hidden = L.state !== 'lobby'; $('bstart').disabled = !allReady; $('bstart').textContent = 'এখনই শুরু করুন';
     $('startreason').textContent = !allReady ? 'শুরু করতে আগে "প্রস্তুত" বাটনে ক্লিক করুন' : '';
     $('bready').hidden = L.state !== 'lobby';
