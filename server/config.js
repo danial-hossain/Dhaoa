@@ -15,9 +15,9 @@ const timeline = (hide, h1, s1, h2, s2, h3, s3, h4) => [
 ];
 
 export const MODES = {
-  quick:    { name: 'Quick Match',    total: 180, announce: 12, phases: timeline(10, 18, 32, 16, 30, 14, 30, 30) },
+  quick:    { name: 'Quick Match',    total: 180, announce: 12, phases: timeline(10, 30, 22, 26, 22, 24, 20, 26) },
   classic:  { name: 'Classic Match',  total: 360, announce: 20, phases: timeline(15, 75, 25, 65, 25, 60, 25, 70) },
-  extended: { name: 'Extended Match', total: 600, announce: 30, phases: timeline(15, 155, 20, 140, 20, 130, 20, 100) },
+  extended: { name: 'Extended Match', total: 600, announce: 30, phases: timeline(15, 145, 28, 130, 28, 120, 28, 106) },
 };
 export const DEFAULT_MODE = 'classic';
 
@@ -86,7 +86,7 @@ export const maxHunters = (startPlayers) => Math.max(1, Math.floor(startPlayers 
 // inside the previous one, the next zone is always announced before it
 // shrinks, and zone damage is never randomised.
 export const ZONE_RADIUS_RANGE = [[320, 420], [180, 250], [90, 135], [28, 45]];
-export const QUICK_ZONE_RADIUS_RANGE = [[220, 300], [130, 180], [65, 100], [22, 35]];
+export const QUICK_ZONE_RADIUS_RANGE = [[160, 220], [95, 135], [50, 75], [20, 32]];
 export const EXTENDED_ZONE_RADIUS_RANGE = [[480, 620], [270, 360], [130, 190], [35, 60]];
 
 export function rollZoneRadii(rnd = Math.random, mode = DEFAULT_MODE) {
