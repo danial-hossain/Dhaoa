@@ -115,7 +115,11 @@ export class ChatUI {
   }
 
   close() {
-    const p = this.$('dmpanel'); if (p) p.hidden = true;
+    const p = this.$('dmpanel');
+    if (p) {
+      if (document.activeElement && p.contains(document.activeElement)) document.activeElement.blur();
+      p.hidden = true;
+    }
     this.activeFriend = null;
   }
 

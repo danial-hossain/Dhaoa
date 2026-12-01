@@ -24,6 +24,38 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add
 
 const DEFAULT_CFG = { speed: { walk: 3.5, run: 6, sprint: 8.5, crouch: 2 }, stamina: { max: 100, drain: 20, regen: 15, regenDelay: 1 }, sprintPenaltyScale: 0.5, maxHp: 100 };
 
+function showRuntimeBanner(showReload = false) {
+  const b = $('errbanner'); if (!b) return;
+  b.hidden = false;
+  if ($('berrreload')) $('berrreload').hidden = !showReload;
+  if (!showReload) setTimeout(() => { if ($('berrreload')?.hidden) b.hidden = true; }, 4000);
+}
+if ($('berrreload')) $('berrreload').onclick = () => location.reload();
+window.addEventListener('error', e => { console.error('[global error]', e.error || e.message); showRuntimeBanner(false); });
+window.addEventListener('unhandledrejection', e => { console.error('[unhandledrejection]', e.reason); showRuntimeBanner(false); });
+
+// 3s render-loop watchdog during active match
+let _loopWatchRecovered = false;
+setInterval(() => {
+  if (!G.match || document.hidden || ($('matchload') && !$('matchload').hidden)) return;
+  const stalledMs = performance.now() - (world.lastFrameAt || 0);
+  if (stalledMs > 3000) {
+    console.warn(`[watchdog] no rendered frame for ${Math.round(stalledMs)}ms`, { frameCount: world.frameCount, enabled: ctl.enabled });
+    if (!_loopWatchRecovered) {
+      _loopWatchRecovered = true;
+      ctl.enabled = true;
+      world.restartRenderLoop();
+      world.focus(ctl.x, ctl.z, 1);
+      updateLockHint();
+      showRuntimeBanner(false);
+    } else {
+      showRuntimeBanner(true);
+    }
+  } else {
+    _loopWatchRecovered = false;
+  }
+}, 1000);
+
 // ---------------------------------------------------------------- boot
 // The map overview is the first server contact after the page loads. On a
 // cold start it can fail while the server is still waking, so retry it with
@@ -2207,7 +2239,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     const nowMs = performance.now();
     if (nowMs - (G.miniAt || 0) >= 50 && (moved > 1.2 || turned > 0.06 || s?.next?.sh || tick % 30 === 0)) {
       G.miniX = ctl.x; G.miniZ = ctl.z; G.miniYaw = ctl.yaw; G.miniAt = nowMs;
-      drawMini();
+      try { drawMini(); } catch (e) { console.error('[minimap]', e); }
     }
   }
   if (tick % 6 === 0) {
@@ -2226,7 +2258,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     const pingMs = Math.max(12, Math.min(250, Math.round(Math.abs(Date.now() - G.snapAt))));
     if (dbgOpen) {
       $('dbg').hidden = false;
-      setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) PING:${pingMs}ms DC:${st.draws} TRI:${st.tris} Q:${st.q} LOCK:${locked} POS:(${ctl.x.toFixed(1)},${ctl.z.toFixed(1)}) SP:${ctl.speed.toFixed(1)} VIS:${vis ? 'Y' : 'N'} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')}`);
+      setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) FR:${world.frameCount} PING:${pingMs}ms DC:${st.draws} TRI:${st.tris} Q:${st.q} LOCK:${locked} POS:(${ctl.x.toFixed(1)},${ctl.z.toFixed(1)}) SP:${ctl.speed.toFixed(1)} VIS:${vis ? 'Y' : 'N'} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')}`);
     }
     const nowSec = Math.floor(performance.now() / 1000);
     if (nowSec !== lastDbgSec) {
@@ -2273,7 +2305,7 @@ world.scene.onBeforeRenderObservable.add(() => {
       a.setDetail(dx * dx + dz * dz > lodD * lodD);
     }
   }
-  if (bigOpen && tick % 15 === 0) drawBig();
+  if (bigOpen && tick % 15 === 0) { try { drawBig(); } catch (e) { console.error('[bigmap]', e); } }
   } catch (err) {
     console.error('[frame error]', err);
   }

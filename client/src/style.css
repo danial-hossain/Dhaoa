@@ -383,6 +383,8 @@ body.locked #c { cursor: none; }
 #blind b { font-size: 46px; color: var(--red2); font-weight: 800; } #blind p { color: var(--dim); margin: 4px 0; } #blind strong { font-size: 76px; font-weight: 800; font-variant-numeric: tabular-nums; }
 #loading { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); font-size: 14px; z-index: 20; pointer-events: none; }
 #charloading { position: fixed; bottom: clamp(148px, 24vh, 230px); left: 50%; transform: translateX(-50%); font-size: 14px; z-index: 20; pointer-events: none; }
+.errbanner { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 28; display: flex; align-items: center; gap: 10px; background: rgba(160,28,24,.94); border-color: rgba(255,130,120,.65); color: #fff; font-size: 14px; pointer-events: auto; }
+.errbanner[hidden] { display: none; }
 #matchload { z-index: 25; }
 .matchload-card { width: min(420px, 92vw); display: grid; gap: 10px; text-align: center; }
 .matchload-card b { font-size: 20px; color: var(--gold); }

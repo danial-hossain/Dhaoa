@@ -219,7 +219,10 @@ export class CharacterLib {
     const delays = [400, 1000, 2000];
     for (let attempt = 0; attempt <= delays.length; attempt++) {
       try {
-        const c = await LoadAssetContainerAsync(url, this.scene, opts);
+        const c = await Promise.race([
+          LoadAssetContainerAsync(url, this.scene, opts),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('GLB load timeout (8s)')), 8000)),
+        ]);
         for (const g of c.animationGroups) g.stop();
         console.info('[char]', file, 'clips:', c.animationGroups.map(g => `${g.name}(${(g.to - g.from).toFixed(2)}s)`));
         return c;
@@ -578,7 +581,9 @@ export class CharacterInstance {
     this.thigh = len(this.bones.lUp, this.bones.lLeg) || 0.42;
     this.shin = len(this.bones.lLeg, this.bones.lFoot) || 0.42;
     this.followers = [];
-    this.afterAnim = scene.onAfterAnimationsObservable.add(() => { this.#applyProcedural(); this.updateFollowers(); });
+    this.afterAnim = scene.onAfterAnimationsObservable.add(() => {
+      try { this.#applyProcedural(); this.updateFollowers(); } catch (e) { console.error('[char afterAnim]', e); }
+    });
     this.weights = Object.fromEntries(Object.keys(anims).map(k => [k, k === 'idle' ? 1 : 0]));
     if (anims.idle) anims.idle.weight = 1;
     this.role = null;

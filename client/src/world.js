@@ -216,20 +216,40 @@ export class World {
     this.fps = []; this.autoQ = false; this.fpsEarlyDone = false;
     this.lastStepUp = 0; this.lowFpsStreak = 0; this.onThermal = null;
     this.maxFps = mobile ? 30 : 0; // mobile defaults to 30 fps battery saver
+    this.frameCount = 0;
+    this.lastFrameAt = performance.now();
+    this._loopErrAt = 0;
     let lastDraw = 0;
     const loop = () => {
-      const now = performance.now();
-      if (this.maxFps > 0 && now - lastDraw < (1000 / this.maxFps) - 2) return;
-      lastDraw = now;
-      scene.render();
-      this.#watchFps();
+      try {
+        const now = performance.now();
+        if (this.maxFps > 0 && now - lastDraw < (1000 / this.maxFps) - 2) return;
+        lastDraw = now;
+        scene.render();
+        this.frameCount++;
+        this.lastFrameAt = now;
+        this.#watchFps();
+      } catch (e) {
+        const now = performance.now();
+        if (now - this._loopErrAt > 2000) {
+          this._loopErrAt = now;
+          console.error('[render loop error]', e);
+        }
+      }
     };
+    this._loop = loop;
     this.engine.runRenderLoop(loop);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.engine.stopRenderLoop();
-      else this.engine.runRenderLoop(loop);
+      else { this.lastFrameAt = performance.now(); this.engine.stopRenderLoop(); this.engine.runRenderLoop(loop); }
     });
     addEventListener('resize', () => this.engine.resize());
+  }
+
+  restartRenderLoop() {
+    this.lastFrameAt = performance.now();
+    this.engine.stopRenderLoop();
+    this.engine.runRenderLoop(this._loop);
   }
 
   getStats() {

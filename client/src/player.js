@@ -26,11 +26,13 @@ export class Controller {
     });
     addEventListener('mouseup', () => { this.dragging = false; });
     addEventListener('mousemove', e => {
-      if (!this.enabled || this.lookPaused) return;
-      const locked = document.pointerLockElement === canvas;
-      if (!locked) return;
-      this.yaw += e.movementX * this.sens;
-      this.pitch = Math.max(-1.047, Math.min(1.047, this.pitch + e.movementY * this.sens));
+      try {
+        if (!this.enabled || this.lookPaused) return;
+        const locked = document.pointerLockElement === canvas;
+        if (!locked) return;
+        this.yaw += e.movementX * this.sens;
+        this.pitch = Math.max(-1.047, Math.min(1.047, this.pitch + e.movementY * this.sens));
+      } catch (err) { console.error('[input mousemove]', err); }
     });
     canvas.addEventListener('wheel', e => { this.camDist = Math.max(2.0, Math.min(6.0, this.camDist + e.deltaY * 0.004)); }, { passive: true });
   }
@@ -47,14 +49,16 @@ export class Controller {
   }
 
   #key(e, down) {
-    if (!this.enabled) return;
-    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-    this.keys[e.code] = down;
-    if (down && !e.repeat) {
-      if (e.code === 'KeyC' || e.code === 'ControlLeft') this.crouch = !this.crouch;
-      if (e.code === 'KeyV') this.walk = !this.walk;
-    }
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    try {
+      if (!this.enabled) return;
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      this.keys[e.code] = down;
+      if (down && !e.repeat) {
+        if (e.code === 'KeyC' || e.code === 'ControlLeft') this.crouch = !this.crouch;
+        if (e.code === 'KeyV') this.walk = !this.walk;
+      }
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    } catch (err) { console.error('[input key]', err); }
   }
 
   place(x, z, yaw) { this.x = x; this.z = z; this.y = 0; this.vy = 0; this.vx = this.vz = 0; this.camSnap = true; if (yaw != null) { this.yaw = yaw; this.face = yaw; } }
