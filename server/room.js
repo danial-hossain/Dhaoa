@@ -615,9 +615,9 @@ export class Room {
     }
     for (const k of hunters) { k.pf = 1; k.hb = 0; }
 
-    // stamina regeneration when not sprinting (hunters recover 1.5x faster to sustain chases)
+    // stamina regeneration when not sprinting (hunters recover 1.25x faster to sustain chases)
     for (const p of alive) {
-      const regen = p.role === 'hunter' ? CFG.stamina.regen * 1.5 : CFG.stamina.regen;
+      const regen = p.role === 'hunter' ? CFG.stamina.regen * 1.25 : CFG.stamina.regen;
       if (!p.sprint && t - p.staminaAt > CFG.stamina.regenDelay * 1000) p.stamina = Math.min(CFG.stamina.max, p.stamina + regen * dtReal);
     }
 
@@ -655,7 +655,7 @@ export class Room {
           pings.push({ x: Math.round(h.x + (rnd() - 0.5) * 14), z: Math.round(h.z + (rnd() - 0.5) * 14), kind: 'noise' });
         }
       }
-      const radarInterval = (m.def.total - m.elapsed <= 90) ? 10000 : 25000;
+      const radarInterval = (m.def.total - m.elapsed <= 60) ? 18000 : 35000;
       if (hiders.length && t - (m.lastRadarAt || 0) >= radarInterval) {
         m.lastRadarAt = t;
         for (const h of hiders) {

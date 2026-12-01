@@ -15,9 +15,9 @@ const timeline = (hide, h1, s1, h2, s2, h3, s3, h4) => [
 ];
 
 export const MODES = {
-  quick:    { name: 'Quick Match',    total: 360, announce: 20, phases: timeline(15, 90, 20, 75, 20, 60, 20, 60) },
-  classic:  { name: 'Classic Match',  total: 600, announce: 30, phases: timeline(15, 135, 30, 120, 30, 120, 30, 120) },
-  extended: { name: 'Extended Match', total: 900, announce: 45, phases: timeline(15, 210, 45, 195, 45, 180, 45, 165) },
+  quick:    { name: 'Quick Match',    total: 240, announce: 15, phases: timeline(12, 54, 15, 48, 15, 38, 15, 43) },
+  classic:  { name: 'Classic Match',  total: 420, announce: 22, phases: timeline(15, 95, 22, 83, 22, 75, 23, 85) },
+  extended: { name: 'Extended Match', total: 600, announce: 30, phases: timeline(15, 135, 30, 120, 30, 120, 30, 120) },
 };
 export const DEFAULT_MODE = 'classic';
 
@@ -42,7 +42,7 @@ export const CFG = {
   speed: { walk: 3.5, run: 6.0, sprint: 8.5, crouch: 2.0 },
   stamina: { max: 100, drain: 20, regen: 15, regenDelay: 1.0 },
   // heartbeat proximity: [distance upper bound, hider speed factor]
-  proximity: [[5, 0.5], [10, 0.6], [20, 0.75], [30, 0.9]],
+  proximity: [[5, 0.65], [10, 0.75], [20, 0.85], [30, 0.93]],
   heartbeatRange: 30,
   sprintPenaltyScale: 0.5,    // a sprinting hider only receives half the slowdown
   proximitySmoothing: 2.5,    // how fast the slowdown follows its target (per second)

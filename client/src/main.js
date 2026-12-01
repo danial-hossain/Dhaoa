@@ -1496,7 +1496,7 @@ function renderLobby() {
     const pct = L.autoIn != null ? Math.max(0, Math.min(100, (1 - L.autoIn / 15) * 100)) : 0;
     $('pubinfo').innerHTML = L.state === 'playing' ? '<b>ম্যাচ চলছে</b>পরের ম্যাচে আপনি খেলবেন।'
       : !allReady ? `<b>প্রস্তুত হোন</b>সবাই "প্রস্তুত" চাপলে ${bn(15)} সেকেন্ডে ম্যাচ শুরু হবে (${bn(humans)} জন অনলাইন${fill ? ` + ${bn(fill)} বট` : ''})`
-      : `<b>${L.autoIn != null ? bn(L.autoIn) : '…'} সেকেন্ডে শুরু</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · দ্রুত ম্যাচ (৬ মিনিট)<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
+      : `<b>${L.autoIn != null ? bn(L.autoIn) : '…'} সেকেন্ডে শুরু</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · দ্রুত ম্যাচ (৪ মিনিট)<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
     $('bstart').hidden = L.state !== 'lobby'; $('bstart').disabled = !allReady; $('bstart').textContent = 'এখনই শুরু করুন';
     $('startreason').textContent = !allReady ? 'শুরু করতে আগে "প্রস্তুত" বাটনে ক্লিক করুন' : '';
     $('bready').hidden = L.state !== 'lobby';
@@ -2367,7 +2367,7 @@ world.scene.onBeforeRenderObservable.add(() => {
     const moved = Math.hypot(ctl.x - (G.miniX ?? -999), ctl.z - (G.miniZ ?? -999));
     const turned = Math.abs(ctl.yaw - (G.miniYaw ?? -999));
     const nowMs = performance.now();
-    if (nowMs - (G.miniAt || 0) >= 50 && (moved > 1.2 || turned > 0.06 || s?.next?.sh || tick % 30 === 0)) {
+    if (nowMs - (G.miniAt || 0) >= 100 && (moved > 1.2 || turned > 0.06 || s?.next?.sh || tick % 30 === 0)) {
       G.miniX = ctl.x; G.miniZ = ctl.z; G.miniYaw = ctl.yaw; G.miniAt = nowMs;
       try { drawMini(); } catch (e) { console.error('[minimap]', e); }
     }
