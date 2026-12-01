@@ -1746,15 +1746,14 @@ world.scene.onBeforeRenderObservable.add(() => {
     $('dbg').hidden = false;
     setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) DC:${st.draws} TRI:${st.tris} MEM:${st.geos}G/${st.texs}T PR:${st.pr} Q:${st.q} LOCK:${locked} D:${camD.toFixed(1)}m VIS:${vis ? 'Y' : 'N'} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')} AV:${G.avatars.size}`);
   }
-  // voice proximity (~4x/s): connect to nearby humans, drop far ones, set
-  // every peer's gain from distance. Bots never get voice (no mic).
-  if (tick % 15 === 0 && s) {
+  // Match-wide live voice (~4x/s): connect to all human players in the match.
+  if (tick % 15 === 0 && G.match && G.roster) {
     const peers = [];
-    for (const r of s.pl) {
-      if (r[0] === G.id || (G.rosterBot && G.rosterBot.get(r[0]))) continue;
-      peers.push({ id: r[0], x: r[1], z: r[3], hunter: !!r[5], name: (G.roster && G.roster.get(r[0])) || 'Player' });
+    for (const [id, name] of G.roster) {
+      if (id === G.id || (G.rosterBot && G.rosterBot.get(id))) continue;
+      peers.push({ id, name });
     }
-    voice.update(peers, { x: ctl.x, z: ctl.z });
+    voice.update(peers);
   }
   // area ambience (~2x/s): sample the zone under the player and crossfade
   // the beds. Skipped on low and ultra-low quality (a few nodes + one timer saved).

@@ -13,11 +13,7 @@
 // 60 m), at most 12 peers, and ICE candidates are batched (250 ms) so the
 // signalling never floods the server's rate limiter.
 const STUN = 'stun:stun.l.google.com:19302';
-const CONNECT_D = 45;  // start connecting to a peer this close
-const DROP_D = 60;     // drop the connection beyond this
-const HEAR_D = 30;     // voice fades to silence at this distance
-const FULL_D = 5;      // full volume inside this distance
-const MAX_PEERS = 12;
+const MAX_PEERS = 24;
 
 export class VoiceChat {
   constructor(sound, send) {
@@ -112,11 +108,13 @@ export class VoiceChat {
   setOthersVol(v) {
     this.othersVol = Math.max(0, Math.min(1, +v || 0));
     if (this.voiceGain && this.sound.ctx) this.voiceGain.gain.setTargetAtTime(this.othersMuted ? 0 : this.othersVol, this.sound.ctx.currentTime, 0.05);
+    for (const p of this.peers.values()) if (p._audio) p._audio.volume = this.othersMuted ? 0 : this.othersVol;
   }
 
   setOthersMuted(m) {
     this.othersMuted = !!m;
     if (this.voiceGain && this.sound.ctx) this.voiceGain.gain.setTargetAtTime(this.othersMuted ? 0 : this.othersVol, this.sound.ctx.currentTime, 0.05);
+    for (const p of this.peers.values()) if (p._audio) p._audio.volume = this.othersMuted ? 0 : this.othersVol;
   }
 
   _addMicTo(peer) {
@@ -149,32 +147,27 @@ export class VoiceChat {
     if (!this._speakTimer) this._speakTimer = setInterval(() => this._checkSpeaking(), 250);
   }
 
-  // peers: [{ id, x, z, hunter, name }] (alive humans from the snapshot);
-  // me: { x, z }. Connects to the nearest in-range peers, drops far ones,
-  // and sets every peer's gain from distance — called ~4x/s by the frame loop.
-  update(peers, me) {
+  // peers: [{ id, name }] (all human players in the match).
+  // Match-wide live voice: connects to every human in the match so everyone
+  // can talk to everyone regardless of distance.
+  update(peers) {
     if (this.myId == null) return;
     const seen = new Set();
-    const near = peers
-      .filter(p => p.id !== this.myId)
-      .map(p => ({ ...p, d: Math.hypot(p.x - me.x, p.z - me.z) }))
-      .sort((a, b) => a.d - b.d);
-    for (const p of near) {
+    for (const p of peers) {
+      if (p.id === this.myId) continue;
       seen.add(p.id);
       let peer = this.peers.get(p.id);
-      if (!peer && p.d <= CONNECT_D && this.peers.size < MAX_PEERS) {
+      if (!peer && this.peers.size < MAX_PEERS) {
         peer = this._ensurePeer(p.id, p.name);
-        // the lower id initiates (deterministic — no double offers)
         if (peer && this.myId < p.id) this._renegotiate(peer);
       }
       if (peer) {
-        peer.dist = p.d;
-        const g = p.d <= FULL_D ? 1 : p.d >= HEAR_D ? 0 : 1 - (p.d - FULL_D) / (HEAR_D - FULL_D);
-        if (peer.gain && this.sound.ctx) peer.gain.gain.setTargetAtTime(g * 0.9, this.sound.ctx.currentTime, 0.2);
+        if (peer.gain && this.sound.ctx) peer.gain.gain.setTargetAtTime(0.95, this.sound.ctx.currentTime, 0.1);
+        if (peer._audio) peer._audio.volume = this.othersMuted ? 0 : this.othersVol;
       }
     }
-    for (const [id, peer] of this.peers) {
-      if (!seen.has(id) || (peer.dist != null && peer.dist > DROP_D)) this._closePeer(id);
+    for (const [id] of this.peers) {
+      if (!seen.has(id)) this._closePeer(id);
     }
   }
 
@@ -190,7 +183,7 @@ export class VoiceChat {
       q.push(e.candidate.candidate);
       if (!this._iceTimer) this._iceTimer = setInterval(() => this._flushIce(), 250);
     };
-    pc.ontrack = e => this._wireRemote(peer, e.streams[0]);
+    pc.ontrack = e => this._wireRemote(peer, (e.streams && e.streams[0]) || new MediaStream([e.track]));
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') this._closePeer(id); };
     this.peers.set(id, peer);
     this._addMicTo(peer);
@@ -198,14 +191,26 @@ export class VoiceChat {
   }
 
   _wireRemote(peer, stream) {
+    if (!stream) return;
+    // Hidden <audio> element ensures Chromium/Android WebRTC pulls the remote track reliably
+    if (!peer._audio) {
+      try {
+        const a = document.createElement('audio');
+        a.autoplay = true; a.playsInline = true;
+        a.srcObject = stream;
+        a.volume = this.othersMuted ? 0 : this.othersVol;
+        a.play().catch(() => {});
+        peer._audio = a;
+      } catch {}
+    }
     const ctx = this.sound.ctx;
-    if (!ctx || !stream) return;
+    if (!ctx) return;
     try {
       const src = ctx.createMediaStreamSource(stream);
       const gain = ctx.createGain(); gain.gain.value = 0;
       const an = ctx.createAnalyser(); an.fftSize = 512;
-      const vg = this._ensureVoiceGain();
-      src.connect(gain); gain.connect(an); an.connect(vg || this.sound.master);
+      src.connect(gain); gain.connect(an);
+      // Analyser only for speaking indicator; audio plays via peer._audio to avoid echo/double-playback
       peer.gain = gain; peer.analyser = an; peer._src = src;
     } catch {}
   }
@@ -298,6 +303,7 @@ export class VoiceChat {
     if (!peer) return;
     this.peers.delete(id);
     try { peer.pc.close(); } catch {}
+    try { if (peer._audio) { peer._audio.pause(); peer._audio.srcObject = null; } } catch {}
     try { peer._src && peer._src.disconnect(); peer.gain && peer.gain.disconnect(); peer.analyser && peer.analyser.disconnect(); } catch {}
     if (peer.speaking && this.onSpeaking) this.onSpeaking([...this.peers.values()].filter(p => p.speaking).map(p => ({ id: p.id, name: p.name })));
   }
