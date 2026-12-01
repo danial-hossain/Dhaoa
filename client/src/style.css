@@ -95,6 +95,14 @@ kbd { font: 600 12px var(--font); background: rgba(255,255,255,.12); border: 1px
 .roomhead .lbl { margin: 0; }
 .roomhead b { display: block; font-size: 34px; letter-spacing: .14em; line-height: 1.1; color: var(--gold); font-weight: 800; font-family: var(--mono); cursor: pointer; }
 .roomvoice { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; font-size: 13px; }
+.room-invite-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; margin: 10px 0 6px; }
+.room-invite-row button { min-height: 48px; font-size: 14px; border-radius: 12px; }
+.rfpicker { background: var(--glass2); border: 1px solid var(--line); border-radius: 12px; padding: 8px; margin-bottom: 10px; max-height: 190px; overflow-y: auto; display: grid; gap: 6px; }
+.rfrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 10px; background: rgba(255,255,255,.04); font-size: 14px; }
+.rfrow.off { opacity: .6; }
+.rfrow .fmeta { gap: 0; }
+.rfrow .fname { font-size: 14px; }
+.fact[disabled] { opacity: .55; cursor: not-allowed; }
 .copy-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 12px; white-space: nowrap; }
 .plist-scroll { list-style: none; padding: 0 8px 0 0; margin: 0 0 12px; display: grid; gap: 6px; max-height: clamp(160px, 28vh, 280px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; }
 .plist-scroll li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; background: var(--glass2); border-radius: 10px; font-size: 14px; line-height: 1.5; }

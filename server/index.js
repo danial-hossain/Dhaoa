@@ -82,7 +82,12 @@ function newCode() {
 }
 function createRoom(isPublic) {
   const code = newCode();
-  const room = new Room(code, isPublic, r => { rooms.delete(r.code); log(`room ${r.code} closed`); }, log);
+  const room = new Room(code, isPublic, r => {
+    rooms.delete(r.code);
+    friendStore.cancelRoomInvites(r.code);
+    log(`room ${r.code} closed`);
+  }, log);
+  room.onMatchStart = rc => friendStore.cancelRoomInvites(rc);
   room.onPresence = p => {
     if (!p?.pid) return;
     if (p.removed || !p.connected) {
@@ -128,7 +133,7 @@ wss.on('connection', ws => {
       if (myPid) friendStore.heartbeat(myPid);
       return;
     }
-    if (m.t.startsWith('friend:') || m.t === 'invite:respond') {
+    if (m.t.startsWith('friend:') || m.t.startsWith('invite:')) {
       if (!myPid) return;
       if (m.t === 'friend:list') {
         sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid) });
@@ -161,12 +166,13 @@ wss.on('connection', ws => {
       } else if (m.t === 'friend:invisible') {
         const res = friendStore.setInvisible(myPid, m.v);
         sendJson(ws, { t: 'friend:list', myId: myPid, ...friendStore.getList(myPid), ...res });
-      } else if (m.t === 'friend:invite') {
-        const res = friendStore.invite(myPid, m.id, m.roomCode || room?.code);
-        sendJson(ws, { t: 'friend:res', action: 'invite', ...res });
+      } else if (m.t === 'invite:send' || m.t === 'friend:invite') {
+        const targetId = m.friendId || m.id;
+        const res = friendStore.invite(myPid, targetId, m.roomCode || room?.code, room);
+        sendJson(ws, { t: 'invite:ack', friendId: targetId, ...res });
       } else if (m.t === 'invite:respond') {
-        const res = friendStore.respondInvite(myPid, m.from, !!m.accept);
-        sendJson(ws, { t: 'friend:res', action: 'invite_respond', ...res });
+        const res = friendStore.respondInvite(myPid, m.inviteId || m.from, !!m.accept, rooms);
+        sendJson(ws, { t: 'invite:ack', action: 'respond', ...res });
       }
       return;
     }

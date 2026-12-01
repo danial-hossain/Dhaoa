@@ -42,6 +42,7 @@ export class FriendsUI {
     this._snapshot = null;
     this.serverOffsetMs = 0;
     this._refreshTimer = null;
+    this.invitedUntil = new Map();
     this.$ = id => document.getElementById(id);
   }
 
@@ -132,11 +133,40 @@ export class FriendsUI {
         }
         break;
       }
+      case 'invite:received':
       case 'friend:invite_received':
         this._showInviteToast(m);
         break;
+      case 'invite:ack':
+        if (m.action === 'respond') {
+          if (!m.ok && m.msg) this.toast(m.msg);
+          else if (m.ok && m.accept && m.roomCode) {
+            const cur = this.getRoomCode?.();
+            if (cur && cur !== m.roomCode && !confirm(`আপনি এখন রুম ${cur}-এ আছেন। ছেড়ে রুম ${m.roomCode}-এ যোগ দেবেন?`)) return;
+            this.onJoinRoom?.(m.roomCode);
+          }
+          break;
+        }
+        if (m.ok) {
+          if (m.friendId) this.invitedUntil.set(m.friendId, m.expiresAt || (Date.now() + 60000));
+          this.toast(m.offlineQueued ? `${m.name}-কে আমন্ত্রণ রাখা হয়েছে (অনলাইনে এলে পাবে)` : `${m.name}-কে আমন্ত্রণ পাঠানো হয়েছে ✓`);
+          this.renderBody(); this.renderRoomPicker();
+        } else {
+          this.toast(m.msg || 'আমন্ত্রণ পাঠানো যায়নি');
+        }
+        break;
+      case 'invite:accepted':
+        this.toast(`${m.name} আপনার আমন্ত্রণ গ্রহণ করে রুমে আসছে ✓`);
+        break;
+      case 'invite:declined':
       case 'friend:invite_declined':
+        if (m.id) this.invitedUntil.delete(m.id);
         this.toast(`${m.name} এখন ব্যস্ত আছেন`);
+        this.renderBody(); this.renderRoomPicker();
+        break;
+      case 'invite:expired':
+        if (m.id) this.invitedUntil.delete(m.id);
+        this.renderBody(); this.renderRoomPicker();
         break;
       case 'friend:res':
         if (!m.ok && m.msg) {
@@ -167,7 +197,8 @@ export class FriendsUI {
     const tick = () => {
       const left = Math.max(0, Math.ceil((inv.expiresAt - Date.now()) / 1000));
       if (left <= 0) { box.hidden = true; clearInterval(this.invTimer); return; }
-      txt.textContent = `${inv.name} আপনাকে রুমে ডাকছে (${bn(left)} সে.)`;
+      const rc = inv.roomCode || inv.code || '';
+      txt.textContent = `${inv.name} আপনাকে রুমে ডাকছে (রুম ${rc}) — (${bn(left)} সে.)`;
     };
     box.hidden = false;
     tick();
@@ -267,13 +298,12 @@ export class FriendsUI {
     this.$('binvacc')?.addEventListener('click', () => {
       const inv = this.activeInvite; if (!inv) return;
       this.$('invtoast').hidden = true; clearInterval(this.invTimer);
-      this.send({ t: 'invite:respond', from: inv.from, accept: true });
-      this.onJoinRoom?.(inv.code);
+      this.send({ t: 'invite:respond', inviteId: inv.inviteId || inv.from, from: inv.from, accept: true });
     });
     this.$('binvdec')?.addEventListener('click', () => {
       const inv = this.activeInvite;
       this.$('invtoast').hidden = true; clearInterval(this.invTimer);
-      if (inv) this.send({ t: 'invite:respond', from: inv.from, accept: false });
+      if (inv) this.send({ t: 'invite:respond', inviteId: inv.inviteId || inv.from, from: inv.from, accept: false });
     });
   }
 
@@ -293,6 +323,35 @@ export class FriendsUI {
     if (this.$('finvisible')) this.$('finvisible').checked = !!this.state.invisible;
     if (this.$('mypid2')) this.$('mypid2').textContent = this.getPid();
     this.renderBody();
+    this.renderRoomPicker();
+  }
+
+  sendInvite(friendId) {
+    const code = this.getRoomCode?.();
+    if (!code) { this.toast('আগে একটি রুমে ঢুকুন'); return; }
+    this.send({ t: 'invite:send', friendId, roomCode: code });
+  }
+
+  renderRoomPicker() {
+    const box = this.$('roomfriendpicker'); if (!box || box.hidden) return;
+    const code = this.getRoomCode?.();
+    if (!this.state.friends.length) {
+      box.innerHTML = '<div class="fempty-sm muted" style="padding:6px">কোনো বন্ধু নেই — লবির "বন্ধু" বাটন থেকে যোগ করুন।</div>';
+      return;
+    }
+    const now = Date.now();
+    box.innerHTML = this.state.friends.map(f => {
+      const dotCls = f.state === 'playing' ? 'play' : (f.state === 'online' || f.state === 'lobby') ? 'on' : 'off';
+      const sent = (this.invitedUntil.get(f.id) || 0) > now;
+      const dis = !code || f.state === 'playing' || f.state === 'offline' || sent;
+      const lbl = sent ? 'পাঠানো হয়েছে ✓' : f.state === 'playing' ? 'ম্যাচে' : f.state === 'offline' ? 'অফলাইন' : 'আমন্ত্রণ';
+      return `<div class="rfrow ${f.state === 'offline' ? 'off' : ''}">
+        <div class="fav" style="width:30px;height:30px;font-size:13px">${esc((f.name || '?')[0].toUpperCase())}<i class="sdot ${dotCls}"></i></div>
+        <div class="fmeta"><b class="fname">${esc(f.name)}</b></div>
+        <button class="cta fact" type="button" data-rfinv="${esc(f.id)}" ${dis ? 'disabled' : ''}>${lbl}</button>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('[data-rfinv]').forEach(b => b.onclick = () => this.sendInvite(b.dataset.rfinv));
   }
 
   renderBody() {
@@ -311,10 +370,19 @@ export class FriendsUI {
         const srvNow = Date.now() + this.serverOffsetMs;
         const stTxt = f.state === 'playing' ? 'ম্যাচে খেলছে' : f.state === 'lobby' ? 'লবিতে' : f.state === 'online' ? 'অনলাইন' : `অফলাইন · শেষ দেখা: ${relTimeBn(f.lastSeen, srvNow)}`;
         let actionBtn = '';
-        if (myRoom && (f.state === 'online' || f.state === 'lobby')) {
-          actionBtn = `<button class="cta fact" type="button" data-finv="${esc(f.id)}">আমন্ত্রণ</button>`;
-        } else if (f.joinable && f.roomCode && f.roomCode !== myRoom) {
+        const sent = (this.invitedUntil.get(f.id) || 0) > Date.now();
+        if (f.joinable && f.roomCode && f.roomCode !== myRoom) {
           actionBtn = `<button class="ghost fact" type="button" data-fjoin="${esc(f.roomCode)}">রুমে আসুন</button>`;
+        } else if (!myRoom) {
+          actionBtn = `<button class="cta fact" type="button" disabled title="আগে একটি রুমে ঢুকুন">আমন্ত্রণ</button>`;
+        } else if (sent) {
+          actionBtn = `<button class="ghost fact" type="button" disabled>পাঠানো হয়েছে ✓</button>`;
+        } else if (f.state === 'playing') {
+          actionBtn = `<button class="ghost fact" type="button" disabled title="বন্ধু ম্যাচে খেলছে">ম্যাচে</button>`;
+        } else if (f.state === 'offline') {
+          actionBtn = `<button class="ghost fact" type="button" disabled title="বন্ধু এখন অফলাইন">অফলাইন</button>`;
+        } else {
+          actionBtn = `<button class="cta fact" type="button" data-finv="${esc(f.id)}">আমন্ত্রণ</button>`;
         }
         const menuOpen = this.openMenuId === f.id;
         return `<li class="frow">
@@ -359,7 +427,7 @@ export class FriendsUI {
     body.hidden = this.tab === 'add';
 
     // Bind dynamic row buttons
-    body.querySelectorAll('[data-finv]').forEach(b => b.onclick = () => this.send({ t: 'friend:invite', id: b.dataset.finv, roomCode: myRoom }));
+    body.querySelectorAll('[data-finv]').forEach(b => b.onclick = () => this.sendInvite(b.dataset.finv));
     body.querySelectorAll('[data-fjoin]').forEach(b => b.onclick = () => { this.close(); this.onJoinRoom?.(b.dataset.fjoin); });
     body.querySelectorAll('[data-fmenu]').forEach(b => b.onclick = e => { e.stopPropagation(); this.openMenuId = this.openMenuId === b.dataset.fmenu ? null : b.dataset.fmenu; this.renderBody(); });
     body.querySelectorAll('[data-fcopy]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.fcopy); this.toast('কোড কপি হয়েছে ✓'); } catch {} this.openMenuId = null; this.renderBody(); });

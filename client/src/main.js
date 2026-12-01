@@ -728,7 +728,7 @@ function onMessage(m) {
       break;
     case 'end': onEnd(m); break;
     case 'v-offer': case 'v-answer': case 'v-ice': case 'v-pcm': voice.handleSignal(m); break;
-    default: if (m.t && m.t.startsWith('friend:')) friendsUI.onMessage(m); break;
+    default: if (m.t && (m.t.startsWith('friend:') || m.t.startsWith('invite:'))) friendsUI.onMessage(m); break;
   }
 }
 
@@ -839,6 +839,10 @@ async function wakeServer() {
         if (txt) txt.textContent = 'সংযুক্ত ✓';
         if (retry) retry.hidden = true;
         setPlayEnabled(true);
+        if (urlRoom && !G.inRoom && $('name').value.trim()) {
+          const rc = extractRoomCode(urlRoom);
+          if (rc.length === 4) doJoin({ code: rc });
+        }
         return;
       }
     } catch { }
@@ -958,6 +962,17 @@ $('bcopy').onclick = async () => {
     if (sp) sp.textContent = 'কপি হয়েছে ✓';
     setTimeout(() => { if (sp) sp.textContent = 'লিংক কপি'; }, 1500);
   } catch { toast(link); }
+};
+if ($('binvitefriends')) $('binvitefriends').onclick = () => {
+  const p = $('roomfriendpicker'); if (!p) return;
+  p.hidden = !p.hidden;
+  $('binvitefriends').setAttribute('aria-expanded', String(!p.hidden));
+  if (!p.hidden) { friendsUI.send({ t: 'friend:list' }); friendsUI.renderRoomPicker(); }
+};
+if ($('bshare')) $('bshare').onclick = async () => {
+  const link = `${location.origin}/?room=${G.code}`;
+  if (navigator.share) { try { await navigator.share({ title: 'ধাওয়া', text: `রুম ${G.code}-এ খেলতে আসো!`, url: link }); return; } catch {} }
+  try { await navigator.clipboard.writeText(link); toast('রুমের লিংক কপি হয়েছে ✓'); } catch { toast(link); }
 };
 const howEl = document.querySelector('.how');
 if (howEl) howEl.addEventListener('toggle', () => {

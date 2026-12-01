@@ -32,7 +32,8 @@ export class FriendStore {
     this.sockets = new Map();     // pid -> Set<ws>
     this.presence = new Map();    // pid -> { state, roomCode, joinable, hbAt }
     this.reqLog = new Map();      // pid -> [timestamps]
-    this.invites = new Map();     // `${from}|${to}` -> { from, to, code, expiresAt }
+    this.invLog = new Map();      // pid -> [timestamps] (10/min rate limit)
+    this.invites = new Map();     // inviteId -> { id, from, to, roomCode, expiresAt }
     this._lastSaveAt = 0;
     this._load();
   }
@@ -124,7 +125,31 @@ export class FriendStore {
     if (!set) this.sockets.set(id, set = new Set());
     set.add(ws);
     this.setPresence(id, { state: 'online', roomCode: null, joinable: false });
+    this.deliverPendingInvites(id);
     return id;
+  }
+
+  deliverPendingInvites(pid) {
+    const id = this.resolveId(pid);
+    if (!id) return;
+    const now = Date.now();
+    for (const [k, inv] of [...this.invites.entries()]) {
+      if (now > inv.expiresAt) { this.invites.delete(k); continue; }
+      if (inv.to === id) {
+        const fromUser = this.users.get(inv.from);
+        this.sendTo(id, {
+          t: 'invite:received', inviteId: inv.id, from: inv.from,
+          name: fromUser?.displayName || inv.from, roomCode: inv.roomCode, expiresAt: inv.expiresAt,
+        });
+      }
+    }
+  }
+
+  cancelRoomInvites(roomCode) {
+    const code = String(roomCode || '').toUpperCase();
+    for (const [k, inv] of [...this.invites.entries()]) {
+      if (inv.roomCode === code) this.invites.delete(k);
+    }
   }
 
   detachSocket(pid, ws) {
@@ -405,34 +430,81 @@ export class FriendStore {
     return { ok: true, invisible: u.invisible };
   }
 
-  invite(fromPid, rawTo, roomCode) {
+  invite(fromPid, rawTo, roomCode, roomObj = null) {
     this.touchActivity(fromPid);
     const from = this.resolveId(fromPid), to = this.resolveId(rawTo);
     const code = String(roomCode || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
-    if (!from || !to || !code) return { ok: false, msg: 'অবৈধ আমন্ত্রণ।' };
+    if (!from || !to || !code) return { ok: false, code: 'invalid', msg: 'অবৈধ আমন্ত্রণ।' };
+    if (roomObj) {
+      if (roomObj.code !== code) return { ok: false, code: 'not_in_room', msg: 'আগে একটি রুমে ঢুকুন।' };
+      if (roomObj.state !== 'lobby') return { ok: false, code: 'in_match', msg: 'ম্যাচ ইতিমধ্যে শুরু হয়েছে।' };
+      if (!roomObj.canJoin()) return { ok: false, code: 'room_full', msg: 'রুম পূর্ণ।' };
+    }
     const f = this.friendships.get(pairKey(from, to));
-    if (!f || f.status !== 'accepted') return { ok: false, msg: 'শুধু বন্ধুদের আমন্ত্রণ জানানো যাবে।' };
+    if (!f) return { ok: false, code: 'not_friend', msg: 'শুধু বন্ধুদের আমন্ত্রণ জানানো যাবে।' };
+    if (f.status === 'blocked') return { ok: false, code: 'blocked', msg: 'এই খেলোয়াড়কে আমন্ত্রণ পাঠানো যাবে না।' };
+    if (f.status !== 'accepted') return { ok: false, code: 'not_friend', msg: 'শুধু বন্ধুদের আমন্ত্রণ জানানো যাবে।' };
+
     const pres = this.getPresenceForFriend(to);
-    if (pres.state === 'playing') return { ok: false, msg: 'বন্ধু এখন ম্যাচে খেলছেন।' };
-    if (pres.state === 'offline') return { ok: false, msg: 'বন্ধু এখন অফলাইনে আছেন।' };
-    const expiresAt = Date.now() + INVITE_TTL_MS;
-    this.invites.set(`${from}|${to}`, { from, to, code, expiresAt });
+    if (pres.state === 'playing') return { ok: false, code: 'in_match', msg: 'বন্ধু এখন ম্যাচে খেলছে।' };
+
+    const now = Date.now();
+    const recent = (this.invLog.get(from) || []).filter(t => now - t < 60000);
+    if (recent.length >= 10) return { ok: false, code: 'rate_limited', msg: 'অপেক্ষা করুন — প্রতি মিনিটে সর্বোচ্চ ১০টি আমন্ত্রণ।' };
+
+    for (const inv of this.invites.values()) {
+      if (inv.from === from && inv.to === to && inv.roomCode === code && now <= inv.expiresAt) {
+        return { ok: false, code: 'already_invited', msg: 'ইতিমধ্যে আমন্ত্রণ পাঠানো হয়েছে।' };
+      }
+    }
+
+    recent.push(now);
+    this.invLog.set(from, recent);
+    const inviteId = `inv_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const expiresAt = now + INVITE_TTL_MS;
+    const inv = { id: inviteId, from, to, roomCode: code, expiresAt };
+    this.invites.set(inviteId, inv);
+
     const fromUser = this.users.get(from);
-    this.sendTo(to, { t: 'friend:invite_received', from, name: fromUser?.displayName || from, code, expiresAt });
-    return { ok: true, name: this.users.get(to)?.displayName || to };
+    const pushed = this.sendTo(to, {
+      t: 'invite:received', inviteId, from,
+      name: fromUser?.displayName || from, roomCode: code, expiresAt,
+    });
+    return {
+      ok: true, inviteId, delivered: pushed,
+      offlineQueued: !pushed, expiresAt,
+      name: this.users.get(to)?.displayName || to,
+    };
   }
 
-  respondInvite(toPid, rawFrom, accept) {
-    const to = this.resolveId(toPid), from = this.resolveId(rawFrom);
-    if (!to || !from) return { ok: false };
-    const k = `${from}|${to}`, inv = this.invites.get(k);
-    this.invites.delete(k);
-    if (!inv || Date.now() > inv.expiresAt) return { ok: false, msg: 'আমন্ত্রণের মেয়াদ শেষ হয়ে গেছে।' };
+  respondInvite(toPid, inviteIdOrFrom, accept, roomsMap = null) {
+    const to = this.resolveId(toPid);
+    if (!to || !inviteIdOrFrom) return { ok: false, code: 'invalid', msg: 'অবৈধ আমন্ত্রণ।' };
+    let inv = this.invites.get(inviteIdOrFrom);
+    if (!inv) {
+      const from = this.resolveId(inviteIdOrFrom);
+      for (const v of this.invites.values()) {
+        if (v.to === to && v.from === from) { inv = v; break; }
+      }
+    }
+    if (!inv) return { ok: false, code: 'invite_expired', msg: 'আমন্ত্রণের মেয়াদ শেষ হয়ে গেছে।' };
+    this.invites.delete(inv.id);
+    if (Date.now() > inv.expiresAt) {
+      this.sendTo(inv.from, { t: 'invite:expired', inviteId: inv.id, id: to });
+      return { ok: false, code: 'invite_expired', msg: 'আমন্ত্রণের মেয়াদ শেষ হয়ে গেছে।' };
+    }
+    const toU = this.users.get(to);
     if (!accept) {
-      const toU = this.users.get(to);
-      this.sendTo(from, { t: 'friend:invite_declined', id: to, name: toU?.displayName || to });
+      this.sendTo(inv.from, { t: 'invite:declined', inviteId: inv.id, id: to, name: toU?.displayName || to });
       return { ok: true, accept: false };
     }
-    return { ok: true, accept: true, code: inv.code };
+    if (roomsMap) {
+      const r = roomsMap.get(inv.roomCode);
+      if (!r) return { ok: false, code: 'room_closed', msg: 'রুমটি আর খোলা নেই।' };
+      if (r.state !== 'lobby') return { ok: false, code: 'in_match', msg: 'ম্যাচ ইতিমধ্যে শুরু হয়ে গেছে।' };
+      if (!r.canJoin()) return { ok: false, code: 'room_full', msg: 'রুম পূর্ণ হয়ে গেছে।' };
+    }
+    this.sendTo(inv.from, { t: 'invite:accepted', inviteId: inv.id, id: to, name: toU?.displayName || to, roomCode: inv.roomCode });
+    return { ok: true, accept: true, roomCode: inv.roomCode };
   }
 }
