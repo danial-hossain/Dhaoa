@@ -536,12 +536,24 @@ function drawMini() {
   detailEnsure(ox - hw, oz - hw, ox + hw, oz + hw);
   drawDetail(mctx, toS, sc, ox - hw, oz - hw, ox + hw, oz + hw);
   drawZones(mctx, toS, pxPerM);
+  const matePlaced = [];
   for (const r of teammates()) {
     const p = toS(r[1], r[3]);
     mctx.beginPath(); mctx.arc(p[0], p[1], 5.5, 0, 7);
     mctx.fillStyle = '#22e568'; mctx.fill();
     mctx.strokeStyle = '#0b1410'; mctx.lineWidth = 3; mctx.stroke();
     mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.2; mctx.stroke();
+    const nm = (G.roster?.get(r[0]) || '').slice(0, 8);
+    if (nm && Math.hypot(p[0], p[1]) < W * 0.44) {
+      mctx.save(); mctx.translate(p[0], p[1]); mctx.rotate(ctl.yaw);
+      mctx.font = '700 11px "Hind Siliguri", sans-serif';
+      const tw = mctx.measureText(nm).width + 6, th = 13;
+      const oy = matePlaced.some(b => Math.abs(b[0] - p[0]) < tw && Math.abs(b[1] - (p[1] - 12)) < th) ? 14 : -11;
+      matePlaced.push([p[0], p[1] + oy]);
+      mctx.textAlign = 'center'; mctx.lineWidth = 2.5; mctx.strokeStyle = 'rgba(0,0,0,0.85)'; mctx.strokeText(nm, 0, oy);
+      mctx.fillStyle = '#a7f3d0'; mctx.fillText(nm, 0, oy);
+      mctx.restore();
+    }
   }
   if (G.snap?.zone) {
     const ztgt = G.snap.next || G.snap.zone;
@@ -680,12 +692,22 @@ function drawBig() {
     }
     if (placed.length >= 60) break;
   }
+  const bigMatePlaced = [];
   for (const r of teammates()) {
     const p = toS(r[1], r[3]);
     bctx.beginPath(); bctx.arc(p[0], p[1], 6.5, 0, 7);
     bctx.fillStyle = '#22e568'; bctx.fill();
     bctx.strokeStyle = '#0b1410'; bctx.lineWidth = 3; bctx.stroke();
     bctx.strokeStyle = '#fff'; bctx.lineWidth = 1.2; bctx.stroke();
+    const nm = (G.roster?.get(r[0]) || '').slice(0, 10);
+    if (nm) {
+      bctx.font = '700 12px "Hind Siliguri", sans-serif';
+      const tw = bctx.measureText(nm).width + 8, th = 14;
+      const oy = bigMatePlaced.some(b => Math.abs(b[0] - p[0]) < tw && Math.abs(b[1] - (p[1] - 14)) < th) ? 16 : -12;
+      bigMatePlaced.push([p[0], p[1] + oy]);
+      bctx.textAlign = 'center'; bctx.lineWidth = 3; bctx.strokeStyle = 'rgba(0,0,0,0.85)'; bctx.strokeText(nm, p[0], p[1] + oy);
+      bctx.fillStyle = '#a7f3d0'; bctx.fillText(nm, p[0], p[1] + oy);
+    }
   }
   if (G.snap?.zone) {
     const ztgt = G.snap.next || G.snap.zone;
