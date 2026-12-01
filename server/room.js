@@ -288,7 +288,7 @@ export class Room {
     const to = Number(m.to);
     if (!Number.isInteger(to) || to === p.id) return;
     const q = this.players.get(to);
-    if (!q || q.isBot || !q.inMatch || !q.alive || !q.connected) return;
+    if (!q || q.isBot || !q.inMatch || !q.alive || !q.connected || p.role !== q.role) return;
     const payload = validateVoiceSignal(m);
     if (!payload) return;
     this.send(q, { t: m.t, from: p.id, ...payload });

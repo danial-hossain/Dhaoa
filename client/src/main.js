@@ -1746,14 +1746,18 @@ world.scene.onBeforeRenderObservable.add(() => {
     $('dbg').hidden = false;
     setTxt($('dbg'), `FPS:${st.fps} (${st.ms}ms) DC:${st.draws} TRI:${st.tris} MEM:${st.geos}G/${st.texs}T PR:${st.pr} Q:${st.q} LOCK:${locked} D:${camD.toFixed(1)}m VIS:${vis ? 'Y' : 'N'} ANIM:${G.me?.inst?.animState || (G.me?.fallback ? 'placeholder' : '-')} AV:${G.avatars.size}`);
   }
-  // Match-wide live voice (~4x/s): connect to all human players in the match.
-  if (tick % 15 === 0 && G.match && G.roster) {
+  // Team-separated match-wide voice (~4x/s): hunters talk with hunters, hiders with hiders.
+  // s.pl always includes all same-team alive players globally across the map.
+  if (tick % 15 === 0 && s && G.alive && (G.role === 'hunter' || G.role === 'hider')) {
+    const myIsHunter = G.role === 'hunter' ? 1 : 0;
     const peers = [];
-    for (const [id, name] of G.roster) {
-      if (id === G.id || (G.rosterBot && G.rosterBot.get(id))) continue;
-      peers.push({ id, name });
+    for (const r of s.pl) {
+      if (r[0] === G.id || r[5] !== myIsHunter || (G.rosterBot && G.rosterBot.get(r[0]))) continue;
+      peers.push({ id: r[0], name: (G.roster && G.roster.get(r[0])) || 'Player' });
     }
     voice.update(peers);
+  } else if (tick % 15 === 0 && !G.alive) {
+    voice.update([]);
   }
   // area ambience (~2x/s): sample the zone under the player and crossfade
   // the beds. Skipped on low and ultra-low quality (a few nodes + one timer saved).
