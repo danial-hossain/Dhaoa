@@ -865,6 +865,7 @@ function onMessage(m) {
       break;
     case 'lobby': G.lobby = m; renderLobby(); break;
     case 'error':
+      G._startingAt = 0; clearInterval(G._startTickTimer);
       if (m.kicked) {
         G.inRoom = false; G.reconnecting = 0;
         const rc = $('reconn'); if (rc) rc.hidden = true;
@@ -1202,7 +1203,22 @@ $('bcreate').onclick = () => doJoin({ create: true });
 $('bjoin').onclick = () => joinRoom($('code').value);
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('bjoin').disabled) $('bjoin').click(); });
 $('bready').onclick = () => { const me = G.lobby && G.lobby.players.find(p => p.id === G.id); send({ t: 'ready', v: !(me && me.ready) }); };
-$('bstart').onclick = () => { $('rerr').textContent = ''; send({ t: 'start' }); };
+$('bstart').onclick = () => {
+  $('rerr').textContent = '';
+  G._startingAt = Date.now();
+  clearInterval(G._startTickTimer);
+  const upd = () => {
+    if (!G._startingAt) return;
+    const s = Math.floor((Date.now() - G._startingAt) / 1000);
+    if ($('bstart')) { $('bstart').disabled = true; $('bstart').textContent = `শুরু হচ্ছে… ${bn(s)}`; }
+    if (G.lobby?.public && $('pubinfo')) {
+      $('pubinfo').innerHTML = `<b>ম্যাচ শুরু হচ্ছে… ${bn(s)}</b>মানচিত্র ও খেলোয়াড় প্রস্তুত হচ্ছে<span class="pub-bar"><i style="width:${Math.min(100, (s + 1) * 20)}%"></i></span>`;
+    }
+  };
+  upd();
+  G._startTickTimer = setInterval(upd, 1000);
+  send({ t: 'start' });
+};
 $('mode').onchange = () => send({ t: 'mode', mode: $('mode').value });
 $('nbots').innerHTML = Array.from({ length: 11 }, (_, i) => `<option value="${i}">${i === 0 ? 'কোনো বট নয়' : bn(i) + ' টা বট'}</option>`).join('');
 $('nbots').onchange = () => send({ t: 'bots', n: Number($('nbots').value) });
@@ -1514,10 +1530,16 @@ function renderLobby() {
     const pct = L.autoIn != null ? Math.max(0, Math.min(100, (1 - L.autoIn / 15) * 100)) : 0;
     const mMin = bn(((L.modes && L.modes[L.mode]?.total) || 180) / 60);
     const mName = esc(MODE_BN[L.mode] || 'দ্রুত ম্যাচ');
-    $('pubinfo').innerHTML = L.state === 'playing' ? '<b>ম্যাচ চলছে</b>পরের ম্যাচে আপনি খেলবেন।'
-      : !allReady ? `<b>প্রস্তুত হোন</b>সবাই "প্রস্তুত" চাপলে ${bn(15)} সেকেন্ডে ম্যাচ শুরু হবে (${bn(humans)} জন অনলাইন${fill ? ` + ${bn(fill)} বট` : ''})`
-      : `<b>${L.autoIn != null ? bn(L.autoIn) : '…'} সেকেন্ডে শুরু</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · ${mName} (${mMin} মিনিট)<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
-    $('bstart').hidden = L.state !== 'lobby'; $('bstart').disabled = !allReady; $('bstart').textContent = 'এখনই শুরু করুন';
+    if (G._startingAt) {
+      const s = Math.floor((Date.now() - G._startingAt) / 1000);
+      $('bstart').hidden = false; $('bstart').disabled = true; $('bstart').textContent = `শুরু হচ্ছে… ${bn(s)}`;
+      $('pubinfo').innerHTML = `<b>ম্যাচ শুরু হচ্ছে… ${bn(s)}</b>মানচিত্র ও খেলোয়াড় প্রস্তুত হচ্ছে<span class="pub-bar"><i style="width:${Math.min(100, (s + 1) * 20)}%"></i></span>`;
+    } else {
+      $('pubinfo').innerHTML = L.state === 'playing' ? '<b>ম্যাচ চলছে</b>পরের ম্যাচে আপনি খেলবেন।'
+        : !allReady ? `<b>প্রস্তুত হোন</b>সবাই "প্রস্তুত" চাপলে ${bn(15)} সেকেন্ডে ম্যাচ শুরু হবে (${bn(humans)} জন অনলাইন${fill ? ` + ${bn(fill)} বট` : ''})`
+        : `<b>${L.autoIn != null ? bn(L.autoIn) : '…'} সেকেন্ডে শুরু</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · ${mName} (${mMin} মিনিট)<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
+      $('bstart').hidden = L.state !== 'lobby'; $('bstart').disabled = !allReady; $('bstart').textContent = 'এখনই শুরু করুন';
+    }
     $('startreason').textContent = !allReady ? 'শুরু করতে আগে "প্রস্তুত" বাটনে ক্লিক করুন' : '';
     $('bready').hidden = L.state !== 'lobby';
     $('waitmsg').textContent = 'অন্য খেলোয়াড় এলে তারা এই রুমে যোগ দেবে। খালি জায়গা বট দিয়ে ভরা হবে।';
@@ -1540,6 +1562,7 @@ function renderLobby() {
   }
 }
 function leaveToStart() {
+  G._startingAt = 0; clearInterval(G._startTickTimer);
   // the saved session would auto-rejoin this same room on the next page
   // load — leaving must clear it, or a quick-match room (which auto-starts
   // the next match 15 s after the last one) drags the player straight back in
@@ -1563,6 +1586,7 @@ setInterval(() => {
 const PHASE = (k, n, final) => k === 'hide' ? 'লুকানোর সময়' : k === 'shrink' ? (final ? 'শেষ জোন ছোট হচ্ছে' : `জোন ছোট হচ্ছে (${n})`) : final ? 'শেষ শিকার' : `শিকার ${n}`;
 
 function startMatch(m, spectate) {
+  G._startingAt = 0; clearInterval(G._startTickTimer);
   G.match = m;
   G._lastSeq = null; G._lostPkts = 0; G._recvPkts = 0; G.lossPct = 0;
   G._lastSnapPerf = 0; G.jitterMs = 0; G._badNetSince = 0; G._badNetAt = 0; G.offset = null;
