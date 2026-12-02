@@ -8,7 +8,9 @@ import { isEnterableBuilding, buildInteriorPlan } from '../client/src/interiors.
   const plan = buildInteriorPlan(ring, 100, 200);
   assert.ok(plan, 'expected valid interior plan for 20x16m building');
   assert.equal(plan.lintels.length, 2, 'expected 2 doorways');
-  assert.equal(plan.collRings.length, 6, 'expected 6 wall collision segments (2 door edges split + 2 solid edges)');
+  assert.ok(plan.style && Array.isArray(plan.style.inCol), 'expected interior style palette');
+  assert.ok(plan.coverBox, 'expected central cover prop for 20x16m room');
+  assert.equal(plan.collRings.length, 7, 'expected 6 wall segments + 1 cover prop');
 }
 
 // Test real Dhaka World chunk (Mirpur 10 area) has enterable buildings whose centers are walkable

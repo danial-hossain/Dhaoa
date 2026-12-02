@@ -67,7 +67,8 @@ export class World {
       const ringKey = b[2].join(',');
       if (seenRings.has(ringKey)) continue;
       seenRings.add(ringKey);
-      const plan = isEnterableBuilding(b, bi, cx, cy) ? buildInteriorPlan(b[2], ox, oz) : null;
+      const s = (cx * 7919 + cy * 104729 + bi * 2654435761) | 0;
+      const plan = isEnterableBuilding(b) ? buildInteriorPlan(b[2], ox, oz, s) : null;
       if (plan) {
         for (const wr of plan.collRings) pushColRing(wr, b[0] / 10);
       } else {

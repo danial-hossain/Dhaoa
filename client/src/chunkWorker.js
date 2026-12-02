@@ -194,10 +194,10 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
    }
   }
   const pcol=[col[0]*0.7,col[1]*0.7,col[2]*0.7]; // parapet: same facade, one shade darker
-  const plan=isEnterableBuilding(b,bi,cx,cy)?buildInteriorPlan(b[2],ox,oz):null;
+  const plan=isEnterableBuilding(b)?buildInteriorPlan(b[2],ox,oz,s):null;
   if(plan){
    const gfTop=Math.min(GF_H,podiumH);
-   const inCol=[0.84,0.82,0.78],frameCol=[0.28,0.22,0.18],flCol=[0.56,0.54,0.50],ceilCol=[0.76,0.74,0.70];
+   const {inCol,frameCol,flCol,ceilCol}=plan.style;
    for(const w of plan.wallSegs){
     const L=Math.hypot(w.x1-w.x0,w.z1-w.z0);
     quad(g,w.x0,0,w.z0,w.x1,0,w.z1,w.x1,gfTop,w.z1,w.x0,gfTop,w.z0,-w.inx,0,-w.inz,col,0,0,L,gfTop,1,kp,bseed);
@@ -217,6 +217,7 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
    }
    flatPoly(g,b[2],null,ox,oz,0.04,flCol);
    flatPoly(g,b[2],null,ox,oz,gfTop-0.04,ceilCol);
+   if(plan.coverBox){const cb0=plan.coverBox;box(g,cb0.cx,cb0.cz,cb0.w,0.04,Math.min(cb0.h,gfTop-0.04),cb0.col);}
    if(tower){
     if(podiumH>gfTop+0.05)walls(g,b[2],ox,oz,gfTop,podiumH,col,podiumH,bseed);
     flatPoly(g,b[2],[tower],ox,oz,podiumH,rf);
