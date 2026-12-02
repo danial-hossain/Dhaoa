@@ -1,5 +1,6 @@
 import earcut from 'earcut';
 import { genProps, propRing, treeRing, DIMS, PROP } from './props.js';
+import { isEnterableBuilding, buildInteriorPlan, GF_H, DOOR_H } from './interiors.js';
 // Geometry worker: fetches map packs and builds one merged mesh per 500 m chunk.
 
 // ---------- geometry worker: pack fetch + chunk mesh building ----------
@@ -193,7 +194,42 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
    }
   }
   const pcol=[col[0]*0.7,col[1]*0.7,col[2]*0.7]; // parapet: same facade, one shade darker
-  if(tower){
+  const plan=isEnterableBuilding(b,bi,cx,cy)?buildInteriorPlan(b[2],ox,oz):null;
+  if(plan){
+   const gfTop=Math.min(GF_H,podiumH);
+   const inCol=[0.84,0.82,0.78],frameCol=[0.28,0.22,0.18],flCol=[0.56,0.54,0.50],ceilCol=[0.76,0.74,0.70];
+   for(const w of plan.wallSegs){
+    const L=Math.hypot(w.x1-w.x0,w.z1-w.z0);
+    quad(g,w.x0,0,w.z0,w.x1,0,w.z1,w.x1,gfTop,w.z1,w.x0,gfTop,w.z0,-w.inx,0,-w.inz,col,0,0,L,gfTop,1,kp,bseed);
+    quad(g,w.ix1,0,w.iz1,w.ix0,0,w.iz0,w.ix0,gfTop,w.iz0,w.ix1,gfTop,w.iz1,w.inx,0,w.inz,inCol,-1,0,-1,0,0,0);
+    if(w.isDoorJamb0){const dx=w.x1-w.x0,dz=w.z1-w.z0,dl=Math.hypot(dx,dz)||1;
+     quad(g,w.ix0,0,w.iz0,w.x0,0,w.z0,w.x0,gfTop,w.z0,w.ix0,gfTop,w.iz0,-dx/dl,0,-dz/dl,frameCol,-1,0,-1,0,0,0);}
+    if(w.isDoorJamb1){const dx=w.x1-w.x0,dz=w.z1-w.z0,dl=Math.hypot(dx,dz)||1;
+     quad(g,w.x1,0,w.z1,w.ix1,0,w.iz1,w.ix1,gfTop,w.iz1,w.x1,gfTop,w.z1,dx/dl,0,dz/dl,frameCol,-1,0,-1,0,0,0);}
+   }
+   for(const ln of plan.lintels){
+    const L=Math.hypot(ln.x1-ln.x0,ln.z1-ln.z0);
+    if(gfTop>DOOR_H){
+     quad(g,ln.x0,DOOR_H,ln.z0,ln.x1,DOOR_H,ln.z1,ln.x1,gfTop,ln.z1,ln.x0,gfTop,ln.z0,-ln.inx,0,-ln.inz,col,0,DOOR_H,L,gfTop,1,kp,bseed);
+     quad(g,ln.ix1,DOOR_H,ln.iz1,ln.ix0,DOOR_H,ln.iz0,ln.ix0,gfTop,ln.iz0,ln.ix1,gfTop,ln.iz1,ln.inx,0,ln.inz,inCol,-1,0,-1,0,0,0);
+    }
+    quad(g,ln.x0,DOOR_H,ln.z0,ln.x1,DOOR_H,ln.z1,ln.ix1,DOOR_H,ln.iz1,ln.ix0,DOOR_H,ln.iz0,0,-1,0,frameCol,-1,0,-1,0,0,0);
+   }
+   flatPoly(g,b[2],null,ox,oz,0.04,flCol);
+   flatPoly(g,b[2],null,ox,oz,gfTop-0.04,ceilCol);
+   if(tower){
+    if(podiumH>gfTop+0.05)walls(g,b[2],ox,oz,gfTop,podiumH,col,podiumH,bseed);
+    flatPoly(g,b[2],[tower],ox,oz,podiumH,rf);
+    walls(g,tower,ox,oz,podiumH,h,col,h,bseed);
+    flatPoly(g,tower,null,ox,oz,h,rf);
+    walls(g,b[2],ox,oz,podiumH,podiumH+0.9,pcol,podiumH+0.9,bseed);
+    walls(g,tower,ox,oz,h,h+0.9,pcol,h+0.9,bseed);
+   }else{
+    if(h>gfTop+0.05)walls(g,b[2],ox,oz,gfTop,h,col,kp,bseed);
+    flatPoly(g,b[2],null,ox,oz,h,rf);
+    if(!glass&&decor>0)walls(g,b[2],ox,oz,h,h+0.9,pcol,h+0.9,bseed);
+   }
+  }else if(tower){
    walls(g,b[2],ox,oz,0,podiumH,col,podiumH,bseed);
    flatPoly(g,b[2],[tower],ox,oz,podiumH,rf);
    walls(g,tower,ox,oz,podiumH,h,col,h,bseed);
@@ -223,9 +259,15 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
     const ry=roofAt(lx,lz);
     if(ry>0){const tc=rnd(s*37+k*13)<0.5?[0.09,0.09,0.1]:[0.88,0.88,0.86];
      cyl(g,ox+lx/10,ry,oz+lz/10,0.95,1.35,tc);cyl(g,ox+lx/10,ry+1.35,oz+lz/10,0.8,0.12,[0.05,0.05,0.06]);}}}
-  const ring=b[2];const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
-  for(let i=0;i<ring.length;i+=2){const X=ox+ring[i]/10,Z=oz+ring[i+1]/10;coll.push(X,Z);x0=Math.min(x0,X);x1=Math.max(x1,X);z0=Math.min(z0,Z);z1=Math.max(z1,Z);}
-  cb.push(st,coll.length,x0,z0,x1,z1);}
+  if(plan){
+   for(const wr of plan.collRings){const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
+    for(let i=0;i<wr.length;i+=2){const X=wr[i],Z=wr[i+1];coll.push(X,Z);x0=Math.min(x0,X);x1=Math.max(x1,X);z0=Math.min(z0,Z);z1=Math.max(z1,Z);}
+    cb.push(st,coll.length,x0,z0,x1,z1);}
+  }else{
+   const ring=b[2];const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
+   for(let i=0;i<ring.length;i+=2){const X=ox+ring[i]/10,Z=oz+ring[i+1]/10;coll.push(X,Z);x0=Math.min(x0,X);x1=Math.max(x1,X);z0=Math.min(z0,Z);z1=Math.max(z1,Z);}
+   cb.push(st,coll.length,x0,z0,x1,z1);
+  }}
  const pr=genProps(d,cx,cy,C,decor);
  for(const t of pr.trees){(t.k===1?palm:rain).push(t.x,t.z,t.s,t.yaw);
   const ring=treeRing(t);const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
