@@ -1537,10 +1537,9 @@ function renderLobby() {
       $('bstart').hidden = false; $('bstart').disabled = true; $('bstart').textContent = `শুরু হচ্ছে… ${bn(s)}`;
       $('pubinfo').innerHTML = `<b>ম্যাচ শুরু হচ্ছে… ${bn(s)}</b>মানচিত্র ও খেলোয়াড় প্রস্তুত হচ্ছে<span class="pub-bar"><i style="width:${Math.min(100, (s + 1) * 20)}%"></i></span>`;
     } else {
-      const waitElapsed = L.autoIn != null ? Math.max(0, 15 - L.autoIn) : 0;
       $('pubinfo').innerHTML = L.state === 'playing' ? '<b>ম্যাচ চলছে</b>পরের ম্যাচে আপনি খেলবেন।'
-        : !allReady ? `<b>প্রস্তুত হোন</b>সবাই "প্রস্তুত" চাপলে ম্যাচ শুরু হবে (${bn(humans)} জন অনলাইন${fill ? ` + ${bn(fill)} বট` : ''})`
-        : `<b>শুরু হচ্ছে… ${bn(waitElapsed)}</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · ${mName} (${mMin} মিনিট)<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
+        : !allReady ? `<b>প্রস্তুত হোন</b>সবাই "প্রস্তুত" চাপলে ম্যাচ শুরু করা যাবে (${bn(humans)} জন অনলাইন${fill ? ` + ${bn(fill)} বট` : ''})`
+        : `<b>সবাই প্রস্তুত ✓</b>${bn(humans)} জন অনলাইন${fill ? ` + ${bn(fill)} টা বট` : ''} · ${mName} (${mMin} মিনিট) · ${L.autoIn != null ? bn(L.autoIn) : '…'}s<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
       $('bstart').hidden = L.state !== 'lobby'; $('bstart').disabled = !allReady; $('bstart').textContent = 'এখনই শুরু করুন';
     }
     $('startreason').textContent = !allReady ? 'শুরু করতে আগে "প্রস্তুত" বাটনে ক্লিক করুন' : '';
