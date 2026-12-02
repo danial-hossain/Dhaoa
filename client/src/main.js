@@ -2029,6 +2029,7 @@ world.onContextRestored = () => { if (G.match) world.focus(ctl.x, ctl.z, 1); els
 // touch controls (phones / tablets)
 if (TOUCH) tc = new TouchControls(ctl, { onMap: () => toggleBig(!bigOpen), onCatch: () => triggerHunterCatch() });
 if (TOUCH && $('tfull')) { $('tfull').hidden = false; $('tfull').onclick = () => goFullscreen(); }
+if (TOUCH && $('btab')) $('btab').textContent = '👥 তালিকা';
 let wakeLock = null;
 async function acquireWakeLock() { try { if ('wakeLock' in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch { } }
 function releaseWakeLock() { try { wakeLock && wakeLock.release(); wakeLock = null; } catch { } }

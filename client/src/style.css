@@ -662,9 +662,10 @@ body.locked #c { cursor: none; }
 @media (max-width: 860px) { .cr-wrap { grid-template-columns: 1fr; } .cr-prev { min-height: 44vh; } .cr-opts { max-height: none; } }
 
 /* ---------- touch controls ---------- */
-#touch { position: fixed; inset: 0; pointer-events: none; }
+#touch { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+#hud > *:not(#touch) { position: relative; z-index: 12; }
 #tjoyzone, #tlook { position: fixed; pointer-events: auto; touch-action: none; }
-#tjoyzone { left: 0; bottom: 0; width: 45%; height: 72%; }
+#tjoyzone { left: 0; top: 120px; bottom: 68px; width: 45%; height: auto; }
 #tlook { right: 0; top: 0; width: 55%; height: 100%; }
 #tjoy { position: fixed; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; left: 110px; top: calc(100% - 120px);
   background: radial-gradient(circle, rgba(255,255,255,.10), rgba(255,255,255,.04)); border: 2px solid rgba(255,255,255,.35); pointer-events: none; opacity: .55; transition: opacity .15s; }
@@ -673,9 +674,10 @@ body.locked #c { cursor: none; }
 .thint { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); margin: 0; font-size: 12px; color: rgba(255,255,255,.75); text-shadow: 0 1px 4px #000; white-space: nowrap; }
 /* action cluster: one row of three (crouch, sprint, jump) — the map button
    moved to the side icon column by the minimap. Jump stays the big red one. */
-.tbtns { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; gap: 10px; pointer-events: auto; }
+.tbtns { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; gap: 10px; pointer-events: auto; z-index: 14; }
 .tbtns button { width: 64px; height: 64px; min-height: 0; padding: 0; border-radius: 50%; font-size: 14px; font-weight: 700; background: rgba(13,16,22,.62); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(6px); touch-action: none; -webkit-user-select: none; user-select: none; }
 #tjump { width: 76px; height: 76px; margin: -6px 0 0 -6px; background: rgba(229,57,47,.75); border-color: rgba(255,160,150,.6); }
+#tcatch { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(98px + env(safe-area-inset-bottom) + var(--vvb, 0px)); width: 62px; height: 62px; z-index: 14; }
 .tbtns button.on { background: rgba(255,197,61,.85); color: #1a1205; border-color: #ffe39a; }
 #bmapclose { position: fixed; top: 12px; right: 12px; z-index: 16; background: rgba(13,16,22,.8); }
 #rotate { position: fixed; inset: 0; z-index: 35; display: grid; place-items: center; background: rgba(8,10,14,.92); text-align: center; padding: 24px; }
@@ -814,30 +816,42 @@ body.locked #c { cursor: none; }
 #lobby[data-compact="1"] .panel-g { padding: 10px 12px; }
 #lobby[data-compact="1"] .brand h1 { font-size: 36px; }
 #lobby[data-compact="1"] #bquick { min-height: 48px; margin-top: 4px; }
-@media (pointer: coarse) and (max-width: 500px) {
-  #tjoy { left: 94px; }
-  /* the role pill's location line can reach the clock on narrow phones —
-     cap it tighter than the 44vw in the general coarse query */
-  #role { max-width: 40vw; }
-  .tbtns button { width: 52px; height: 52px; font-size: 13px; }
-  #tjump { width: 60px; height: 60px; }
-  /* the hunter's catch button is a 4th action button — in the same row it
-     collides with the HP/stamina bars on narrow phones, so float it above
-     the cluster instead (it is hidden for hiders, so this only applies
-     when it is shown) */
-  #tcatch { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom) + var(--vvb, 0px)); width: 64px; height: 64px; }
+@media (pointer: coarse) and (max-width: 640px) {
+  #tjoy { left: 82px; top: calc(100% - 148px - var(--vvb, 0px)); width: 108px; height: 108px; margin: -54px 0 0 -54px; }
+  #tjoy i { width: 46px; height: 46px; margin: -23px; }
+  #tjoyzone { top: 112px; bottom: 64px; width: 46%; }
+  .hud-tl { gap: 4px; max-width: 36vw; }
+  #role { font-size: 12px; padding: 5px 8px; max-width: 36vw; }
+  #role small { font-size: 10px; }
+  #bexit, #btab, #bqchat { min-height: 32px; padding: 4px 8px; font-size: 12px; }
+  #clock { min-width: 0; padding: 4px 8px; }
+  #clock b { font-size: 17px; }
+  #clock span, #clock #zinfo { font-size: 11px; }
+  .hud-tr { gap: 4px; }
+  #teams { gap: 6px; font-size: 11px; padding: 4px 8px; }
+  #teams b { font-size: 14px; }
+  #mini { width: 92px; height: 92px; }
+  #sidecol { gap: 3px; }
+  #sidecol button.icon { width: 30px; height: 30px; min-height: 30px; }
+  .mzoom button { width: 26px; height: 24px; min-height: 24px; font-size: 13px; }
+  .mzoom #mzauto { min-width: 36px; font-size: 10px; padding: 0 5px; }
+  #zonepill.zone-chip { width: 148px; font-size: 11px; padding: 4px 7px; }
+  #zonepill b { font-size: 12px; }
+  #zonepill .zdist, #zonepill .znext { font-size: 10px; }
+  #feed { max-width: 165px; max-height: 60px; }
+  #feed div { font-size: 10px; padding: 3px 6px; }
+  #bars { width: 144px; padding: 5px 8px; gap: 3px; }
+  .bar { grid-template-columns: 24px 1fr auto; font-size: 11px; }
+  .bnum { font-size: 10px; min-width: 38px; }
+  .tbtns { right: calc(10px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom) + var(--vvb, 0px)); gap: 8px; }
+  .tbtns button { width: 50px; height: 50px; font-size: 12px; }
+  #tjump { width: 58px; height: 58px; margin: -4px 0 0 -4px; }
+  #tcatch { right: calc(10px + env(safe-area-inset-right)); bottom: calc(82px + env(safe-area-inset-bottom) + var(--vvb, 0px)); width: 56px; height: 56px; font-size: 12px; }
   .thint { display: none; }
-  /* the top bar is too crowded for the compass strip on narrow phones —
-     direction still reads from the minimap + player arrow */
   .compass { display: none; }
-  /* results table: drop the "caught count" column and tighten the rest so
-     the table fits the narrow card without horizontal scrolling */
   #rtable { min-width: 0; }
   #rtable tr { grid-template-columns: 32px minmax(76px, 1.6fr) minmax(56px, 1fr) minmax(88px, 1.6fr) 60px; }
   #rtable th:nth-child(5), #rtable td:nth-child(5) { display: none; }
-  /* big map on narrow phones: the tip wraps to two lines, so the north
-     arrow and the warning pill move below it; the legend is capped so it
-     cannot reach the scale bar on the left */
   .mapnorth { top: calc(84px + env(safe-area-inset-top)); }
   .mapwarn { top: calc(84px + env(safe-area-inset-top)); }
   .maplegend { max-width: calc(100vw - 160px); justify-content: flex-end; }

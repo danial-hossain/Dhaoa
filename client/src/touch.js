@@ -1,6 +1,6 @@
 // Touch controls for phones and tablets: floating joystick on the left, drag-to-look on the right,
 // and action buttons (jump, crouch, sprint, map). Uses Pointer Events so several fingers work at once.
-export const isTouch = () => matchMedia('(pointer: coarse)').matches || (matchMedia('(hover: none)').matches && 'ontouchstart' in window);
+export const isTouch = () => matchMedia('(pointer: coarse)').matches || (matchMedia('(hover: none)').matches && ('ontouchstart' in window || navigator.maxTouchPoints > 0));
 
 export class TouchControls {
   constructor(ctl, { onMap, onCatch }) {
@@ -11,13 +11,15 @@ export class TouchControls {
     this.base = document.getElementById('tjoy');
     this.knob = this.base.firstElementChild;
     this.joyId = null; this.lookId = null; this.lx = 0; this.ly = 0;
-    this.R = 56;
+    this.R = 52;
 
     this.joyZone.addEventListener('pointerdown', e => this.#joyStart(e));
     this.look.addEventListener('pointerdown', e => this.#lookStart(e));
     addEventListener('pointermove', e => this.#move(e), { passive: false });
     addEventListener('pointerup', e => this.#end(e));
     addEventListener('pointercancel', e => this.#end(e));
+    addEventListener('blur', () => { this.#resetJoy(); this.lookId = null; });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { this.#resetJoy(); this.lookId = null; } });
 
     const tap = (id, fn) => {
       const b = document.getElementById(id);
@@ -52,14 +54,19 @@ export class TouchControls {
   #joyStart(e) {
     if (this.joyId !== null) return;
     e.preventDefault();
-    this.joyId = e.pointerId; this.jx = e.clientX; this.jy = e.clientY;
-    this.base.style.left = `${e.clientX}px`; this.base.style.top = `${e.clientY}px`;
+    try { this.joyZone.setPointerCapture(e.pointerId); } catch {}
+    this.joyId = e.pointerId;
+    const jx = Math.max(66, Math.min(window.innerWidth * 0.42, e.clientX));
+    const jy = Math.max(110, Math.min(window.innerHeight - 74, e.clientY));
+    this.jx = jx; this.jy = jy;
+    this.base.style.left = `${jx}px`; this.base.style.top = `${jy}px`;
     this.base.classList.add('on');
   }
 
   #lookStart(e) {
     if (this.lookId !== null) return;
     e.preventDefault();
+    try { this.look.setPointerCapture(e.pointerId); } catch {}
     this.lookId = e.pointerId; this.lx = e.clientX; this.ly = e.clientY;
   }
 
