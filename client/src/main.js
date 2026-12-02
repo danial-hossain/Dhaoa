@@ -1313,7 +1313,9 @@ window.addEventListener('resize', checkLobbyFit);
 function syncViewportVars() {
   const vv = window.visualViewport; if (!vv) return;
   const root = document.documentElement.style;
+  root.setProperty('--vvw', `${Math.round(vv.width)}px`);
   root.setProperty('--vvh', `${Math.round(vv.height)}px`);
+  root.setProperty('--vvl', `${Math.round(vv.offsetLeft)}px`);
   root.setProperty('--vvo', `${Math.round(vv.offsetTop)}px`);
   root.setProperty('--vvb', `${Math.max(0, Math.round(window.innerHeight - vv.offsetTop - vv.height))}px`);
 }

@@ -768,14 +768,40 @@ body.locked #c { cursor: none; }
   /* HUD: the top-right column is taller than the short viewport, which
      pushes the HP/stamina/heartbeat bars (grid row 3) below the screen —
      shrink the minimap, compact the zone pill, cap the feed */
-  #hud { gap: 6px; padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
-  .hud-tr { gap: 6px; }
-  .mini-row { gap: 12px; }
-  #mini { width: 110px; height: 110px; box-shadow: 0 6px 16px rgba(0,0,0,.4); }
-  #zonepill.zone-chip { width: clamp(160px, 18vw, 220px); padding: 6px 10px; }
-  #zonepill .znext { display: none; }
-  #feed { max-height: 44px; overflow: hidden; }
-  #feed div { font-size: 13px; padding: 4px 10px; }
+  #hud { gap: 4px; padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+  .hud-tl { gap: 4px; max-width: 30vw; }
+  #role { max-width: 30vw; font-size: 12px; padding: 5px 8px; }
+  #role small { font-size: 10px; }
+  #bexit, #btab, #bqchat { min-height: 30px; padding: 3px 8px; font-size: 11px; }
+  #clock { min-width: 0; padding: 4px 10px; }
+  #clock b { font-size: 18px; }
+  #clock span, #clock #zinfo { font-size: 11px; }
+  .hud-tr { gap: 4px; }
+  #teams { gap: 6px; font-size: 11px; padding: 4px 8px; }
+  #teams b { font-size: 14px; }
+  .mini-row { gap: 6px; }
+  #mini { width: 84px; height: 84px; box-shadow: 0 6px 16px rgba(0,0,0,.4); }
+  #sidecol { gap: 3px; }
+  #sidecol button.icon { width: 30px; height: 30px; min-height: 30px; }
+  .mzoom button { width: 26px; height: 24px; min-height: 24px; font-size: 13px; }
+  .mzoom #mzauto { min-width: 36px; font-size: 10px; padding: 0 5px; }
+  #zonepill.zone-chip { width: 152px; padding: 4px 7px; font-size: 11px; margin-top: 2px; }
+  #zonepill b { font-size: 12px; }
+  #zonepill .zdist, #zonepill .znext { display: none; }
+  #feed { max-height: 40px; max-width: 160px; overflow: hidden; }
+  #feed div { font-size: 11px; padding: 3px 7px; }
+  #bars { width: 148px; padding: 5px 8px; gap: 3px; }
+  .bar { grid-template-columns: 24px 1fr auto; font-size: 11px; }
+  .bnum { font-size: 10px; min-width: 38px; }
+  #tjoy { left: 82px; top: calc(100% - 134px - var(--vvb, 0px)); width: 104px; height: 104px; margin: -52px 0 0 -52px; }
+  #tjoy i { width: 44px; height: 44px; margin: -22px; }
+  #tjoyzone { top: 96px; bottom: 62px; }
+  .tbtns { right: calc(12px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom) + var(--vvb, 0px)); gap: 8px; }
+  .tbtns button { width: 50px; height: 50px; font-size: 12px; }
+  #tjump { width: 58px; height: 58px; margin: -4px 0 0 -4px; }
+  #tcatch { right: calc(12px + env(safe-area-inset-right)); bottom: calc(78px + env(safe-area-inset-bottom) + var(--vvb, 0px)); width: 56px; height: 56px; font-size: 12px; }
+  .thint { display: none; }
+  .smodal-card { max-height: 90dvh; overflow-y: auto; }
   /* results: the card is a few px too tall for a short landscape screen */
   .res { max-height: 88dvh; padding: 16px; gap: 10px; }
   .res h1 { font-size: 32px; }
@@ -805,8 +831,8 @@ body.locked #c { cursor: none; }
   .mapscale { bottom: max(12px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); }
   /* the "map loading" pill sat on top of the crouch button — centre it */
   #loading { top: 50%; bottom: auto; transform: translate(-50%, -50%); }
-  #hud { top: var(--vvo, 0px); bottom: auto; height: var(--vvh, 100dvh); }
-  #touch { top: var(--vvo, 0px); bottom: auto; height: var(--vvh, 100dvh); }
+  #hud { top: var(--vvo, 0px); left: var(--vvl, 0px); right: auto; bottom: auto; width: var(--vvw, 100vw); height: var(--vvh, 100dvh); overflow: hidden; }
+  #touch { top: var(--vvo, 0px); left: var(--vvl, 0px); right: auto; bottom: auto; width: var(--vvw, 100vw); height: var(--vvh, 100dvh); }
   .tbtns { bottom: calc(14px + env(safe-area-inset-bottom) + var(--vvb, 0px)); }
   #tjoy { top: calc(100% - 120px - var(--vvb, 0px)); }
   .thint { bottom: calc(10px + var(--vvb, 0px)); }
