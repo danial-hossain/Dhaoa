@@ -1537,9 +1537,10 @@ function renderLobby() {
       $('bstart').hidden = false; $('bstart').disabled = true; $('bstart').textContent = `শুরু হচ্ছে… ${bn(s)}`;
       $('pubinfo').innerHTML = `<b>ম্যাচ শুরু হচ্ছে… ${bn(s)}</b>মানচিত্র ও খেলোয়াড় প্রস্তুত হচ্ছে<span class="pub-bar"><i style="width:${Math.min(100, (s + 1) * 20)}%"></i></span>`;
     } else {
+      const waitElapsed = L.autoIn != null ? Math.max(0, 15 - L.autoIn) : 0;
       $('pubinfo').innerHTML = L.state === 'playing' ? '<b>ম্যাচ চলছে</b>পরের ম্যাচে আপনি খেলবেন।'
-        : !allReady ? `<b>প্রস্তুত হোন</b>সবাই "প্রস্তুত" চাপলে ${bn(15)} সেকেন্ডে ম্যাচ শুরু হবে (${bn(humans)} জন অনলাইন${fill ? ` + ${bn(fill)} বট` : ''})`
-        : `<b>${L.autoIn != null ? bn(L.autoIn) : '…'} সেকেন্ডে শুরু</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · ${mName} (${mMin} মিনিট)<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
+        : !allReady ? `<b>প্রস্তুত হোন</b>সবাই "প্রস্তুত" চাপলে ম্যাচ শুরু হবে (${bn(humans)} জন অনলাইন${fill ? ` + ${bn(fill)} বট` : ''})`
+        : `<b>শুরু হচ্ছে… ${bn(waitElapsed)}</b>${bn(humans)} জন অনলাইন খেলোয়াড়${fill ? ` + ${bn(fill)} টা বট` : ''} · ${mName} (${mMin} মিনিট)<span class="pub-bar"><i style="width:${pct}%"></i></span>`;
       $('bstart').hidden = L.state !== 'lobby'; $('bstart').disabled = !allReady; $('bstart').textContent = 'এখনই শুরু করুন';
     }
     $('startreason').textContent = !allReady ? 'শুরু করতে আগে "প্রস্তুত" বাটনে ক্লিক করুন' : '';
@@ -1547,9 +1548,15 @@ function renderLobby() {
     $('waitmsg').textContent = 'অন্য খেলোয়াড় এলে তারা এই রুমে যোগ দেবে। খালি জায়গা বট দিয়ে ভরা হবে।';
     $('waitmsg').hidden = false;
   } else {
-    $('bstart').hidden = !host; $('bready').hidden = false; $('bstart').textContent = 'ম্যাচ শুরু করুন';
+    $('bstart').hidden = !host; $('bready').hidden = false;
     const lackPlayers = humans + (L.bots || 0) < L.minPlayers;
-    $('bstart').disabled = lackPlayers || !allReady || L.state !== 'lobby';
+    if (G._startingAt) {
+      const s = Math.floor((Date.now() - G._startingAt) / 1000);
+      $('bstart').disabled = true; $('bstart').textContent = `শুরু হচ্ছে… ${bn(s)}`;
+    } else {
+      $('bstart').textContent = 'ম্যাচ শুরু করুন';
+      $('bstart').disabled = lackPlayers || !allReady || L.state !== 'lobby';
+    }
     $('startreason').textContent = !host ? '' : L.state !== 'lobby' ? 'ম্যাচ চলছে' : lackPlayers ? `কমপক্ষে ${bn(L.minPlayers)} জন লাগবে` : !allReady ? 'সবাই প্রস্তুত না হলে শুরু করা যাবে না' : '';
     const hasBots = (L.bots || 0) > 0;
     $('waitmsg').hidden = hasBots && L.state === 'lobby' && !lackPlayers;
