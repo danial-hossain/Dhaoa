@@ -661,8 +661,8 @@ export class CharacterInstance {
     // clips were never measured.
     const walkRef = this.def.own ? 2.0 : 1.13;
     // crouch-walking: shorter, slower steps
-    if (this.anims.walk) this.anims.walk.speedRatio = Math.max(0.5, Math.min(3.2, speed / (crouch ? walkRef * 0.8 : walkRef)));
-    if (this.anims.run) this.anims.run.speedRatio = Math.max(0.7, Math.min(3.3, speed / (this.def.own ? 5.5 : 2.6)));
+    if (this.anims.walk) this.anims.walk.speedRatio = Math.max(0.5, Math.min(2.8, speed / (crouch ? walkRef * 0.8 : walkRef)));
+    if (this.anims.run) this.anims.run.speedRatio = Math.max(0.7, Math.min(2.8, speed / (this.def.own ? 5.5 : 2.9)));
     // Stride amplification (round 8, applied in #applyProcedural): ramps
     // in with speed so a slow stroll keeps its natural short stride; none
     // while crouching (short careful steps) or idle. Walk 1.5x and run
@@ -732,8 +732,9 @@ export class CharacterInstance {
       const dot = Math.max(-1, Math.min(1, Vector3.Dot(_td, target)));
       bendWorld(arm, axis.normalize(), Math.acos(dot));
     };
+    const sprintLean = w < 0.1 && (this._lastSpeed || 0) > 6.5 ? Math.min(1, ((this._lastSpeed || 0) - 6.5) / 3.5) * 0.14 : 0;
     const idleBreath = (this._lastSpeed || 0) < 0.1 && w < 0.01 && kEnv === 0 && sEnv === 0 && tr < 0.01;
-    if (w < 0.01 && kEnv === 0 && sEnv === 0 && tr < 0.01 && amp <= 1.01) {
+    if (w < 0.01 && kEnv === 0 && sEnv === 0 && tr < 0.01 && amp <= 1.01 && sprintLean < 0.01) {
       this.body.position.y = this.baseY; this.body.position.x = 0; this.body.position.z = 0;
       this.body.computeWorldMatrix(true);
       for (const n of this.body.getChildTransformNodes(false)) n.computeWorldMatrix(true);
@@ -745,7 +746,7 @@ export class CharacterInstance {
     }
     const a = 0.95 * w;            // thigh forward (~55 degrees)
     const kb = 1.65 * w;           // knee bend (~95 degrees)
-    const lean = 0.5 * w;          // torso lean forward
+    const lean = 0.5 * w + sprintLean; // torso lean forward (crouch or sprint)
     // hips: crouch drops them, the kick/stumble add a small hop
     this.body.position.y = this.baseY - (this.thigh * (1 - Math.cos(a)) + this.shin * (1 - Math.cos(kb - a)))
       + 0.06 * kEnv + 0.12 * sEnv;

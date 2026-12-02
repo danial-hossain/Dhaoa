@@ -97,7 +97,7 @@ export class Controller {
       wx = (sy * f + cy * s) / L * speed; wz = (cy * f - sy * s) / L * speed;
       const want = Math.atan2(wx, wz);
       const diff = Math.atan2(Math.sin(want - this.face), Math.cos(want - this.face));
-      this.face += diff * Math.min(1, dt * 12);
+      this.face += diff * Math.min(1, dt * 10);
     }
     const acc = Math.min(1, dt * (moving ? 9 : 12));
     this.vx += (wx - this.vx) * acc; this.vz += (wz - this.vz) * acc;

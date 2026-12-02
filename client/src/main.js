@@ -2324,7 +2324,8 @@ world.scene.onBeforeRenderObservable.add(() => {
       const maxK = 1 + Math.min(200, span) / span; // max 200ms extrapolation
       k = Math.max(0, Math.min(maxK, (renderT - p0.t) / span));
     }
-    const x = p0.x + (p1.x - p0.x) * k, z = p0.z + (p1.z - p0.z) * k, y = p0.y + (p1.y - p0.y) * k;
+    let x = p0.x + (p1.x - p0.x) * k, z = p0.z + (p1.z - p0.z) * k, y = p0.y + (p1.y - p0.y) * k;
+    if (world.isLoaded(x, z) && world.blocked(x, z)) { x = p1.x; z = p1.z; }
     let dyaw = p1.yaw - p0.yaw; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
     const rawSp = p1.t > p0.t ? Math.hypot(p1.x - p0.x, p1.z - p0.z) / ((p1.t - p0.t) / 1000) : 0;
     const sp = (a.smoothSp = (a.smoothSp ?? rawSp) + (rawSp - (a.smoothSp ?? rawSp)) * Math.min(1, dt * 10));

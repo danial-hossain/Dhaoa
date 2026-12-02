@@ -734,14 +734,18 @@ export class Room {
   // in the way — then slide along the free axis only, then sideways
   // (a pair boxed into a diagonal gap can be stuck on every axis-aligned
   // step while a sideways slide is open). Never leaves the map.
+  #bodyBlocked(world, x, z, r = 0.35) {
+    return world.blocked(x, z) || world.blocked(x + r, z) || world.blocked(x - r, z) || world.blocked(x, z + r) || world.blocked(x, z - r);
+  }
+
   #pushApart(p, ux, uz, push) {
     const m = this.match;
     const nx = p.x + ux * push, nz = p.z + uz * push;
-    if (!m.world.blocked(nx, nz)) { p.x = nx; p.z = nz; }
-    else if (!m.world.blocked(p.x + ux * push, p.z)) p.x += ux * push;
-    else if (!m.world.blocked(p.x, p.z + uz * push)) p.z += uz * push;
-    else if (!m.world.blocked(p.x - uz * push, p.z + ux * push)) { p.x += -uz * push; p.z += ux * push; }
-    else if (!m.world.blocked(p.x + uz * push, p.z - ux * push)) { p.x += uz * push; p.z -= ux * push; }
+    if (!this.#bodyBlocked(m.world, nx, nz)) { p.x = nx; p.z = nz; }
+    else if (!this.#bodyBlocked(m.world, p.x + ux * push, p.z)) p.x += ux * push;
+    else if (!this.#bodyBlocked(m.world, p.x, p.z + uz * push)) p.z += uz * push;
+    else if (!this.#bodyBlocked(m.world, p.x - uz * push, p.z + ux * push)) { p.x += -uz * push; p.z += ux * push; }
+    else if (!this.#bodyBlocked(m.world, p.x + uz * push, p.z - ux * push)) { p.x += uz * push; p.z -= ux * push; }
     // else boxed in on every side: stay put, the other player still moves away
     p.x = Math.max(1, Math.min(OVERVIEW.w - 1, p.x));
     p.z = Math.max(1, Math.min(OVERVIEW.h - 1, p.z));
@@ -895,11 +899,11 @@ export class Room {
     }
     nx = Math.max(1, Math.min(OVERVIEW.w - 1, nx)); nz = Math.max(1, Math.min(OVERVIEW.h - 1, nz));
     // Only block if destination is inside a wall (and player isn't escaping one), or a large jump (>1.5m) crosses a building
-    const wasBlocked = mt.world.blocked(p.x, p.z);
-    if ((!wasBlocked && mt.world.blocked(nx, nz)) || (d > 1.5 && mt.world.segmentBlocked(p.x, p.z, nx, nz))) {
+    const wasBlocked = this.#bodyBlocked(mt.world, p.x, p.z);
+    if ((!wasBlocked && this.#bodyBlocked(mt.world, nx, nz)) || (d > 1.5 && mt.world.segmentBlocked(p.x, p.z, nx, nz))) {
       // Allow axis-aligned sliding along walls instead of pinning both axes
-      if (!wasBlocked && d <= 1.5 && !mt.world.blocked(nx, p.z)) { nz = p.z; }
-      else if (!wasBlocked && d <= 1.5 && !mt.world.blocked(p.x, nz)) { nx = p.x; }
+      if (!wasBlocked && d <= 1.5 && !this.#bodyBlocked(mt.world, nx, p.z)) { nz = p.z; }
+      else if (!wasBlocked && d <= 1.5 && !this.#bodyBlocked(mt.world, p.x, nz)) { nx = p.x; }
       else {
         nx = p.x; nz = p.z; corrected = true;
         if (d > 1.5) strike = true;
