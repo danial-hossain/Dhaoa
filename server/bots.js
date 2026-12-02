@@ -37,9 +37,9 @@ export function botName(used, g) {
 }
 
 export const DIFFICULTIES = {
-  easy:   { reactionMs: 600, visionRange: 25, fovDeg: 100, hearMult: 0.75, speedMult: 0.85, aimAcc: 0.75, replanSec: 1.4,  errProb: 0.22, sightDecayMs: 5000,  rayBudget: 4 },
-  medium: { reactionMs: 300, visionRange: 40, fovDeg: 110, hearMult: 1.00, speedMult: 0.95, aimAcc: 0.90, replanSec: 0.85, errProb: 0.08, sightDecayMs: 7500,  rayBudget: 8 },
-  hard:   { reactionMs: 120, visionRange: 60, fovDeg: 120, hearMult: 1.20, speedMult: 1.00, aimAcc: 0.98, replanSec: 0.45, errProb: 0.02, sightDecayMs: 10000, rayBudget: 12 },
+  easy:   { reactionMs: 450, visionRange: 30, fovDeg: 105, hearMult: 0.85, speedMult: 0.88, aimAcc: 0.80, replanSec: 1.1,  errProb: 0.16, sightDecayMs: 6000,  rayBudget: 5 },
+  medium: { reactionMs: 180, visionRange: 48, fovDeg: 120, hearMult: 1.15, speedMult: 0.98, aimAcc: 0.94, replanSec: 0.55, errProb: 0.04, sightDecayMs: 9000,  rayBudget: 10 },
+  hard:   { reactionMs: 80,  visionRange: 65, fovDeg: 130, hearMult: 1.30, speedMult: 1.00, aimAcc: 0.99, replanSec: 0.35, errProb: 0.01, sightDecayMs: 12000, rayBudget: 14 },
 };
 
 export const PERSONALITIES = [
@@ -1128,7 +1128,7 @@ export class BotBrain {
         // Lead by up to ~2 s of travel at the smoothed velocity — the
         // faster repath below corrects the prediction as it ages.
         const sight = this.intel().sight.get(prey.id);
-        const lead = Math.min(best.d / CFG.speed.sprint, 2.0);
+        const lead = best.d < 14 ? 0 : Math.min(best.d / CFG.speed.sprint, 1.8);
         // never chase out of the zone: clamp the predicted point inside
         // safety (the prey out there is dying anyway)
         const cl = this.clampSafe(prey.x + (sight?.vx || 0) * lead, prey.z + (sight?.vz || 0) * lead, safe);
@@ -1153,7 +1153,7 @@ export class BotBrain {
         }
         // sprint when the chase is on — a visible chase is the moment to
         // spend stamina, not save it
-        sprint = best.d < 45 && p.stamina > 20;
+        sprint = best.d < 55 && p.stamina > (best.d < 18 ? 5 : 15);
         speed = sprint ? CFG.speed.sprint : CFG.speed.run;
       } else if (this.mode === 'ambush' && m.elapsed < this.waitUntil) {
         // waiting at the last-known spot for the hider to reappear
@@ -1242,22 +1242,27 @@ export class BotBrain {
       p.yaw += (rnd() - 0.5) * 1.4;
     }
 
-    // Stuck detection: if progress < 0.5 m in 1.5 s, repath or sidestep immediately
+    // Stuck detection: check both odometer AND net displacement (< 1.2m in 2.0s while trying to move)
     if (speed > 0 && (this.path.length || this.steer) && this.mode !== 'ambush' && this.mode !== 'hidden') {
-      if (m.elapsed - this.stuckChecked > 1.5) {
-        if ((this.odometer || 0) - (this.stuckOdometer || 0) < 0.5) {
+      if (this.stuckAnchorX == null) { this.stuckAnchorX = p.x; this.stuckAnchorZ = p.z; }
+      if (m.elapsed - this.stuckChecked > 1.8) {
+        const netD = Math.hypot(p.x - this.stuckAnchorX, p.z - this.stuckAnchorZ);
+        if ((this.odometer || 0) - (this.stuckOdometer || 0) < 0.5 || netD < 1.2) {
           this.stuckEvents++;
           this.path = [];
           this.steer = null;
+          this.direct = false;
           if (this.mode !== 'flee') {
-            const n = this.g.randomIn(p.x, p.z, 22, rnd);
+            const n = this.g.randomIn(p.x, p.z, 26, rnd);
             if (n >= 0) this.goTo(n, true);
           }
           this.think = 0;
         }
+        this.stuckAnchorX = p.x; this.stuckAnchorZ = p.z;
         this.stuckOdometer = this.odometer || 0; this.stuckChecked = m.elapsed;
       }
-    } else if (m.elapsed - this.stuckChecked > 1.5) {
+    } else if (m.elapsed - this.stuckChecked > 1.8) {
+      this.stuckAnchorX = p.x; this.stuckAnchorZ = p.z;
       this.stuckOdometer = this.odometer || 0; this.stuckChecked = m.elapsed;
     }
 
