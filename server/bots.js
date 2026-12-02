@@ -1190,10 +1190,9 @@ export class BotBrain {
           }
         }
         if (!acted) {
-          if (this.mode === 'intercept' && !this.path.length) {
-            // arrived at the intercept point and nobody is here: wait in
-            // ambush (game time) — bolder hunters hold the spot longer
-            this.mode = 'ambush'; this.waitUntil = m.elapsed + 6 + this.style * 3; this.think = 0.3;
+          if (this.mode === 'intercept' && !this.path.length && safe.r > 90) {
+            // brief 1.5s scan at the intercept point, then keep sweeping (never stand idle in final zones)
+            this.mode = 'ambush'; this.waitUntil = m.elapsed + 1.5 + this.style; this.think = 0.3;
           } else if (phase.key === 'shrink') {
             // one hunter guards the rim while the others sweep
             const idle = ctx.hunters.filter(k => k.brain && k.brain.mode !== 'chase' && k.brain.mode !== 'intercept')
