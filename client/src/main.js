@@ -2216,7 +2216,7 @@ function setCls(el, c) { if (hudCache[el.id + ':c'] !== c) { hudCache[el.id + ':
 let lobbyAng = 0, tick = 0, lowFpsSec = 0, lastDbgSec = 0;
 world.scene.onBeforeRenderObservable.add(() => {
   try {
-  const dt = Math.min(world.engine.getDeltaTime() / 1000, 0.2);
+  const dt = Math.min(world.renderDt || (world.engine.getDeltaTime() / 1000), 0.2);
   // catch slow-mo: character animations run at ~0.35x for ~0.4 s after a
   // catch the local player is involved in (see catchFeel). Set here, before
   // the lobby early return, so the window is checked every frame. Movement,

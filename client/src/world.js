@@ -241,12 +241,14 @@ export class World {
       } catch {}
     }
     let lastDraw = 0;
+    this.renderDt = 1 / 60;
     const loop = () => {
       try {
         const now = performance.now();
         if (this.maxFps > 0 && now - lastDraw < (1000 / this.maxFps) - 2) return;
         const dtMs = lastDraw ? (now - lastDraw) : 16.7;
         lastDraw = now;
+        this.renderDt = Math.min(0.2, Math.max(0.001, dtMs / 1000));
         scene.render();
         this.frameCount++;
         this.lastFrameAt = now;
@@ -281,7 +283,7 @@ export class World {
     const am = s.getActiveMeshes();
     let tris = 0;
     for (let i = 0; i < am.length; i++) tris += ((am.data[i].getTotalIndices() / 3) | 0);
-    const fps = Math.round(this.engine.getFps());
+    let fps = Math.round(this.engine.getFps());
     const ft = this.frameTimes;
     let ftAvg = fps > 0 ? +(1000 / fps).toFixed(1) : 0, ftP95 = ftAvg, ftMax = ftAvg;
     if (ft.length >= 5) {
@@ -289,6 +291,7 @@ export class World {
       ftAvg = +(sorted.reduce((a, b) => a + b, 0) / sorted.length).toFixed(1);
       ftP95 = +sorted[Math.floor(sorted.length * 0.95)].toFixed(1);
       ftMax = +sorted[sorted.length - 1].toFixed(1);
+      if (ftAvg > 0) fps = Math.round(1000 / ftAvg);
     }
     const heapMb = typeof performance !== 'undefined' && performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null;
     return {
@@ -314,7 +317,6 @@ export class World {
     if (this.autoQ) { this.fpsEarlyDone = false; this.fps = []; }
     const mobile = matchMedia('(hover:none)').matches || matchMedia('(pointer: coarse)').matches;
     const weak = this.isSoftwareGpu || (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
-    if (this.isSoftwareGpu && !this.maxFps) this.maxFps = 30;
     const level = q === 'auto' ? (weak ? 'ultralow' : mobile ? 'low' : 'medium') : q;
     this.#apply(level);
   }
