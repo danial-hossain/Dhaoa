@@ -3,8 +3,8 @@
 // doorways, interior walls, styles, and cover props match 1:1 between server and client.
 
 export const GF_H = 3.2;     // ground-floor height (metres)
-export const DOOR_W = 2.6;   // doorway width (metres)
-export const DOOR_H = 2.45;  // doorway height (metres)
+export const DOOR_W = 2.8;   // doorway width (metres)
+export const DOOR_H = 2.6;   // doorway height (metres)
 export const WALL_T = 0.45;  // wall thickness (metres)
 
 export const INTERIOR_STYLES = [
@@ -28,13 +28,13 @@ export function isEnterableBuilding(b) {
   const t = b[1];
   if (h < 3.5 || t === 6 || t === 9) return false;
   const ring = b[2];
-  if (!ring || ring.length < 8 || ring.length > 16) return false;
+  if (!ring || ring.length < 8 || ring.length > 32) return false;
   let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
   for (let i = 0; i < ring.length; i += 2) {
     x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]);
     z0 = Math.min(z0, ring[i + 1]); z1 = Math.max(z1, ring[i + 1]);
   }
-  return (x1 - x0) >= 85 && (z1 - z0) >= 85; // >= 8.5m x 8.5m across the entire map
+  return (x1 - x0) >= 65 && (z1 - z0) >= 65; // >= 6.5m x 6.5m across the entire map
 }
 
 /**
@@ -68,15 +68,17 @@ export function buildInteriorPlan(ring, ox, oz, seed = 0) {
   }
   if (edges.length < 4) return null;
 
-  // Pick up to 2 doorways on the longest edges (>= 4.0m), preferring non-adjacent edges
-  const candidates = edges.filter(e => e.L >= 4.0).sort((a, b) => b.L - a.L);
+  // Pick up to 3 doorways on edges >= 4.2m so front, side, and back entrances are easy to find
+  const candidates = edges.filter(e => e.L >= 4.2).sort((a, b) => b.L - a.L);
   if (!candidates.length) return null;
   const doorEdges = new Set([candidates[0].i]);
-  for (let k = 1; k < candidates.length; k++) {
+  for (let k = 1; k < candidates.length && doorEdges.size < 3; k++) {
     const diff = Math.abs(candidates[k].i - candidates[0].i);
-    if (diff !== 1 && diff !== n - 1) { doorEdges.add(candidates[k].i); break; }
+    if (diff !== 1 && diff !== n - 1) doorEdges.add(candidates[k].i);
   }
-  if (doorEdges.size < 2 && candidates.length > 1) doorEdges.add(candidates[1].i);
+  for (let k = 1; k < candidates.length && doorEdges.size < 3; k++) {
+    doorEdges.add(candidates[k].i);
+  }
 
   const wallSegs = [];
   const lintels = [];
