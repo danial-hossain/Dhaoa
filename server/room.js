@@ -208,7 +208,7 @@ export class Room {
         const humans = [...this.players.values()].filter(q => !q.removed && !q.isBot && q.connected);
         if (this.isPublic) {
           if (humans.some(q => !q.ready)) return this.send(p, { t: 'error', msg: 'শুরু করতে আগে "প্রস্তুত" বাটনে ক্লিক করুন।' });
-          this.autoAt = now();
+          this.startMatch();
           return;
         }
         if (p.id !== this.hostId) return this.send(p, { t: 'error', msg: 'শুধু হোস্ট ম্যাচ শুরু করতে পারে।' });
@@ -579,7 +579,7 @@ export class Room {
     for (const p of [...this.players.values()]) {
       if (!p.connected && !p.removed && t - p.discAt > CFG.reconnectGrace * 1000) this.removePlayer(p, 'timeout');
     }
-    if (this.state === 'lobby' && this.isPublic) {
+    if (this.state === 'lobby' && this.isPublic && TEST.publicCountdown) {
       const humans = [...this.players.values()].filter(q => !q.removed && !q.isBot && q.connected);
       const allReady = humans.length > 0 && humans.every(q => q.ready);
       if (allReady) {
