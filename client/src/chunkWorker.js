@@ -1,6 +1,6 @@
 import earcut from 'earcut';
 import { genProps, propRing, treeRing, DIMS, PROP } from './props.js';
-import { isEnterableBuilding, buildInteriorPlan, GF_H, DOOR_H } from './interiors.js';
+import { isEnterableBuilding, buildInteriorPlan, GF_H, DOOR_H, PART_T } from './interiors.js';
 // Geometry worker: fetches map packs and builds one merged mesh per 500 m chunk.
 
 // ---------- geometry worker: pack fetch + chunk mesh building ----------
@@ -197,10 +197,14 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
   const plan=isEnterableBuilding(b)?buildInteriorPlan(b[2],ox,oz,s):null;
   if(plan){
    const gfTop=Math.min(GF_H,podiumH);
-   const {inCol,frameCol,flCol,ceilCol}=plan.style;
+   const {inCol,frameCol,flCol,ceilCol,bedCol,rugCol,propCol}=plan.style;
    for(const w of plan.wallSegs){
     const L=Math.hypot(w.x1-w.x0,w.z1-w.z0);
-    quad(g,w.x0,0,w.z0,w.x1,0,w.z1,w.x1,gfTop,w.z1,w.x0,gfTop,w.z0,-w.inx,0,-w.inz,col,0,0,L,gfTop,1,kp,bseed);
+    if(w.isInterior){
+     quad(g,w.x0,0,w.z0,w.x1,0,w.z1,w.x1,gfTop,w.z1,w.x0,gfTop,w.z0,-w.inx,0,-w.inz,inCol,-1,0,-1,0,0,0);
+    }else{
+     quad(g,w.x0,0,w.z0,w.x1,0,w.z1,w.x1,gfTop,w.z1,w.x0,gfTop,w.z0,-w.inx,0,-w.inz,col,0,0,L,gfTop,1,kp,bseed);
+    }
     quad(g,w.ix1,0,w.iz1,w.ix0,0,w.iz0,w.ix0,gfTop,w.iz0,w.ix1,gfTop,w.iz1,w.inx,0,w.inz,inCol,-1,0,-1,0,0,0);
     if(w.isDoorJamb0){const dx=w.x1-w.x0,dz=w.z1-w.z0,dl=Math.hypot(dx,dz)||1;
      quad(g,w.ix0,0,w.iz0,w.x0,0,w.z0,w.x0,gfTop,w.z0,w.ix0,gfTop,w.iz0,-dx/dl,0,-dz/dl,frameCol,-1,0,-1,0,0,0);}
@@ -210,14 +214,50 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
    for(const ln of plan.lintels){
     const L=Math.hypot(ln.x1-ln.x0,ln.z1-ln.z0);
     if(gfTop>DOOR_H){
-     quad(g,ln.x0,DOOR_H,ln.z0,ln.x1,DOOR_H,ln.z1,ln.x1,gfTop,ln.z1,ln.x0,gfTop,ln.z0,-ln.inx,0,-ln.inz,col,0,DOOR_H,L,gfTop,1,kp,bseed);
+     if(ln.isInterior){
+      quad(g,ln.x0,DOOR_H,ln.z0,ln.x1,DOOR_H,ln.z1,ln.x1,gfTop,ln.z1,ln.x0,gfTop,ln.z0,-ln.inx,0,-ln.inz,inCol,-1,0,-1,0,0,0);
+     }else{
+      quad(g,ln.x0,DOOR_H,ln.z0,ln.x1,DOOR_H,ln.z1,ln.x1,gfTop,ln.z1,ln.x0,gfTop,ln.z0,-ln.inx,0,-ln.inz,col,0,DOOR_H,L,gfTop,1,kp,bseed);
+     }
      quad(g,ln.ix1,DOOR_H,ln.iz1,ln.ix0,DOOR_H,ln.iz0,ln.ix0,gfTop,ln.iz0,ln.ix1,gfTop,ln.iz1,ln.inx,0,ln.inz,inCol,-1,0,-1,0,0,0);
     }
     quad(g,ln.x0,DOOR_H,ln.z0,ln.x1,DOOR_H,ln.z1,ln.ix1,DOOR_H,ln.iz1,ln.ix0,DOOR_H,ln.iz0,0,-1,0,frameCol,-1,0,-1,0,0,0);
    }
    flatPoly(g,b[2],null,ox,oz,0.04,flCol);
    flatPoly(g,b[2],null,ox,oz,gfTop-0.04,ceilCol);
-   if(plan.coverBox){const cb0=plan.coverBox;box(g,cb0.cx,cb0.cz,cb0.w,0.04,Math.min(cb0.h,gfTop-0.04),cb0.col);}
+   for(const f of plan.furniture){
+    const fx=f.x,fz=f.z,fy=f.yaw;
+    if(f.kind==='bed'){
+     obox(g,fx,fz,fy,0,0.04,0,2.2,0.02,2.8,rugCol);
+     obox(g,fx,fz,fy,0,0.06,0,1.25,0.28,1.95,frameCol);
+     obox(g,fx,fz,fy,0,0.34,0.12,1.18,0.18,1.55,bedCol);
+     obox(g,fx,fz,fy,0,0.34,-0.75,1.18,0.16,0.35,[0.92,0.92,0.90]);
+     obox(g,fx,fz,fy,0,0.50,-0.72,0.75,0.11,0.30,[0.96,0.96,0.94]);
+     obox(g,fx,fz,fy,0,0.06,-0.96,1.28,0.72,0.08,frameCol);
+    }else if(f.kind==='table'){
+     obox(g,fx,fz,fy,0,0.72,0,1.35,0.07,0.85,propCol);
+     for(const lx of[-0.58,0.58])for(const lz of[-0.34,0.34])obox(g,fx,fz,fy,lx,0.04,lz,0.08,0.68,0.08,frameCol);
+     obox(g,fx,fz,fy,0,0.04,0.62,0.46,0.42,0.46,propCol);
+     obox(g,fx,fz,fy,0,0.46,0.81,0.46,0.42,0.07,propCol);
+    }else if(f.kind==='sofa'){
+     obox(g,fx,fz,fy,0,0.04,0,2.1,0.02,1.4,rugCol);
+     obox(g,fx,fz,fy,0,0.06,0,1.8,0.38,0.82,bedCol);
+     obox(g,fx,fz,fy,0,0.44,-0.28,1.8,0.40,0.22,bedCol);
+     for(const sx of[-0.80,0.80])obox(g,fx,fz,fy,sx,0.44,0.05,0.18,0.24,0.72,bedCol);
+    }else if(f.kind==='toilet'){
+     const cer=[0.94,0.95,0.96],tile=[0.82,0.86,0.88];
+     obox(g,fx,fz,fy,-0.25,0.04,0,0.48,0.38,0.56,cer);
+     obox(g,fx,fz,fy,-0.25,0.42,-0.18,0.46,0.38,0.20,cer);
+     obox(g,fx,fz,fy,0.38,0.04,-0.05,0.56,0.78,0.46,tile);
+     obox(g,fx,fz,fy,0.38,0.82,-0.05,0.46,0.08,0.38,cer);
+    }else if(f.kind==='wardrobe'){
+     obox(g,fx,fz,fy,0,0.04,0,1.25,2.05,0.58,propCol);
+     obox(g,fx,fz,fy,0,0.06,0.29,1.18,1.95,0.03,frameCol);
+    }else if(f.kind==='crate'){
+     obox(g,fx,fz,fy,0,0.04,0,1.05,0.95,1.05,propCol);
+     obox(g,fx,fz,fy,0,0.99,0,0.95,0.06,0.95,frameCol);
+    }
+   }
    if(tower){
     if(podiumH>gfTop+0.05)walls(g,b[2],ox,oz,gfTop,podiumH,col,podiumH,bseed);
     flatPoly(g,b[2],[tower],ox,oz,podiumH,rf);
