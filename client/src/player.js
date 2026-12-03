@@ -10,6 +10,8 @@ export class Controller {
     this.keys = {}; this.crouch = false; this.walk = false;
     this.stamina = cfg.stamina.max; this.staminaAt = 0; this.sprinting = false;
     this.pf = 1; this.frozen = false; this.mode = 'play'; // play | spectate
+    this.spectateMode = 'follow'; // follow | free
+    this.spectateTarget = null;
     this.shake = 0; // panic camera shake, 0..1 (set every frame from the heartbeat level)
     this.catchShake = 0; // catch-moment shake, 0..1 (one-shot, decays over ~0.5 s)
     this.speed = 0; this.enabled = false;
@@ -79,7 +81,16 @@ export class Controller {
     const f = Math.max(-1, Math.min(1, kf + T.y)), s = Math.max(-1, Math.min(1, ks + T.x));
     const stick = !kf && !ks ? Math.min(1, Math.hypot(T.x, T.y)) : 1; // analog stick: light push walks
     const moving = (f || s) && !this.frozen;
-    if (this.mode === 'spectate') return this.#fly(dt, f, s);
+    if (this.mode === 'spectate') {
+      if (this.spectateMode === 'follow' && this.spectateTarget) {
+        this.x = this.spectateTarget.x;
+        this.y = this.spectateTarget.y;
+        this.z = this.spectateTarget.z;
+        this.crouch = !!this.spectateTarget.crouch;
+        return this.#camera(dt);
+      }
+      return this.#fly(dt, f, s);
+    }
 
     const wantSprint = (K.ShiftLeft || K.ShiftRight || T.sprint) && moving && !this.crouch && f >= -0.2;
     this.sprinting = wantSprint && this.stamina > 1;
@@ -107,10 +118,12 @@ export class Controller {
     speed = Math.min(Math.hypot(this.vx, this.vz), actualSpeed);
     if (!moving && speed < 0.05) { this.vx = 0; this.vz = 0; speed = 0; }
     this.speed = speed;
-    // jump
-    if (!this.frozen && (K.Space || T.jump) && this.y <= 0.001 && !this.crouch) this.vy = 5.2;
+    // jump & floor height (ground, staircase ramp, or 2nd floor)
+    const floorY = this.world.floorHeight ? this.world.floorHeight(this.x, this.z, this.y) : 0;
+    if (!this.frozen && (K.Space || T.jump) && this.y <= floorY + 0.05 && !this.crouch) this.vy = 5.2;
     T.jump = false;
-    this.vy -= 16 * dt; this.y = Math.max(0, this.y + this.vy * dt); if (this.y === 0) this.vy = Math.max(0, this.vy);
+    this.vy -= 16 * dt; this.y = Math.max(floorY, this.y + this.vy * dt);
+    if (this.y <= floorY) { this.y = floorY; this.vy = Math.max(0, this.vy); }
     this.#camera(dt);
   }
 
@@ -123,11 +136,11 @@ export class Controller {
   #clearAt(x, z) {
     const W = this.world;
     if (!W.isLoaded(x, z)) { W.focus(x, z, 1); return true; }
-    if (W.blocked(x, z)) return false;
+    if (W.blocked(x, z, this.y)) return false;
     for (const r of [0.25, 0.45]) {
       for (let i = 0; i < 16; i++) {
         const a = i / 16 * 6.283185307;
-        if (W.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r)) return false;
+        if (W.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r, this.y)) return false;
       }
     }
     return true;
@@ -135,10 +148,10 @@ export class Controller {
 
   #move(dx, dz) {
     const W = this.world;
-    const stuck = W.isLoaded(this.x, this.z) && W.blocked(this.x, this.z);
+    const stuck = W.isLoaded(this.x, this.z) && W.blocked(this.x, this.z, this.y);
     // If somehow inside an obstacle, only allow steps that move to a non-blocked point (or out of it), never deeper through buildings
     const ok = stuck
-      ? (x, z) => W.isLoaded(x, z) && !W.blocked(x, z)
+      ? (x, z) => W.isLoaded(x, z) && !W.blocked(x, z, this.y)
       : (x, z) => this.#clearAt(x, z);
     let rx = dx, rz = dz;
     const step = 0.12;
@@ -155,7 +168,7 @@ export class Controller {
       }
     }
     // Safety push-out if still overlapping a wall edge
-    if (W.isLoaded(this.x, this.z) && W.blocked(this.x, this.z)) {
+    if (W.isLoaded(this.x, this.z) && W.blocked(this.x, this.z, this.y)) {
       for (let rad = 0.3; rad <= 2.4; rad += 0.3) {
         let freed = false;
         for (let i = 0; i < 12; i++) {
@@ -214,11 +227,11 @@ export class Controller {
   }
 
   #camBlocked(x, z) {
-    const W = this.world, r = 0.30;
-    if (W.blocked(x, z)) return true;
+    const W = this.world, r = 0.30, cy = this.y + 0.5;
+    if (W.blocked(x, z, cy)) return true;
     for (let i = 0; i < 8; i++) {
       const a = i / 8 * 6.283185307;
-      if (W.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r)) return true;
+      if (W.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r, cy)) return true;
     }
     return false;
   }

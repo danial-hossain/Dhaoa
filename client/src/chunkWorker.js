@@ -1,6 +1,6 @@
 import earcut from 'earcut';
 import { genProps, propRing, treeRing, DIMS, PROP } from './props.js';
-import { isEnterableBuilding, buildInteriorPlan, GF_H, DOOR_H, PART_T } from './interiors.js';
+import { isEnterableBuilding, buildInteriorPlan, GF_H, DOOR_H, WIN_Y0, WIN_Y1, PART_T } from './interiors.js';
 // Geometry worker: fetches map packs and builds one merged mesh per 500 m chunk.
 
 // ---------- geometry worker: pack fetch + chunk mesh building ----------
@@ -36,11 +36,11 @@ function vert(g,x,y,z,nx,ny,nz,c,a,u,v,k,kp){g.p.push(x,y,z);g.n.push(nx,ny,nz);
 function quad(g,ax,ay,az,bx,by,bz,cx,cy,cz,dx,dy,dz,nx,ny,nz,col,u0,v0,u1,v1,k,kp,a){
  const al=a===undefined?1:a;const s=g.v;vert(g,ax,ay,az,nx,ny,nz,col,al,u0,v0,k,kp);vert(g,bx,by,bz,nx,ny,nz,col,al,u1,v0,k,kp);vert(g,cx,cy,cz,nx,ny,nz,col,al,u1,v1,k,kp);vert(g,dx,dy,dz,nx,ny,nz,col,al,u0,v1,k,kp);
  g.i.push(s,s+1,s+2,s,s+2,s+3);}
-function flatPoly(g,outer,holes,ox,oz,y,col){
+function flatPoly(g,outer,holes,ox,oz,y,col,k=0,kp=0,a=1){
  const pts=[];const hi=[];for(let i=0;i<outer.length;i++)pts.push(outer[i]/10);
  if(holes)for(const h of holes){hi.push(pts.length/2);for(let i=0;i<h.length;i++)pts.push(h[i]/10);}
  const tri=earcut(pts,hi.length?hi:null,2);if(!tri.length)return;const s=g.v;
- for(let i=0;i<pts.length;i+=2)vert(g,ox+pts[i],y,oz+pts[i+1],0,1,0,col,1,-1,0,0,0);
+ for(let i=0;i<pts.length;i+=2)vert(g,ox+pts[i],y,oz+pts[i+1],0,1,0,col,a,-1,0,k,kp);
  for(let i=0;i<tri.length;i++)g.i.push(s+tri[i]);}
 function walls(g,ring,ox,oz,y0,y1,col,kp,seed){let u=0;const n=ring.length/2;
  for(let i=0;i<n;i++){const j=(i+1)%n;const ax=ox+ring[2*i]/10,az=oz+ring[2*i+1]/10,bx=ox+ring[2*j]/10,bz=oz+ring[2*j+1]/10;
@@ -168,7 +168,7 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
  // collision props and trees are never reduced (the server blocks the same spots).
  const decor=(q==='low'||q==='ultralow')?0:q==='medium'?0.6:1;
  quad(g,ox,0,oz,ox+C,0,oz,ox+C,0,oz+C,ox,0,oz+C,0,1,0,[.76,.73,.66],-1,0,-1,0,0,0);
- const rain=[];const palm=[];const coll=[];const cb=[];const stalls=[];
+ const rain=[];const palm=[];const coll=[];const cb=[];const cyMin=[];const cyMax=[];const floors=[];const stalls=[];
  if(d){
  for(const r of d.g||[]){const k=r[0];flatPoly(g,r[1],r[2],ox,oz,GY[k],GCOL[k]);}
  for(const r of d.r||[]){const cls=r[0];ribbon(g,r[3],ox,oz,r[1]/20,RY[cls],RCOL[cls],cls,r[2]/10);}
@@ -194,79 +194,159 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
    }
   }
   const pcol=[col[0]*0.7,col[1]*0.7,col[2]*0.7]; // parapet: same facade, one shade darker
-  const plan=isEnterableBuilding(b)?buildInteriorPlan(b[2],ox,oz,s):null;
+  const plan=isEnterableBuilding(b)?buildInteriorPlan(b[2],ox,oz,s,h):null;
   if(plan){
    const gfTop=Math.min(GF_H,podiumH);
-   const {inCol,frameCol,flCol,ceilCol,bedCol,rugCol,propCol}=plan.style;
+   const f2Top=plan.stair?Math.min(GF_H*2,podiumH):gfTop;
+   const {inCol,frameCol,flCol,ceilCol,bedCol,rugCol,propCol,floorSub}=plan.style;
+   const litA=plan.lightsOn;
    for(const w of plan.wallSegs){
     const L=Math.hypot(w.x1-w.x0,w.z1-w.z0);
+    const y0=w.yMin||0,y1=w.yMax!=null?Math.min(w.yMax,f2Top):gfTop;
+    if(y1<=y0+0.02)continue;
     if(w.isInterior){
-     quad(g,w.x0,0,w.z0,w.x1,0,w.z1,w.x1,gfTop,w.z1,w.x0,gfTop,w.z0,-w.inx,0,-w.inz,inCol,-1,0,-1,0,0,0);
+     quad(g,w.x0,y0,w.z0,w.x1,y0,w.z1,w.x1,y1,w.z1,w.x0,y1,w.z0,-w.inx,0,-w.inz,inCol,-1,0,-1,0,4,0,litA);
     }else{
-     quad(g,w.x0,0,w.z0,w.x1,0,w.z1,w.x1,gfTop,w.z1,w.x0,gfTop,w.z0,-w.inx,0,-w.inz,col,0,0,L,gfTop,1,kp,bseed);
+     quad(g,w.x0,y0,w.z0,w.x1,y0,w.z1,w.x1,y1,w.z1,w.x0,y1,w.z0,-w.inx,0,-w.inz,col,0,y0,L,y1,1,kp,bseed);
     }
-    quad(g,w.ix1,0,w.iz1,w.ix0,0,w.iz0,w.ix0,gfTop,w.iz0,w.ix1,gfTop,w.iz1,w.inx,0,w.inz,inCol,-1,0,-1,0,0,0);
+    quad(g,w.ix1,y0,w.iz1,w.ix0,y0,w.iz0,w.ix0,y1,w.iz0,w.ix1,y1,w.iz1,w.inx,0,w.inz,inCol,-1,0,-1,0,4,0,litA);
     if(w.isDoorJamb0){const dx=w.x1-w.x0,dz=w.z1-w.z0,dl=Math.hypot(dx,dz)||1;
-     quad(g,w.ix0,0,w.iz0,w.x0,0,w.z0,w.x0,gfTop,w.z0,w.ix0,gfTop,w.iz0,-dx/dl,0,-dz/dl,frameCol,-1,0,-1,0,0,0);}
+     quad(g,w.ix0,y0,w.iz0,w.x0,y0,w.z0,w.x0,y1,w.z0,w.ix0,y1,w.iz0,-dx/dl,0,-dz/dl,frameCol,-1,0,-1,0,4,0,litA);}
     if(w.isDoorJamb1){const dx=w.x1-w.x0,dz=w.z1-w.z0,dl=Math.hypot(dx,dz)||1;
-     quad(g,w.x1,0,w.z1,w.ix1,0,w.iz1,w.ix1,gfTop,w.iz1,w.x1,gfTop,w.z1,dx/dl,0,dz/dl,frameCol,-1,0,-1,0,0,0);}
+     quad(g,w.x1,y0,w.z1,w.ix1,y0,w.iz1,w.ix1,y1,w.iz1,w.x1,y1,w.z1,dx/dl,0,dz/dl,frameCol,-1,0,-1,0,4,0,litA);}
    }
    for(const ln of plan.lintels){
     const L=Math.hypot(ln.x1-ln.x0,ln.z1-ln.z0);
     if(gfTop>DOOR_H){
      if(ln.isInterior){
-      quad(g,ln.x0,DOOR_H,ln.z0,ln.x1,DOOR_H,ln.z1,ln.x1,gfTop,ln.z1,ln.x0,gfTop,ln.z0,-ln.inx,0,-ln.inz,inCol,-1,0,-1,0,0,0);
+      quad(g,ln.x0,DOOR_H,ln.z0,ln.x1,DOOR_H,ln.z1,ln.x1,gfTop,ln.z1,ln.x0,gfTop,ln.z0,-ln.inx,0,-ln.inz,inCol,-1,0,-1,0,4,0,litA);
      }else{
       quad(g,ln.x0,DOOR_H,ln.z0,ln.x1,DOOR_H,ln.z1,ln.x1,gfTop,ln.z1,ln.x0,gfTop,ln.z0,-ln.inx,0,-ln.inz,col,0,DOOR_H,L,gfTop,1,kp,bseed);
      }
-     quad(g,ln.ix1,DOOR_H,ln.iz1,ln.ix0,DOOR_H,ln.iz0,ln.ix0,gfTop,ln.iz0,ln.ix1,gfTop,ln.iz1,ln.inx,0,ln.inz,inCol,-1,0,-1,0,0,0);
+     quad(g,ln.ix1,DOOR_H,ln.iz1,ln.ix0,DOOR_H,ln.iz0,ln.ix0,gfTop,ln.iz0,ln.ix1,gfTop,ln.iz1,ln.inx,0,ln.inz,inCol,-1,0,-1,0,4,0,litA);
     }
-    quad(g,ln.x0,DOOR_H,ln.z0,ln.x1,DOOR_H,ln.z1,ln.ix1,DOOR_H,ln.iz1,ln.ix0,DOOR_H,ln.iz0,0,-1,0,frameCol,-1,0,-1,0,0,0);
+    quad(g,ln.x0,DOOR_H,ln.z0,ln.x1,DOOR_H,ln.z1,ln.ix1,DOOR_H,ln.iz1,ln.ix0,DOOR_H,ln.iz0,0,-1,0,frameCol,-1,0,-1,0,4,0,litA);
    }
-   flatPoly(g,b[2],null,ox,oz,0.04,flCol);
-   flatPoly(g,b[2],null,ox,oz,gfTop-0.04,ceilCol);
+   for(const wn of plan.windows){
+    // Window sill + top frame + side jambs + center mullion bar (open see-through PUBG style)
+    quad(g,wn.x0,WIN_Y0,wn.z0,wn.x1,WIN_Y0,wn.z1,wn.ix1,WIN_Y0,wn.iz1,wn.ix0,WIN_Y0,wn.iz0,0,1,0,frameCol,-1,0,-1,0,4,0,litA);
+    quad(g,wn.x0,WIN_Y1,wn.z0,wn.x1,WIN_Y1,wn.z1,wn.ix1,WIN_Y1,wn.iz1,wn.ix0,WIN_Y1,wn.iz0,0,-1,0,frameCol,-1,0,-1,0,4,0,litA);
+    const wmx=(wn.x0+wn.x1)*0.5+wn.inx*0.22,wmz=(wn.z0+wn.z1)*0.5+wn.inz*0.22;
+    const wyaw=Math.atan2(wn.x1-wn.x0,wn.z1-wn.z0);
+    obox(g,wmx,wmz,wyaw,0,WIN_Y0,0,0.06,WIN_Y1-WIN_Y0,0.06,frameCol);
+   }
+   for(const dr of plan.doors){
+    obox(g,dr.x,dr.z,dr.yaw,0,0.04,0.52,0.06,2.38,1.02,frameCol);
+    obox(g,dr.x,dr.z,dr.yaw,0.05,1.05,0.88,0.04,0.05,0.14,[0.86,0.72,0.28]);
+   }
+   for(const wd of plan.wallDecor){
+    if(wd.kind==='picture'){
+     obox(g,wd.x,wd.z,wd.yaw,0,1.45,0,0.95,0.68,0.05,frameCol);
+     obox(g,wd.x,wd.z,wd.yaw,0,1.51,0.03,0.80,0.55,0.02,rugCol);
+    }else{
+     obox(g,wd.x,wd.z,wd.yaw,0,2.05,0,0.38,0.38,0.05,frameCol);
+     obox(g,wd.x,wd.z,wd.yaw,0,2.09,0.03,0.28,0.28,0.02,[0.94,0.94,0.92]);
+    }
+   }
+   for(const lt of plan.lights){
+    const ly=lt.y||gfTop;
+    if(ly>f2Top+0.1)continue;
+    obox(g,lt.x,lt.z,0,0,ly-0.12,0,0.42,0.06,0.42,frameCol);
+    obox(g,lt.x,lt.z,0,0,ly-0.16,0,0.30,0.04,0.30,litA>0.5?[1.0,0.92,0.72]:[0.45,0.45,0.45]);
+   }
+   flatPoly(g,b[2],null,ox,oz,0.04,flCol,4,floorSub,litA);
+   flatPoly(g,b[2],plan.stair?[plan.stair.holePack]:null,ox,oz,gfTop-0.04,ceilCol,4,4,litA);
+   if(plan.stair&&f2Top>gfTop+0.1){
+    flatPoly(g,b[2],[plan.stair.holePack],ox,oz,gfTop+0.04,flCol,4,floorSub,litA);
+    flatPoly(g,b[2],null,ox,oz,f2Top-0.04,ceilCol,4,4,litA);
+    const st=plan.stair,steps=12,stepH=GF_H/steps,stepD=st.len/steps;
+    for(let si=0;si<steps;si++){
+     const lz=((si+0.5)/steps-0.5)*st.len;
+     obox(g,st.cx,st.cz,st.yaw,0,si*stepH,lz,st.w-0.10,stepH+0.02,stepD+0.04,propCol);
+     if(si%3===0||si===steps-1){
+      for(const side of[-1,1])obox(g,st.cx,st.cz,st.yaw,side*(st.w*0.5-0.05),si*stepH+stepH,lz,0.05,0.82,0.05,frameCol);
+     }
+    }
+   }
    for(const f of plan.furniture){
-    const fx=f.x,fz=f.z,fy=f.yaw;
+    const fx=f.x,fz=f.z,fy=f.yaw,baseY=f.y||0;
+    const ob=(lx,ly,lz,sx,sy,sz,c)=>obox(g,fx,fz,fy,lx,baseY+ly,lz,sx,sy,sz,c);
     if(f.kind==='bed'){
-     obox(g,fx,fz,fy,0,0.04,0,2.2,0.02,2.8,rugCol);
-     obox(g,fx,fz,fy,0,0.06,0,1.25,0.28,1.95,frameCol);
-     obox(g,fx,fz,fy,0,0.34,0.12,1.18,0.18,1.55,bedCol);
-     obox(g,fx,fz,fy,0,0.34,-0.75,1.18,0.16,0.35,[0.92,0.92,0.90]);
-     obox(g,fx,fz,fy,0,0.50,-0.72,0.75,0.11,0.30,[0.96,0.96,0.94]);
-     obox(g,fx,fz,fy,0,0.06,-0.96,1.28,0.72,0.08,frameCol);
-    }else if(f.kind==='table'){
-     obox(g,fx,fz,fy,0,0.72,0,1.35,0.07,0.85,propCol);
-     for(const lx of[-0.58,0.58])for(const lz of[-0.34,0.34])obox(g,fx,fz,fy,lx,0.04,lz,0.08,0.68,0.08,frameCol);
-     obox(g,fx,fz,fy,0,0.04,0.62,0.46,0.42,0.46,propCol);
-     obox(g,fx,fz,fy,0,0.46,0.81,0.46,0.42,0.07,propCol);
+     ob(0,0.04,0,2.2,0.02,2.8,rugCol);
+     ob(0,0.06,0,1.25,0.28,1.95,frameCol);
+     ob(0,0.34,0.12,1.18,0.18,1.55,bedCol);
+     ob(0,0.34,-0.75,1.18,0.16,0.35,[0.92,0.92,0.90]);
+     ob(0,0.50,-0.72,0.75,0.11,0.30,[0.96,0.96,0.94]);
+     ob(0,0.06,-0.96,1.28,0.72,0.08,frameCol);
+     // bedside table + warm lamp
+     ob(0.95,0.04,-0.70,0.46,0.50,0.46,propCol);
+     ob(0.95,0.54,-0.70,0.16,0.22,0.16,[0.95,0.82,0.52]);
+    }else if(f.kind==='table'||f.kind==='desk'){
+     ob(0,0.72,0,1.35,0.07,0.85,propCol);
+     for(const lx of[-0.58,0.58])for(const lz of[-0.34,0.34])ob(lx,0.04,lz,0.08,0.68,0.08,frameCol);
+     ob(0,0.04,0.62,0.46,0.42,0.46,propCol);
+     ob(0,0.46,0.81,0.46,0.42,0.07,propCol);
+     if(f.kind==='desk'){ // monitor + books clutter
+      ob(0,0.79,-0.22,0.54,0.36,0.05,[0.12,0.14,0.18]);
+      ob(0.45,0.79,0.10,0.22,0.08,0.16,[0.75,0.22,0.20]);
+     }else{ // cups & bottle clutter
+      ob(-0.32,0.79,0.12,0.10,0.12,0.10,[0.92,0.92,0.90]);
+      ob(0.28,0.79,-0.08,0.09,0.24,0.09,[0.20,0.52,0.28]);
+     }
     }else if(f.kind==='sofa'){
-     obox(g,fx,fz,fy,0,0.04,0,2.1,0.02,1.4,rugCol);
-     obox(g,fx,fz,fy,0,0.06,0,1.8,0.38,0.82,bedCol);
-     obox(g,fx,fz,fy,0,0.44,-0.28,1.8,0.40,0.22,bedCol);
-     for(const sx of[-0.80,0.80])obox(g,fx,fz,fy,sx,0.44,0.05,0.18,0.24,0.72,bedCol);
+     ob(0,0.04,0,2.1,0.02,1.4,rugCol);
+     ob(0,0.06,0,1.8,0.38,0.82,bedCol);
+     ob(0,0.44,-0.28,1.8,0.40,0.22,bedCol);
+     for(const sx of[-0.80,0.80])ob(sx,0.44,0.05,0.18,0.24,0.72,bedCol);
+    }else if(f.kind==='tvunit'){
+     ob(0,0.04,0,1.75,0.52,0.50,propCol);
+     ob(0,0.56,0,1.15,0.68,0.06,[0.10,0.12,0.15]);
+     ob(-0.65,0.56,0.05,0.22,0.12,0.16,[0.22,0.42,0.72]);
+    }else if(f.kind==='kitchen'||f.kind==='counter'){
+     ob(-0.25,0.04,0,1.55,0.88,0.72,propCol);
+     ob(-0.25,0.92,0,1.60,0.06,0.76,[0.86,0.86,0.84]);
+     if(f.kind==='kitchen'){
+      ob(0.85,0.04,0,0.68,1.75,0.68,[0.88,0.90,0.92]); // fridge
+      ob(-0.65,0.98,0,0.46,0.05,0.44,[0.15,0.16,0.18]); // stove
+     }else{
+      ob(-0.55,0.98,0,0.26,0.22,0.24,[0.82,0.64,0.32]); // shop jars/boxes
+      ob(0.15,0.98,0,0.32,0.18,0.26,[0.74,0.24,0.22]);
+     }
     }else if(f.kind==='toilet'){
      const cer=[0.94,0.95,0.96],tile=[0.82,0.86,0.88];
-     obox(g,fx,fz,fy,-0.25,0.04,0,0.48,0.38,0.56,cer);
-     obox(g,fx,fz,fy,-0.25,0.42,-0.18,0.46,0.38,0.20,cer);
-     obox(g,fx,fz,fy,0.38,0.04,-0.05,0.56,0.78,0.46,tile);
-     obox(g,fx,fz,fy,0.38,0.82,-0.05,0.46,0.08,0.38,cer);
-    }else if(f.kind==='wardrobe'){
-     obox(g,fx,fz,fy,0,0.04,0,1.25,2.05,0.58,propCol);
-     obox(g,fx,fz,fy,0,0.06,0.29,1.18,1.95,0.03,frameCol);
+     ob(-0.25,0.04,0,0.48,0.38,0.56,cer);
+     ob(-0.25,0.42,-0.18,0.46,0.38,0.20,cer);
+     ob(0.38,0.04,-0.05,0.56,0.78,0.46,tile);
+     ob(0.38,0.82,-0.05,0.46,0.08,0.38,cer);
+     ob(0.38,1.05,-0.24,0.44,0.56,0.04,[0.64,0.76,0.84]); // mirror
+    }else if(f.kind==='wardrobe'||f.kind==='shelf'){
+     if(f.kind==='wardrobe'){
+      ob(0,0.04,0,1.25,2.05,0.58,propCol);
+      ob(0,0.06,0.29,1.18,1.95,0.03,frameCol);
+     }else{
+      for(const lx of[-0.60,0.60])for(const lz of[-0.24,0.24])ob(lx,0.04,lz,0.06,1.90,0.06,frameCol);
+      for(const sy of[0.18,0.85,1.52])ob(0,sy,0,1.30,0.05,0.54,propCol);
+      ob(-0.28,0.90,0,0.36,0.32,0.34,bedCol);
+      ob(0.25,1.57,0,0.34,0.26,0.30,rugCol);
+     }
     }else if(f.kind==='crate'){
-     obox(g,fx,fz,fy,0,0.04,0,1.05,0.95,1.05,propCol);
-     obox(g,fx,fz,fy,0,0.99,0,0.95,0.06,0.95,frameCol);
+     ob(0,0.04,0,1.05,0.95,1.05,propCol);
+     ob(0,0.99,0,0.95,0.06,0.95,frameCol);
+     ob(0.35,1.05,0.15,0.32,0.26,0.32,bedCol);
+    }else if(f.kind==='plant'){
+     ob(0,0.04,0,0.34,0.38,0.34,[0.58,0.32,0.20]);
+     ob(0,0.42,0,0.48,0.52,0.48,[0.20,0.52,0.22]);
     }
    }
    if(tower){
-    if(podiumH>gfTop+0.05)walls(g,b[2],ox,oz,gfTop,podiumH,col,podiumH,bseed);
+    if(podiumH>f2Top+0.05)walls(g,b[2],ox,oz,f2Top,podiumH,col,podiumH,bseed);
     flatPoly(g,b[2],[tower],ox,oz,podiumH,rf);
     walls(g,tower,ox,oz,podiumH,h,col,h,bseed);
     flatPoly(g,tower,null,ox,oz,h,rf);
     walls(g,b[2],ox,oz,podiumH,podiumH+0.9,pcol,podiumH+0.9,bseed);
     walls(g,tower,ox,oz,h,h+0.9,pcol,h+0.9,bseed);
    }else{
-    if(h>gfTop+0.05)walls(g,b[2],ox,oz,gfTop,h,col,kp,bseed);
+    if(h>f2Top+0.05)walls(g,b[2],ox,oz,f2Top,h,col,kp,bseed);
     flatPoly(g,b[2],null,ox,oz,h,rf);
     if(!glass&&decor>0)walls(g,b[2],ox,oz,h,h+0.9,pcol,h+0.9,bseed);
    }
@@ -301,30 +381,32 @@ function build(cx,cy,d,C,q){const g=G();const ox=cx*C,oz=cy*C;
     if(ry>0){const tc=rnd(s*37+k*13)<0.5?[0.09,0.09,0.1]:[0.88,0.88,0.86];
      cyl(g,ox+lx/10,ry,oz+lz/10,0.95,1.35,tc);cyl(g,ox+lx/10,ry+1.35,oz+lz/10,0.8,0.12,[0.05,0.05,0.06]);}}}
   if(plan){
-   for(const wr of plan.collRings){const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
+   for(const bx of plan.collBoxes){const wr=bx.ring;const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
     for(let i=0;i<wr.length;i+=2){const X=wr[i],Z=wr[i+1];coll.push(X,Z);x0=Math.min(x0,X);x1=Math.max(x1,X);z0=Math.min(z0,Z);z1=Math.max(z1,Z);}
-    cb.push(st,coll.length,x0,z0,x1,z1);}
+    cb.push(st,coll.length,x0,z0,x1,z1);cyMin.push(bx.yMin);cyMax.push(bx.yMax);}
+   if(plan.floorSurface)floors.push(plan.floorSurface);
   }else{
    const ring=b[2];const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
    for(let i=0;i<ring.length;i+=2){const X=ox+ring[i]/10,Z=oz+ring[i+1]/10;coll.push(X,Z);x0=Math.min(x0,X);x1=Math.max(x1,X);z0=Math.min(z0,Z);z1=Math.max(z1,Z);}
-   cb.push(st,coll.length,x0,z0,x1,z1);
+   cb.push(st,coll.length,x0,z0,x1,z1);cyMin.push(0);cyMax.push(h);
   }}
  const pr=genProps(d,cx,cy,C,decor);
  for(const t of pr.trees){(t.k===1?palm:rain).push(t.x,t.z,t.s,t.yaw);
   const ring=treeRing(t);const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
   for(let i=0;i<ring.length;i+=2){coll.push(ring[i],ring[i+1]);x0=Math.min(x0,ring[i]);x1=Math.max(x1,ring[i]);z0=Math.min(z0,ring[i+1]);z1=Math.max(z1,ring[i+1]);}
-  cb.push(st,coll.length,x0,z0,x1,z1);}
+  cb.push(st,coll.length,x0,z0,x1,z1);cyMin.push(0);cyMax.push(10);}
  // tea-stall positions (for the market-murmur ambience zone): stalls only,
  // so the main thread never has to re-run the prop generator.
  for(const p of pr.props)if(p.t===PROP.stall)stalls.push(p.x,p.z);
  for(const p of pr.props){drawProp(g,p,decor);const ring=propRing(p);const st=coll.length;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;
   for(let i=0;i<ring.length;i+=2){coll.push(ring[i],ring[i+1]);x0=Math.min(x0,ring[i]);x1=Math.max(x1,ring[i]);z0=Math.min(z0,ring[i+1]);z1=Math.max(z1,ring[i+1]);}
-  cb.push(st,coll.length,x0,z0,x1,z1);}
+  cb.push(st,coll.length,x0,z0,x1,z1);cyMin.push(0);cyMax.push(10);}
  for(const w of pr.wires)wire(g,[w[0],w[1],w[2]],[w[3],w[4],w[5]]);
  for(const b of pr.banners)drawBanner(g,b);
  }
  return{p:new Float32Array(g.p),n:new Float32Array(g.n),c:new Float32Array(g.c),u:new Float32Array(g.u),k:new Float32Array(g.k),i:new Uint32Array(g.i),
-  t:new Float32Array(rain),tp:new Float32Array(palm),st:new Float32Array(stalls),coll:new Float32Array(coll),cb:new Float32Array(cb),nb:(d&&d.b||[]).length};}
+  t:new Float32Array(rain),tp:new Float32Array(palm),st:new Float32Array(stalls),coll:new Float32Array(coll),cb:new Float32Array(cb),
+  cyMin:new Float32Array(cyMin),cyMax:new Float32Array(cyMax),floors,nb:(d&&d.b||[]).length};}
 let busy=false;const q=[];
 onmessage=e=>{const m=e.data;if(m.type==='init'){BASE=m.base;return;}if(m.type==='build'){q.push(m);pump();}};
 async function pump(){if(busy)return;busy=true;
@@ -335,5 +417,5 @@ async function pump(){if(busy)return;busy=true;
  while(q.length){const m=q.shift();
  const pk=await getPack(Math.floor(m.cx/m.P),Math.floor(m.cy/m.P));const d=pk[m.cx+'_'+m.cy];
  const r=build(m.cx,m.cy,d,m.C,m.q);
- postMessage({type:'chunk',cx:m.cx,cy:m.cy,r},[r.p.buffer,r.n.buffer,r.c.buffer,r.u.buffer,r.k.buffer,r.i.buffer,r.t.buffer,r.tp.buffer,r.st.buffer,r.coll.buffer,r.cb.buffer]);}
+ postMessage({type:'chunk',cx:m.cx,cy:m.cy,r},[r.p.buffer,r.n.buffer,r.c.buffer,r.u.buffer,r.k.buffer,r.i.buffer,r.t.buffer,r.tp.buffer,r.st.buffer,r.coll.buffer,r.cb.buffer,r.cyMin.buffer,r.cyMax.buffer]);}
  busy=false;}

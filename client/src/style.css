@@ -400,7 +400,11 @@ body.locked #c { cursor: none; }
 .matchload-card { width: min(420px, 92vw); display: grid; gap: 10px; text-align: center; }
 .matchload-card b { font-size: 20px; color: var(--gold); }
 .matchload-card p { margin: 0; font-size: 14px; }
-#spec { position: fixed; bottom: 96px; left: 50%; transform: translateX(-50%); font-size: 14px; z-index: 20; }
+#spec { position: fixed; bottom: 96px; left: 50%; transform: translateX(-50%); font-size: 14px; z-index: 20; display: flex; align-items: center; gap: 8px; pointer-events: auto; white-space: nowrap; }
+#spec[hidden] { display: none; }
+#spec button { background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.24); color: #fff; border-radius: 8px; padding: 4px 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
+#spec button:hover { background: rgba(255,255,255,.24); }
+#speclabel { padding: 0 4px; font-weight: 700; color: var(--gold); }
 #dbg { position: fixed; left: 16px; top: 144px; z-index: 20; font-family: var(--mono); font-size: 12px; padding: 4px 10px; opacity: .9; }
 #tcatch { background: rgba(229,57,47,.88); border-color: rgba(255,190,180,.65); color: #fff; }
 #lockhint { position: fixed; left: 50%; bottom: clamp(96px, 18vh, 180px); top: auto; transform: translateX(-50%); pointer-events: auto; display: grid; gap: 4px; padding: 8px 16px; min-height: 0; background: rgba(13,16,22,.68); color: #fff; border: 1px solid rgba(255,197,61,.5); border-radius: 12px; text-align: center; backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0,0,0,.4); z-index: 20; }

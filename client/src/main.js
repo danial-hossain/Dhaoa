@@ -1634,6 +1634,9 @@ function startMatch(m, spectate) {
   ctl.pitch = 0.18; ctl.camSnap = true;
   ctl.stamina = ctl.cfg.stamina.max; ctl.pf = 1; ctl.crouch = false;
   ctl.mode = G.alive ? 'play' : 'spectate';
+  ctl.spectateMode = 'follow';
+  ctl.spectateTarget = null;
+  G.specId = null;
   if (!G.alive) { ctl.y = 90; ctl.pitch = 0.7; G.me.setVisible(false); }
   ctl.enabled = true;
   world.setFog(...world.fogBase);
@@ -1803,9 +1806,11 @@ function onSnap(s) {
       center('আপনাকে ধরা হয়েছে!', 'আপনি এখন শিকারি। বাকিদের ধরুন।', 3200); sound.cue('infect'); vibrate([120, 60, 200]);
     }
     if (was !== 'eliminated' && me.role === 'eliminated' && G.alive) {
-      G.alive = false; ctl.mode = 'spectate'; ctl.y = Math.max(ctl.y, 60); ctl.pitch = 0.7; G.me.setVisible(false);
-      $('spec').hidden = false; center('আপনি বাদ পড়েছেন', 'ম্যাচ শেষ পর্যন্ত দর্শক হিসেবে দেখুন', 3500); sound.cue('lose'); vibrate([250]);
+      G.alive = false; ctl.mode = 'spectate'; ctl.spectateMode = 'follow'; ctl.spectateTarget = null; G.specId = null;
+      G.me.setVisible(false);
+      $('spec').hidden = false; center('আপনি বাদ পড়েছেন', 'অন্য খেলোয়াড়ের POV দেখুন (Q/E পরিবর্তন · F ফ্রি ক্যামেরা)', 4000); sound.cue('lose'); vibrate([250]);
       sound.heartbeat(0);
+      updateSpecUI();
     }
     if (was !== G.role) updateRoleBadge();
     ctl.pf = me.pf;
@@ -2160,6 +2165,70 @@ function triggerHunterCatch() {
 addEventListener('keydown', e => { if (e.code === 'KeyE' && G.match && !e.repeat) triggerHunterCatch(); });
 $('c').addEventListener('mousedown', e => { if (e.button === 0 && G.match && document.pointerLockElement === $('c')) triggerHunterCatch(); });
 
+function spectateTargets() {
+  const now = Date.now(), out = [];
+  for (const [id, a] of G.avatars) {
+    if (now - (a.lastSeen || 0) < 1500 && a.curX != null) out.push([id, a]);
+  }
+  return out;
+}
+function updateSpecUI() {
+  const lbl = $('speclabel'), modeBtn = $('bspecmode'), prev = $('bspecprev'), next = $('bspecnext');
+  if (!lbl || !modeBtn) return;
+  const free = ctl.spectateMode === 'free';
+  modeBtn.textContent = free ? 'প্লেয়ার POV' : 'ফ্রি ক্যামেরা';
+  if (prev) prev.hidden = free;
+  if (next) next.hidden = free;
+  if (free) { lbl.textContent = 'ফ্রি ক্যামেরা · উড়ে উড়ে দেখুন'; return; }
+  const list = spectateTargets();
+  const idx = list.findIndex(([id]) => id === G.specId);
+  if (idx < 0) { lbl.textContent = 'খেলোয়াড় খোঁজা হচ্ছে...'; return; }
+  const [id, a] = list[idx];
+  const name = (G.roster && G.roster.get(id)) || a.name || 'Player';
+  const roleBn = a.role === 'hunter' ? 'শিকারি' : 'লুকানো';
+  lbl.textContent = `${name} · ${roleBn} (${idx + 1}/${list.length})`;
+}
+function setSpectateTarget(id, snapYaw = true) {
+  G.specId = id;
+  ctl.spectateMode = 'follow';
+  const a = G.avatars.get(id);
+  if (a && a.curX != null) {
+    ctl.spectateTarget = { x: a.curX, y: a.curY, z: a.curZ, yaw: a.curYaw, crouch: a.curCrouch };
+    if (snapYaw) { ctl.yaw = a.curYaw || 0; ctl.pitch = 0.16; ctl.camSnap = true; }
+  }
+  updateSpecUI();
+}
+function cycleSpectate(dir) {
+  const list = spectateTargets();
+  if (!list.length) return;
+  const cur = list.findIndex(([id]) => id === G.specId);
+  const nextIdx = cur < 0 ? 0 : (cur + dir + list.length) % list.length;
+  setSpectateTarget(list[nextIdx][0], true);
+}
+function toggleSpectateMode() {
+  if (ctl.spectateMode === 'follow') {
+    ctl.spectateMode = 'free';
+    ctl.spectateTarget = null;
+    ctl.y = Math.max(ctl.y, 35);
+    ctl.pitch = 0.55;
+  } else {
+    ctl.spectateMode = 'follow';
+    const list = spectateTargets();
+    if (list.length) setSpectateTarget(G.specId && G.avatars.has(G.specId) ? G.specId : list[0][0], true);
+  }
+  updateSpecUI();
+}
+$('bspecprev')?.addEventListener('click', () => cycleSpectate(-1));
+$('bspecnext')?.addEventListener('click', () => cycleSpectate(1));
+$('bspecmode')?.addEventListener('click', () => toggleSpectateMode());
+addEventListener('keydown', e => {
+  if (!G.match || ctl.mode !== 'spectate' || e.repeat) return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.code === 'KeyQ' || e.code === 'BracketLeft') cycleSpectate(-1);
+  else if (e.code === 'KeyE' || e.code === 'BracketRight') cycleSpectate(1);
+  else if (e.code === 'KeyF') toggleSpectateMode();
+});
+
 // heartbeat visual pulse
 sound.onBeat = lvl => {
   const v = $('vignette');
@@ -2303,17 +2372,18 @@ world.scene.onBeforeRenderObservable.add(() => {
   if (G.alive && now - G.lastSend >= 48) { G.lastSend = now; send({ t: 'mv', x: +ctl.x.toFixed(2), y: +ctl.y.toFixed(2), z: +ctl.z.toFixed(2), yaw: +ctl.face.toFixed(2), c: ctl.crouch ? 1 : 0, s: ctl.sprinting ? 1 : 0 }); }
   // map streaming
   if (tick % 8 === 0) {
-    const R = ctl.mode === 'spectate' && ctl.y > 60 ? 2 : 1;
+    const freeSpec = ctl.mode === 'spectate' && ctl.spectateMode === 'free';
+    const R = freeSpec && ctl.y > 60 ? 2 : 1;
     const pending = world.focus(ctl.x, ctl.z, R);
     $('loading').hidden = !pending;
-    if (ctl.mode === 'spectate') world.setFog(300, 1400); else world.setFog(...world.fogBase);
+    if (freeSpec) world.setFog(300, 1400); else world.setFog(...world.fogBase);
   }
   // remote players: adaptive interpolation delay (85-180 ms) + max 200 ms extrapolation
   const interpDelay = Math.max(85, Math.min(180, Math.round(85 + (G.jitterMs || 0) * 1.3)));
   G.interpDelay = interpDelay;
   const renderT = Date.now() + (G.offset || 0) - interpDelay;
   const myTeam = G.role === 'hunter' ? 1 : 0;
-  for (const a of G.avatars.values()) {
+  for (const [id, a] of G.avatars) {
     const b = a.buf; if (!b.length || Date.now() - (a.lastSeen || 0) > 600) continue;
     let p0 = b[0], p1 = b[b.length - 1];
     for (let i = b.length - 1; i > 0; i--) if (b[i - 1].t <= renderT) { p0 = b[i - 1]; p1 = b[i]; break; }
@@ -2324,12 +2394,15 @@ world.scene.onBeforeRenderObservable.add(() => {
       k = Math.max(0, Math.min(maxK, (renderT - p0.t) / span));
     }
     let x = p0.x + (p1.x - p0.x) * k, z = p0.z + (p1.z - p0.z) * k, y = p0.y + (p1.y - p0.y) * k;
-    if (world.isLoaded(x, z) && world.blocked(x, z)) { x = p1.x; z = p1.z; }
+    if (world.isLoaded(x, z) && world.blocked(x, z, y)) { x = p1.x; z = p1.z; }
     let dyaw = p1.yaw - p0.yaw; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    const yaw = p0.yaw + dyaw * k;
+    a.curX = x; a.curY = y; a.curZ = z; a.curYaw = yaw; a.curCrouch = p1.crouch;
     const rawSp = p1.t > p0.t ? Math.hypot(p1.x - p0.x, p1.z - p0.z) / ((p1.t - p0.t) / 1000) : 0;
     const sp = (a.smoothSp = (a.smoothSp ?? rawSp) + (rawSp - (a.smoothSp ?? rawSp)) * Math.min(1, dt * 10));
-    a.setVisible(true);
-    a.pose(x, y, z, p0.yaw + dyaw * k, p1.crouch, sp, dt);
+    const specHide = ctl.mode === 'spectate' && ctl.spectateMode === 'follow' && id === G.specId && (ctl.camActualDist ?? 3) < 0.45;
+    a.setVisible(!specHide);
+    a.pose(x, y, z, yaw, p1.crouch, sp, dt);
     // other players' footsteps, from snapshot motion (no extra network
     // traffic): gain falls off with distance, silent past ~20 m. A Hunter's
     // steps are louder and heavier, so a nearby Hunter is scary.
@@ -2346,6 +2419,24 @@ world.scene.onBeforeRenderObservable.add(() => {
       } else a.stepAcc = 0;
     } else a.stepAcc = 0;
     a.showTag(G.alive ? (a.role === 'hunter' ? 1 : 0) === myTeam : true);
+  }
+  if (ctl.mode === 'spectate' && ctl.spectateMode === 'follow') {
+    const nowMs = Date.now();
+    let sa = G.specId ? G.avatars.get(G.specId) : null;
+    if (!sa || nowMs - (sa.lastSeen || 0) >= 1500 || sa.curX == null) {
+      const list = spectateTargets();
+      if (list.length) {
+        setSpectateTarget(list[0][0], true);
+        sa = list[0][1];
+      } else {
+        ctl.spectateTarget = null;
+        if (G.specId) { G.specId = null; updateSpecUI(); }
+        sa = null;
+      }
+    }
+    if (sa && sa.curX != null) {
+      ctl.spectateTarget = { x: sa.curX, y: sa.curY, z: sa.curZ, yaw: sa.curYaw, crouch: sa.curCrouch };
+    }
   }
   // HUD (writes cached via setTxt/setW/setCls — see above)
   if (s) {

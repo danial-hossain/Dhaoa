@@ -4,6 +4,7 @@ import {
   ShaderMaterial, Effect, Mesh, VertexData, MeshBuilder, StandardMaterial, VertexBuffer, Matrix, Quaternion, Axis,
   DefaultRenderingPipeline, ImageProcessingConfiguration, CubeTexture,
 } from '@babylonjs/core';
+import { evalFloorHeight } from './interiors.js';
 
 // warm late-afternoon light over a hazy Dhaka sky
 const SKY_TOP = new Color3(0.36, 0.56, 0.80);
@@ -133,6 +134,36 @@ void main(){vec3 base=vC.rgb;vec3 n=normalize(vN);float k=vK.x;
   base*=1.0-0.18*smoothstep(h-0.35,h-0.05,v)*step(0.5,h);
   base=mix(base,base*1.28+0.04,step(h-0.12,v)*step(0.5,h));
   base*=ao;}
+ else if(k>3.5){ // building interiors: sub = vK.y (0=wall, 1=tile floor, 2=wood floor, 3=concrete floor, 4=ceiling)
+  float sub=vK.y;float lit=vC.a;float det=step(0.5,detail);
+  if(sub<0.5){ // interior wall: skirting board, ceiling trim, subtle paint/stain variation
+   base*=1.0-0.42*step(vW.y,0.14);
+   base*=1.0+0.12*step(3.04,vW.y);
+   if(det>0.5){base*=0.93+0.07*vnoise(vW.xz*1.6+vec2(vW.y*0.6));}
+  }else if(sub<1.5){ // tile floor (0.6m grid)
+   float gx=step(0.94,fract(vW.x/0.6)),gz=step(0.94,fract(vW.z/0.6));
+   float th=hash(floor(vW.xz/0.6));
+   base*=0.94+0.08*th;base*=1.0-0.18*clamp(gx+gz,0.0,1.0);
+  }else if(sub<2.5){ // wood plank floor
+   float row=floor(vW.z/0.22);
+   float px=step(0.95,fract(vW.x/1.2+0.5*mod(row,2.0)));
+   float pz=step(0.92,fract(vW.z/0.22));
+   base*=0.90+0.14*hash(vec2(floor(vW.x/1.2+0.5*mod(row,2.0)),row));
+   base*=1.0-0.18*clamp(px+pz,0.0,1.0);
+  }else if(sub<3.5){ // concrete/warehouse floor
+   float gx=step(0.97,fract(vW.x/2.0)),gz=step(0.97,fract(vW.z/2.0));
+   if(det>0.5){base*=0.88+0.14*vnoise(vW.xz*1.2);}
+   base*=1.0-0.14*clamp(gx+gz,0.0,1.0);
+  }else{ // ceiling
+   base*=0.86;
+  }
+  // interior lighting: darker than outdoors, with warm overhead glow when lit
+  vec3 intAmb=vec3(0.32,0.31,0.33)+lit*vec3(0.42,0.34,0.22)*(0.55+0.45*clamp(vW.y/3.2,0.0,1.0));
+  float intDif=max(dot(n,sun),0.0)*0.18;
+  vec3 col=base*(intAmb+vec3(intDif));
+  float d=length(vW-cam);float f=clamp((d-fogR.x)/(fogR.y-fogR.x),0.0,1.0);
+  col=mix(col,fogCol,f*f*(3.0-2.0*f)*0.8);gl_FragColor=vec4(col,1.0);return;
+ }
  else if(k>2.5){ // vehicle glass: dark, reflects the sky
   vec3 R=reflect(V,n);vec3 sky=mix(skyHor,skyTop,clamp(R.y*1.4,0.0,1.0));
   float fres=0.3+0.6*pow(1.0-abs(dot(-V,n)),3.0);
@@ -507,10 +538,13 @@ export class World {
         }
     // tree / palm / stall positions are kept (as transferred Float32Arrays)
     // for the ambience zone sampler — no geometry is duplicated.
-    this.loaded.set(key, { mesh, tm, tm2, coll: r.coll, cb, grid, stalls: r.st, trees: r.t, palms: r.tp });
+    this.loaded.set(key, {
+      mesh, tm, tm2, coll: r.coll, cb, cyMin: r.cyMin, cyMax: r.cyMax,
+      floors: r.floors || [], grid, stalls: r.st, trees: r.t, palms: r.tp,
+    });
   }
 
-  blocked(x, z) {
+  blocked(x, z, y = 0) {
     const ch = this.loaded.get(Math.floor(x / this.C) + '_' + Math.floor(z / this.C));
     if (!ch) return false;
     const a = ch.grid.get(Math.floor(x / 25) + ',' + Math.floor(z / 25));
@@ -518,6 +552,10 @@ export class World {
     for (const i of a) {
       const cb = ch.cb;
       if (x < cb[i + 2] || x > cb[i + 4] || z < cb[i + 3] || z > cb[i + 5]) continue;
+      if (ch.cyMin) {
+        const bi = i / 6;
+        if (y < ch.cyMin[bi] - 0.2 || y > ch.cyMax[bi] + 0.2) continue;
+      }
       const s = cb[i], e = cb[i + 1], r = ch.coll;
       let ins = false;
       for (let p = s, q = e - 2; p < e; q = p, p += 2) {
@@ -529,9 +567,15 @@ export class World {
     return false;
   }
 
-  clear(x, z, r) {
-    if (this.blocked(x, z)) return false;
-    for (let a = 0; a < 6.28; a += 0.785) if (this.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r)) return false;
+  floorHeight(x, z, curY = 0) {
+    const ch = this.loaded.get(Math.floor(x / this.C) + '_' + Math.floor(z / this.C));
+    if (!ch || !ch.floors || !ch.floors.length) return 0;
+    return evalFloorHeight(ch.floors, x, z, curY);
+  }
+
+  clear(x, z, r, y = 0) {
+    if (this.blocked(x, z, y)) return false;
+    for (let a = 0; a < 6.28; a += 0.785) if (this.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r, y)) return false;
     return true;
   }
 }

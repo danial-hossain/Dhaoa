@@ -45,8 +45,11 @@ export class TouchControls {
     if (this.ctl.touch.sprint && this.ctl.stamina <= 1) { this.ctl.touch.sprint = false; }
     document.getElementById('tsprint').classList.toggle('on', this.ctl.touch.sprint);
     const spec = this.ctl.mode === 'spectate';
-    document.getElementById('tjump').textContent = spec ? 'উপরে' : 'লাফ';
-    document.getElementById('tcrouch').textContent = spec ? 'নিচে' : 'বসা';
+    const freeSpec = spec && this.ctl.spectateMode === 'free';
+    document.getElementById('tjump').hidden = spec && !freeSpec;
+    document.getElementById('tcrouch').hidden = spec && !freeSpec;
+    document.getElementById('tjump').textContent = freeSpec ? 'উপরে' : 'লাফ';
+    document.getElementById('tcrouch').textContent = freeSpec ? 'নিচে' : 'বসা';
     const tc = document.getElementById('tcatch');
     if (tc) tc.hidden = spec || !isHunter;
   }
