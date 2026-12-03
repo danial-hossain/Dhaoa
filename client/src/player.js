@@ -10,6 +10,8 @@ export class Controller {
     this.keys = {}; this.crouch = false; this.walk = false;
     this.stamina = cfg.stamina.max; this.staminaAt = 0; this.sprinting = false;
     this.pf = 1; this.frozen = false; this.mode = 'play'; // play | spectate
+    this.spectateMode = 'follow'; // follow | free
+    this.spectateTarget = null;
     this.shake = 0; // panic camera shake, 0..1 (set every frame from the heartbeat level)
     this.catchShake = 0; // catch-moment shake, 0..1 (one-shot, decays over ~0.5 s)
     this.speed = 0; this.enabled = false;
@@ -79,7 +81,16 @@ export class Controller {
     const f = Math.max(-1, Math.min(1, kf + T.y)), s = Math.max(-1, Math.min(1, ks + T.x));
     const stick = !kf && !ks ? Math.min(1, Math.hypot(T.x, T.y)) : 1; // analog stick: light push walks
     const moving = (f || s) && !this.frozen;
-    if (this.mode === 'spectate') return this.#fly(dt, f, s);
+    if (this.mode === 'spectate') {
+      if (this.spectateMode === 'follow' && this.spectateTarget) {
+        this.x = this.spectateTarget.x;
+        this.y = this.spectateTarget.y;
+        this.z = this.spectateTarget.z;
+        this.crouch = !!this.spectateTarget.crouch;
+        return this.#camera(dt);
+      }
+      return this.#fly(dt, f, s);
+    }
 
     const wantSprint = (K.ShiftLeft || K.ShiftRight || T.sprint) && moving && !this.crouch && f >= -0.2;
     this.sprinting = wantSprint && this.stamina > 1;
