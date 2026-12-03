@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { World, OVERVIEW } from '../server/world.js';
-import { buildInteriorPlan, INTERIOR_STYLES } from '../client/src/interiors.js';
+import { buildInteriorPlan, INTERIOR_STYLES, evalFloorHeight, GF_H } from '../client/src/interiors.js';
 
 // 1. Verify all 6 interior styles, windows, doors, lights, and doorway clearance
 {
@@ -31,15 +31,36 @@ import { buildInteriorPlan, INTERIOR_STYLES } from '../client/src/interiors.js';
   const pB = buildInteriorPlan(ring, 100, 200, 42);
   assert.deepEqual(pA.furniture, pB.furniture);
   assert.equal(pA.lightsOn, pB.lightsOn);
+
+  // Staircase & walkable 2nd floor on tall buildings (bHeight >= GF_H * 2)
+  assert.ok(pA.stair, 'expected staircase on 20x16m 2-story building');
+  assert.ok(pA.floorSurface, 'expected 2nd-floor surface');
+  assert.ok(pA.furniture.some(f => f.y === GF_H), 'expected 2nd-floor furniture');
+  const st = pA.stair;
+  const hBot = evalFloorHeight([pA.floorSurface], st.x0 + st.ux * 0.2, st.z0 + st.uz * 0.2, 0);
+  const hMid = evalFloorHeight([pA.floorSurface], st.cx, st.cz, hBot);
+  const hTop = evalFloorHeight([pA.floorSurface], st.x1 - st.ux * 0.2, st.z1 - st.uz * 0.2, hMid);
+  assert.ok(hBot >= 0 && hBot < 0.6, `expected stair bottom near 0, got ${hBot}`);
+  assert.ok(hMid > GF_H * 0.35 && hMid < GF_H * 0.65, `expected stair mid near GF_H/2, got ${hMid}`);
+  assert.ok(hTop > GF_H * 0.75, `expected stair top near GF_H, got ${hTop}`);
+  assert.equal(evalFloorHeight([pA.floorSurface], pA.cx, pA.cz, 0), 0, 'ground floor stays at y=0');
+  assert.equal(evalFloorHeight([pA.floorSurface], st.x1 + st.ux * 0.8, st.z1 + st.uz * 0.8, GF_H), GF_H, '2nd floor slab supports y=GF_H');
 }
 
-// 2. Verify real Dhaka World chunk loads with interior collision rings
+// 2. Verify real Dhaka World chunk loads with interior collision rings & walkable 2nd floors
 {
   const w = new World(OVERVIEW.w * 0.5, OVERVIEW.h * 0.5, 600);
   assert.ok(w.chunks.size > 0, 'expected loaded chunks');
-  let rings = 0;
-  for (const ch of w.chunks.values()) rings += ch.rings.length;
+  let rings = 0, floorCount = 0, sampleFloor = null;
+  for (const ch of w.chunks.values()) {
+    rings += ch.rings.length;
+    floorCount += (ch.floors || []).length;
+    if (!sampleFloor && ch.floors && ch.floors.length) sampleFloor = ch.floors[0];
+  }
   assert.ok(rings > 0, 'expected collision rings in loaded chunks');
+  assert.ok(floorCount > 0, 'expected walkable 2nd-floor surfaces in loaded chunks');
+  const midY = w.floorHeight(sampleFloor.stair.cx, sampleFloor.stair.cz, 1.0);
+  assert.ok(midY > GF_H * 0.3 && midY < GF_H * 0.7, `expected World.floorHeight on stair mid, got ${midY}`);
 }
 
 console.log('interiors.test.mjs PASSED');

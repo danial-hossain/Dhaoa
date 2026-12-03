@@ -4,6 +4,7 @@ import {
   ShaderMaterial, Effect, Mesh, VertexData, MeshBuilder, StandardMaterial, VertexBuffer, Matrix, Quaternion, Axis,
   DefaultRenderingPipeline, ImageProcessingConfiguration, CubeTexture,
 } from '@babylonjs/core';
+import { evalFloorHeight } from './interiors.js';
 
 // warm late-afternoon light over a hazy Dhaka sky
 const SKY_TOP = new Color3(0.36, 0.56, 0.80);
@@ -537,10 +538,13 @@ export class World {
         }
     // tree / palm / stall positions are kept (as transferred Float32Arrays)
     // for the ambience zone sampler — no geometry is duplicated.
-    this.loaded.set(key, { mesh, tm, tm2, coll: r.coll, cb, grid, stalls: r.st, trees: r.t, palms: r.tp });
+    this.loaded.set(key, {
+      mesh, tm, tm2, coll: r.coll, cb, cyMin: r.cyMin, cyMax: r.cyMax,
+      floors: r.floors || [], grid, stalls: r.st, trees: r.t, palms: r.tp,
+    });
   }
 
-  blocked(x, z) {
+  blocked(x, z, y = 0) {
     const ch = this.loaded.get(Math.floor(x / this.C) + '_' + Math.floor(z / this.C));
     if (!ch) return false;
     const a = ch.grid.get(Math.floor(x / 25) + ',' + Math.floor(z / 25));
@@ -548,6 +552,10 @@ export class World {
     for (const i of a) {
       const cb = ch.cb;
       if (x < cb[i + 2] || x > cb[i + 4] || z < cb[i + 3] || z > cb[i + 5]) continue;
+      if (ch.cyMin) {
+        const bi = i / 6;
+        if (y < ch.cyMin[bi] - 0.2 || y > ch.cyMax[bi] + 0.2) continue;
+      }
       const s = cb[i], e = cb[i + 1], r = ch.coll;
       let ins = false;
       for (let p = s, q = e - 2; p < e; q = p, p += 2) {
@@ -559,9 +567,15 @@ export class World {
     return false;
   }
 
-  clear(x, z, r) {
-    if (this.blocked(x, z)) return false;
-    for (let a = 0; a < 6.28; a += 0.785) if (this.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r)) return false;
+  floorHeight(x, z, curY = 0) {
+    const ch = this.loaded.get(Math.floor(x / this.C) + '_' + Math.floor(z / this.C));
+    if (!ch || !ch.floors || !ch.floors.length) return 0;
+    return evalFloorHeight(ch.floors, x, z, curY);
+  }
+
+  clear(x, z, r, y = 0) {
+    if (this.blocked(x, z, y)) return false;
+    for (let a = 0; a < 6.28; a += 0.785) if (this.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r, y)) return false;
     return true;
   }
 }

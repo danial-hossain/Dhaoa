@@ -734,18 +734,18 @@ export class Room {
   // in the way — then slide along the free axis only, then sideways
   // (a pair boxed into a diagonal gap can be stuck on every axis-aligned
   // step while a sideways slide is open). Never leaves the map.
-  #bodyBlocked(world, x, z, r = 0.35) {
-    return world.blocked(x, z) || world.blocked(x + r, z) || world.blocked(x - r, z) || world.blocked(x, z + r) || world.blocked(x, z - r);
+  #bodyBlocked(world, x, z, r = 0.35, y = 0) {
+    return world.blocked(x, z, y) || world.blocked(x + r, z, y) || world.blocked(x - r, z, y) || world.blocked(x, z + r, y) || world.blocked(x, z - r, y);
   }
 
   #pushApart(p, ux, uz, push) {
-    const m = this.match;
+    const m = this.match, py = p.y || 0;
     const nx = p.x + ux * push, nz = p.z + uz * push;
-    if (!this.#bodyBlocked(m.world, nx, nz)) { p.x = nx; p.z = nz; }
-    else if (!this.#bodyBlocked(m.world, p.x + ux * push, p.z)) p.x += ux * push;
-    else if (!this.#bodyBlocked(m.world, p.x, p.z + uz * push)) p.z += uz * push;
-    else if (!this.#bodyBlocked(m.world, p.x - uz * push, p.z + ux * push)) { p.x += -uz * push; p.z += ux * push; }
-    else if (!this.#bodyBlocked(m.world, p.x + uz * push, p.z - ux * push)) { p.x += uz * push; p.z -= ux * push; }
+    if (!this.#bodyBlocked(m.world, nx, nz, 0.35, py)) { p.x = nx; p.z = nz; }
+    else if (!this.#bodyBlocked(m.world, p.x + ux * push, p.z, 0.35, py)) p.x += ux * push;
+    else if (!this.#bodyBlocked(m.world, p.x, p.z + uz * push, 0.35, py)) p.z += uz * push;
+    else if (!this.#bodyBlocked(m.world, p.x - uz * push, p.z + ux * push, 0.35, py)) { p.x += -uz * push; p.z += ux * push; }
+    else if (!this.#bodyBlocked(m.world, p.x + uz * push, p.z - ux * push, 0.35, py)) { p.x += uz * push; p.z -= ux * push; }
     // else boxed in on every side: stay put, the other player still moves away
     p.x = Math.max(1, Math.min(OVERVIEW.w - 1, p.x));
     p.z = Math.max(1, Math.min(OVERVIEW.h - 1, p.z));
@@ -899,11 +899,12 @@ export class Room {
     }
     nx = Math.max(1, Math.min(OVERVIEW.w - 1, nx)); nz = Math.max(1, Math.min(OVERVIEW.h - 1, nz));
     // Only block if destination is inside a wall (and player isn't escaping one), or a large jump (>1.5m) crosses a building
-    const wasBlocked = this.#bodyBlocked(mt.world, p.x, p.z);
-    if ((!wasBlocked && this.#bodyBlocked(mt.world, nx, nz)) || (d > 1.5 && mt.world.segmentBlocked(p.x, p.z, nx, nz))) {
+    const py = p.y || 0;
+    const wasBlocked = this.#bodyBlocked(mt.world, p.x, p.z, 0.35, py);
+    if ((!wasBlocked && this.#bodyBlocked(mt.world, nx, nz, 0.35, py)) || (d > 1.5 && mt.world.segmentBlocked(p.x, p.z, nx, nz, py))) {
       // Allow axis-aligned sliding along walls instead of pinning both axes
-      if (!wasBlocked && d <= 1.5 && !this.#bodyBlocked(mt.world, nx, p.z)) { nz = p.z; }
-      else if (!wasBlocked && d <= 1.5 && !this.#bodyBlocked(mt.world, p.x, nz)) { nx = p.x; }
+      if (!wasBlocked && d <= 1.5 && !this.#bodyBlocked(mt.world, nx, p.z, 0.35, py)) { nz = p.z; }
+      else if (!wasBlocked && d <= 1.5 && !this.#bodyBlocked(mt.world, p.x, nz, 0.35, py)) { nx = p.x; }
       else {
         nx = p.x; nz = p.z; corrected = true;
         if (d > 1.5) strike = true;
@@ -914,7 +915,8 @@ export class Room {
     const speed = moved / dt;
     p.sprint = canSprint && speed > CFG.speed.run * 1.02;
     if (p.sprint) { p.stamina = Math.max(0, p.stamina - CFG.stamina.drain * dt); p.staminaAt = t; }
-    p.x = nx; p.z = nz; p.y = Math.max(0, Math.min(2.5, y));
+    const floorH = mt.world.floorHeight ? mt.world.floorHeight(nx, nz, py) : 0;
+    p.x = nx; p.z = nz; p.y = Math.max(0, Math.min(Math.min(8.0, floorH + 1.6), y));
     if (corrected) {
       this.send(p, { t: 'corr', x: p.x, y: p.y, z: p.z });
       if (strike) this.recordMoveViolation(p, t);

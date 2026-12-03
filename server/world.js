@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { genProps, propRing, treeRing } from '../client/src/props.js';
-import { isEnterableBuilding, buildInteriorPlan } from '../client/src/interiors.js';
+import { isEnterableBuilding, buildInteriorPlan, evalFloorHeight } from '../client/src/interiors.js';
 
 const MAP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../client/public/map');
 export const OVERVIEW = JSON.parse(fs.readFileSync(path.join(MAP_DIR, 'overview.json'), 'utf8'));
@@ -46,17 +46,17 @@ export class World {
 
   #buildChunk(cx, cy, d) {
     const ox = cx * C, oz = cy * C;
-    const rings = [], grid = new Map(), roads = [];
+    const rings = [], grid = new Map(), roads = [], floors = [];
     let bi = 0;
     const seenRings = new Set();
-    const pushColRing = (ring, h) => {
+    const pushColRing = (ring, h, yMin = 0, yMax = 10) => {
       let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
       for (let i = 0; i < ring.length; i += 2) {
         x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]);
         z0 = Math.min(z0, ring[i + 1]); z1 = Math.max(z1, ring[i + 1]);
       }
       const idx = rings.length;
-      rings.push({ ring, x0, z0, x1, z1, h });
+      rings.push({ ring, x0, z0, x1, z1, h, yMin, yMax });
       for (let gx = Math.floor(x0 / GRID); gx <= Math.floor(x1 / GRID); gx++)
         for (let gz = Math.floor(z0 / GRID); gz <= Math.floor(z1 / GRID); gz++) {
           const k = gx + ',' + gz; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(idx);
@@ -68,15 +68,16 @@ export class World {
       if (seenRings.has(ringKey)) continue;
       seenRings.add(ringKey);
       const s = (cx * 7919 + cy * 104729 + bi * 2654435761) | 0;
-      const plan = isEnterableBuilding(b) ? buildInteriorPlan(b[2], ox, oz, s) : null;
+      const plan = isEnterableBuilding(b) ? buildInteriorPlan(b[2], ox, oz, s, b[0] / 10) : null;
       if (plan) {
-        for (const wr of plan.collRings) pushColRing(wr, b[0] / 10);
+        for (const bx of plan.collBoxes) pushColRing(bx.ring, b[0] / 10, bx.yMin, bx.yMax);
+        if (plan.floorSurface) floors.push(plan.floorSurface);
       } else {
         const src = b[2], ring = new Float32Array(src.length);
         for (let i = 0; i < src.length; i += 2) {
           ring[i] = ox + src[i] / 10; ring[i + 1] = oz + src[i + 1] / 10;
         }
-        pushColRing(ring, b[0] / 10);
+        pushColRing(ring, b[0] / 10, 0, b[0] / 10);
       }
     }
     // parked vehicles, poles, stalls and bins: same generator as the browser, so collision matches what players see
@@ -85,7 +86,7 @@ export class World {
       let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
       for (let i = 0; i < ring.length; i += 2) { x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]); z0 = Math.min(z0, ring[i + 1]); z1 = Math.max(z1, ring[i + 1]); }
       const idx = rings.length;
-      rings.push({ ring: Float32Array.from(ring), x0, z0, x1, z1, h, prop: true });
+      rings.push({ ring: Float32Array.from(ring), x0, z0, x1, z1, h, yMin: 0, yMax: 10, prop: true });
       for (let gx = Math.floor(x0 / GRID); gx <= Math.floor(x1 / GRID); gx++)
         for (let gz = Math.floor(z0 / GRID); gz <= Math.floor(z1 / GRID); gz++) {
           const k = gx + ',' + gz; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(idx);
@@ -101,11 +102,11 @@ export class World {
       for (let i = 0; i < line.length; i += 2) pts.push([ox + line[i] / 10, oz + line[i + 1] / 10]);
       roads.push(pts);
     }
-    return { rings, grid, roads };
+    return { rings, grid, roads, floors };
   }
 
   // Is the point inside a building footprint? Unknown chunks count as free.
-  blocked(x, z) {
+  blocked(x, z, y = 0) {
     const ch = this.chunks.get(`${Math.floor(x / C)}_${Math.floor(z / C)}`);
     if (!ch) return false;
     const a = ch.grid.get(Math.floor(x / GRID) + ',' + Math.floor(z / GRID));
@@ -113,23 +114,30 @@ export class World {
     for (const i of a) {
       const b = ch.rings[i];
       if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue;
+      if (b.yMin != null && (y < b.yMin - 0.2 || y > b.yMax + 0.2)) continue;
       if (pip(x, z, b.ring)) return true;
     }
     return false;
   }
 
-  clear(x, z, r) {
-    if (this.blocked(x, z)) return false;
-    for (let a = 0; a < 6.28; a += 0.785) if (this.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r)) return false;
+  floorHeight(x, z, curY = 0) {
+    const ch = this.chunks.get(`${Math.floor(x / C)}_${Math.floor(z / C)}`);
+    if (!ch || !ch.floors || !ch.floors.length) return 0;
+    return evalFloorHeight(ch.floors, x, z, curY);
+  }
+
+  clear(x, z, r, y = 0) {
+    if (this.blocked(x, z, y)) return false;
+    for (let a = 0; a < 6.28; a += 0.785) if (this.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r, y)) return false;
     return true;
   }
 
   // Does the straight segment between two points cross a building? (sampled every 0.4 m)
-  segmentBlocked(x0, z0, x1, z1) {
+  segmentBlocked(x0, z0, x1, z1, y = 0) {
     const L = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(L / 0.4);
     for (let i = 1; i <= n; i++) {
       const t = i / n;
-      if (this.blocked(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t)) return true;
+      if (this.blocked(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, y)) return true;
     }
     return false;
   }
